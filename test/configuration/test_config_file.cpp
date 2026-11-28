@@ -173,9 +173,9 @@ struct app
 /// nested member, and one vector element. A read without create requires
 /// every field, so a complete document spells all three in full.
 ///
-constexpr auto network_block = std::string_view{"[network]\nversion = 2\nhostname = \"source-host\"\nport = 80\n"
-                                                "[network.inner]\nversion = 1\ndepth = 7\n"
-                                                "[[network.extras]]\nversion = 1\ndepth = 7\n"};
+inline constexpr auto network_block = std::string_view{"[network]\nversion = 2\nhostname = \"source-host\"\nport = 80\n"
+                                                       "[network.inner]\nversion = 1\ndepth = 7\n"
+                                                       "[[network.extras]]\nversion = 1\ndepth = 7\n"};
 
 ///
 /// A flag enum, whose value reflect-cpp writes as '|'-separated names.

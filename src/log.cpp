@@ -70,12 +70,12 @@ namespace
 /// Beyond it the oldest is dropped, so a program that never sets logging up
 /// cannot grow the buffer without bound.
 ///
-constexpr auto max_buffered_records = std::size_t{1000};
+inline constexpr auto max_buffered_records = std::size_t{1000};
 
 ///
 /// The channel the setup warnings are written to.
 ///
-constexpr auto setup_channel = std::string_view{"arude"};
+inline constexpr auto setup_channel = std::string_view{"arude"};
 
 ///
 /// Maps arude's level onto spdlog's.

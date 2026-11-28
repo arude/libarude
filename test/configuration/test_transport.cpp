@@ -330,7 +330,7 @@ SCENARIO("a read-only transport refuses to be written", "[config][transport]")
         transport_test::transport_memory{"absent", store, false}
       };
 
-      constexpr auto policy = arude::config::load_policy::create;
+      static constexpr auto policy = arude::config::load_policy::create;
 
       absent.load(policy);
 

@@ -217,7 +217,7 @@ private: // Variables
 #define ARUDE_LOG_DETAIL(CHANNEL, LEVEL, FMT_STR, ...)                                                                 \
   do                                                                                                                   \
   {                                                                                                                    \
-    constexpr auto arude_log_severity = ::arude::log_level::LEVEL;                                                     \
+    static constexpr auto arude_log_severity = ::arude::log_level::LEVEL;                                              \
     if(arude_log_severity >= ::arude::log_global_log_level())                                                          \
     {                                                                                                                  \
       auto arude_log_message = std::string{};                                                                          \
