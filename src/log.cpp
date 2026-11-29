@@ -18,7 +18,6 @@
 #include "arude/log_config.hpp"
 
 #include <spdlog/async_logger.h>
-#include <spdlog/details/periodic_worker.h>
 #include <spdlog/details/thread_pool.h>
 #include <spdlog/logger.h>
 #include <spdlog/pattern_formatter.h>
@@ -34,13 +33,17 @@
 #endif // #if !(defined _WIN32)
 
 #if (defined _WIN32)
+  #include <spdlog/details/windows_include.h>
   #include <spdlog/sinks/msvc_sink.h>
   #include <spdlog/sinks/win_eventlog_sink.h>
 #endif // #if (defined _WIN32)
 
+#if (defined __linux__) || (defined __APPLE__)
+  #include <pthread.h>
+#endif // #if (defined __linux__) || (defined __APPLE__)
+
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -56,6 +59,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -257,6 +261,119 @@ auto log_callback_sink::flush_() -> void
 auto log_callback_sink::set_pattern_(const std::string& pattern) -> void
 {
   set_formatter_(std::make_unique<spdlog::pattern_formatter>(pattern, spdlog::pattern_time_type::local, std::string{}));
+}
+
+///
+/// Runs after the real sinks of every logger and flushes them when the queue
+/// empties. A mutex serialises the worker's queue check with detachment.
+///
+class idle_flush_sink final
+  : public spdlog::sinks::base_sink<std::mutex> // NOLINT(portability-template-virtual-member-function): spdlog's
+                                                // base_sink is the template the sink is defined on.
+{
+public: // Structors
+  ///
+  /// Constructs the sink, with its level set to observe every accepted record.
+  /// \param sinks The real sinks to flush, copied from the shared sink list.
+  /// \param pool The session's queue, observed without owning it.
+  ///
+  idle_flush_sink(
+    std::vector<std::shared_ptr<spdlog::sinks::sink>> sinks, std::weak_ptr<spdlog::details::thread_pool> pool);
+
+public: // Methods
+  ///
+  /// Stops checking the queue before the session releases its pool reference.
+  ///
+  auto detach_pool() -> void;
+
+protected: // Overrides
+  ///
+  /// Flushes each real sink on idle, ignoring failures so the worker continues.
+  ///
+  auto sink_it_(const spdlog::details::log_msg& msg) -> void override;
+
+  ///
+  /// Does nothing: spdlog's explicit flush already visits every real sink.
+  ///
+  auto flush_() -> void override {}
+
+private: // Variables
+  ///
+  /// Real sinks shared by all channels, without this idle sink.
+  ///
+  const std::vector<std::shared_ptr<spdlog::sinks::sink>> sinks_;
+
+  ///
+  /// Weak to avoid a cycle through the loggers owned by queued messages.
+  ///
+  std::weak_ptr<spdlog::details::thread_pool> pool_;
+};
+
+///
+///
+idle_flush_sink::idle_flush_sink(
+  std::vector<std::shared_ptr<spdlog::sinks::sink>> sinks, std::weak_ptr<spdlog::details::thread_pool> pool)
+  : sinks_{std::move(sinks)}
+  , pool_{std::move(pool)}
+{
+  set_level(spdlog::level::trace);
+}
+
+///
+///
+auto idle_flush_sink::detach_pool() -> void
+{
+  // Wait for the worker's temporary strong reference to go away. Otherwise
+  // the worker could become the last owner, destroy its own pool and self-join.
+  const auto lock = std::scoped_lock{mutex_};
+  pool_.reset();
+}
+
+///
+///
+auto idle_flush_sink::sink_it_([[maybe_unused]] const spdlog::details::log_msg& msg) -> void
+{
+  // Dequeue releases the queue mutex before dispatching, so queue_size() can
+  // take it here. It is a snapshot; the next record checks again.
+  if(const auto pool = pool_.lock(); pool && pool->queue_size() != 0)
+  {
+    return;
+  }
+
+  for(const auto& sink : sinks_)
+  {
+    try
+    {
+      sink->flush();
+    }
+    catch(...) // NOLINT(bugprone-empty-catch): a failed flush must not stop the worker or skip the other sinks.
+    {
+    }
+  }
+}
+
+///
+/// Names the worker on the platforms that support it. Failure is ignored.
+///
+auto name_log_worker() -> void
+{
+#if (defined __linux__)
+  std::ignore = pthread_setname_np(pthread_self(), "arude-log");
+#elif (defined __APPLE__)
+  std::ignore = pthread_setname_np("arude-log");
+#elif (defined _WIN32)
+  std::ignore = SetThreadDescription(GetCurrentThread(), L"arude-log");
+#endif // #if (defined __linux__)
+}
+
+///
+/// Creates the session's single-worker pool.
+/// \param queue_size The requested queue capacity, clamped to at least one.
+/// \return The new pool.
+///
+[[nodiscard]] auto make_log_pool(const std::size_t queue_size) -> std::shared_ptr<spdlog::details::thread_pool>
+{
+  return std::make_shared<spdlog::details::thread_pool>(std::max<std::size_t>(queue_size, 1), 1, name_log_worker);
 }
 
 ///
@@ -529,11 +646,42 @@ struct buffered_record
 /// program's and its construction is thread-safe.
 ///
 /// Lock order: setup_mutex_ before loggers_mutex_ before buffer_mutex_. The
-/// periodic flusher takes only loggers_mutex_, so stopping it under
-/// setup_mutex_ cannot deadlock.
+/// worker takes none of these locks, so teardown can drain and join it under
+/// loggers_mutex_ and writers can wait on a full queue under that lock.
 ///
 class log_state final
 {
+public: // Structors
+  ///
+  /// Starts without a live session.
+  ///
+  log_state() = default;
+
+  ///
+  /// Detaches the idle sink before the pool member is destroyed at program exit.
+  ///
+  ~log_state() noexcept;
+
+  ///
+  /// The global state cannot be copied.
+  ///
+  log_state(const log_state&) = delete;
+
+  ///
+  /// The global state cannot be moved.
+  ///
+  log_state(log_state&&) = delete;
+
+  ///
+  /// The global state cannot be assigned.
+  ///
+  auto operator=(const log_state&) -> log_state& = delete;
+
+  ///
+  /// The global state cannot be move-assigned.
+  ///
+  auto operator=(log_state&&) -> log_state& = delete;
+
 public: // Methods
   ///
   /// Tears the live session down, builds the configuration's sinks, and
@@ -557,7 +705,7 @@ public: // Methods
   ///
   /// \param generation Generation the session owns.
   ///
-  auto release(std::uint64_t generation) noexcept -> void;
+  auto release(std::uint64_t generation) -> void;
 
   ///
   /// Hands one record to its channel's logger, or buffers it when no session
@@ -631,8 +779,8 @@ private: // Helpers
     std::shared_ptr<spdlog::details::thread_pool> pool) -> void;
 
   ///
-  /// Installs a built configuration, starts its flusher, and replays the
-  /// buffer. Called with the setup lock held and no session live.
+  /// Installs a built configuration and replays the buffer. Called with the
+  /// setup lock held and no session live.
   ///
   /// \param config The configuration being activated. Not retained.
   /// \param built The sinks and skipped-sink names, moved in.
@@ -643,20 +791,19 @@ private: // Helpers
     -> std::uint64_t;
 
   ///
-  /// Flushes every live logger. Called by the periodic worker.
+  /// Detaches the idle sink from the queue, if one has been installed.
   ///
-  auto flush_loggers() -> void;
+  auto detach_idle_sink() -> void;
 
   ///
   /// Flushes and drops the live session's resources. Caller holds
-  /// loggers_mutex_ exclusively, and has already stopped flusher_.
+  /// loggers_mutex_ exclusively.
   ///
   auto teardown_locked() -> void;
 
 private: // Variables
   ///
-  /// Serialises setup() and release(), and guards flusher_ and
-  /// previous_config_.
+  /// Serialises setup() and release(), and guards previous_config_.
   ///
   std::mutex setup_mutex_;
 
@@ -668,7 +815,7 @@ private: // Variables
   std::optional<log_config> previous_config_;
 
   ///
-  /// Guards the session below: active_generation_, sinks_, loggers_,
+  /// Guards the session below: active_generation_, sinks_, idle_sink_, loggers_,
   /// thread_pool_, and the level tables.
   ///
   mutable std::shared_mutex loggers_mutex_;
@@ -689,6 +836,11 @@ private: // Variables
   std::vector<std::shared_ptr<spdlog::sinks::sink>> sinks_;
 
   ///
+  /// Last sink in sinks_; kept separately to detach it before joining the worker.
+  ///
+  std::shared_ptr<idle_flush_sink> idle_sink_;
+
+  ///
   /// Loggers of the live session, by channel.
   ///
   std::map<std::string, std::shared_ptr<spdlog::logger>, std::less<>> loggers_;
@@ -697,12 +849,6 @@ private: // Variables
   /// Thread pool the live session's loggers post to.
   ///
   std::shared_ptr<spdlog::details::thread_pool> thread_pool_;
-
-  ///
-  /// Periodic flush of the live session. Destroyed before thread_pool_, so its
-  /// thread is joined first.
-  ///
-  std::unique_ptr<spdlog::details::periodic_worker> flusher_;
 
   ///
   /// Default pattern of the live session.
@@ -718,11 +864,6 @@ private: // Variables
   /// Channel overrides of the live session.
   ///
   std::map<std::string, log_level, std::less<>> channel_levels_;
-
-  ///
-  /// Level at which the live session's loggers flush at once.
-  ///
-  log_level flush_level_ = log_level::warn;
 
   ///
   /// Guards buffer_.
@@ -743,6 +884,13 @@ private: // Variables
 
 ///
 ///
+log_state::~log_state() noexcept
+{
+  detach_idle_sink();
+}
+
+///
+///
 auto log_state::setup(const log_config& config, const std::source_location location) -> std::uint64_t
 {
   const auto setup_lock = std::scoped_lock{setup_mutex_};
@@ -752,8 +900,6 @@ auto log_state::setup(const log_config& config, const std::source_location locat
   // on Windows the rename would fail while that file is still open. It also
   // means the old syslog sink's ::closelog() runs before the new one's
   // ::openlog(), so the new ident and facility are the ones in force.
-  flusher_.reset();
-
   auto previous_generation = std::uint64_t{};
 
   {
@@ -765,7 +911,7 @@ auto log_state::setup(const log_config& config, const std::source_location locat
   try
   {
     auto built = build_sinks(config, location);
-    auto pool = std::make_shared<spdlog::details::thread_pool>(std::max<std::size_t>(config.queue_size, 1), 1);
+    auto pool = make_log_pool(config.queue_size);
     const auto generation = activate(config, std::move(built), std::move(pool));
     previous_config_ = config;
 
@@ -778,13 +924,19 @@ auto log_state::setup(const log_config& config, const std::source_location locat
     // was asked for rather than the one the restoration might have met.
     const auto original = std::current_exception();
 
-    if(previous_config_.has_value())
+    try
     {
-      try
+      // Activation can fail after installing part or all of the configuration.
+      // Tear it down before attempting to build the previous sinks and pool.
+      {
+        const auto lock = std::unique_lock{loggers_mutex_};
+        teardown_locked();
+      }
+
+      if(previous_config_.has_value())
       {
         auto built = build_sinks(*previous_config_, location);
-        auto pool =
-          std::make_shared<spdlog::details::thread_pool>(std::max<std::size_t>(previous_config_->queue_size, 1), 1);
+        auto pool = make_log_pool(previous_config_->queue_size);
         [[maybe_unused]] const auto generation = activate(*previous_config_, std::move(built), std::move(pool));
 
         // The restored session is the one the caller already holds a handle
@@ -793,23 +945,21 @@ auto log_state::setup(const log_config& config, const std::source_location locat
         const auto lock = std::unique_lock{loggers_mutex_};
         active_generation_ = previous_generation;
       }
-      catch(...)
+    }
+    catch(...)
+    {
+      // The previous configuration could not be rebuilt either. End with no
+      // session, so records buffer and the original failure can be reported.
+      try
       {
-        // The previous configuration could not be rebuilt either. End with no
-        // session, so records buffer and the original failure can be reported.
-        try
-        {
-          flusher_.reset();
-
-          const auto lock = std::unique_lock{loggers_mutex_};
-          teardown_locked();
-        }
-        catch(...) // NOLINT(bugprone-empty-catch): ending with no session is best effort.
-        {
-        }
-
-        previous_config_.reset();
+        const auto lock = std::unique_lock{loggers_mutex_};
+        teardown_locked();
       }
+      catch(...) // NOLINT(bugprone-empty-catch): ending with no session is best effort.
+      {
+      }
+
+      previous_config_.reset();
     }
 
     std::rethrow_exception(original);
@@ -818,7 +968,7 @@ auto log_state::setup(const log_config& config, const std::source_location locat
 
 ///
 ///
-auto log_state::release(const std::uint64_t generation) noexcept -> void
+auto log_state::release(const std::uint64_t generation) -> void
 {
   if(generation == 0)
   {
@@ -830,23 +980,11 @@ auto log_state::release(const std::uint64_t generation) noexcept -> void
     const auto setup_lock = std::scoped_lock{setup_mutex_};
 
     {
-      const auto lock = std::shared_lock{loggers_mutex_};
-
-      if(generation != active_generation_)
-      {
-        return; // A later setup replaced this session.
-      }
-    }
-
-    // Stopped before the lock is taken: its thread takes the same lock.
-    flusher_.reset();
-
-    {
       const auto lock = std::unique_lock{loggers_mutex_};
 
       if(generation != active_generation_)
       {
-        return;
+        return; // A later setup replaced this session.
       }
 
       teardown_locked();
@@ -912,11 +1050,13 @@ auto log_state::install_locked(
   std::vector<std::shared_ptr<spdlog::sinks::sink>> sinks,
   std::shared_ptr<spdlog::details::thread_pool> pool) -> void
 {
+  auto idle_sink = std::make_shared<idle_flush_sink>(sinks, pool);
+  sinks.push_back(idle_sink);
+  idle_sink_ = std::move(idle_sink);
   sinks_ = std::move(sinks);
   thread_pool_ = std::move(pool);
   pattern_ = config.pattern;
   default_level_ = config.level;
-  flush_level_ = config.flush_level;
 
   channel_levels_.clear();
 
@@ -947,11 +1087,6 @@ auto log_state::activate(
 {
   auto generation = std::uint64_t{};
   auto pending = std::vector<buffered_record>{};
-
-  // Started before the session is installed: if creating its worker fails, no
-  // session has been installed and the caller's rollback ends with none.
-  flusher_ =
-    std::make_unique<spdlog::details::periodic_worker>([this]() -> void { flush_loggers(); }, config.flush_interval);
 
   {
     const auto lock = std::unique_lock{loggers_mutex_};
@@ -1010,7 +1145,6 @@ auto log_state::make_logger(const std::string& channel) -> std::shared_ptr<spdlo
   }();
 
   logger->set_level(to_spdlog_level(level));
-  logger->flush_on(to_spdlog_level(flush_level_));
 
   return logger;
 }
@@ -1042,23 +1176,11 @@ auto log_state::take_buffered() -> std::vector<buffered_record>
 
 ///
 ///
-auto log_state::flush_loggers() -> void
+auto log_state::detach_idle_sink() -> void
 {
-  auto loggers = std::vector<std::shared_ptr<spdlog::logger>>{};
-
+  if(idle_sink_)
   {
-    const auto lock = std::shared_lock{loggers_mutex_};
-    loggers.reserve(loggers_.size());
-
-    for(const auto& entry : loggers_)
-    {
-      loggers.push_back(entry.second);
-    }
-  }
-
-  for(const auto& logger : loggers)
-  {
-    logger->flush();
+    idle_sink_->detach_pool();
   }
 }
 
@@ -1071,8 +1193,10 @@ auto log_state::teardown_locked() -> void
     entry.second->flush();
   }
 
+  detach_idle_sink();
   loggers_.clear();
   sinks_.clear();
+  idle_sink_.reset();
   thread_pool_.reset();
   active_generation_ = 0;
   global_level_.store(log_level::debug, std::memory_order_relaxed);

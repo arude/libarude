@@ -325,19 +325,10 @@ struct log_config
 
   ///
   /// Capacity of the asynchronous queue, in records. A full queue blocks the
-  /// caller until the worker has made room. Defaults to 8192.
+  /// caller until the worker has made room. The worker flushes the sinks when
+  /// the queue empties, so a burst can share one flush. Defaults to 8192.
   ///
   std::size_t queue_size = 8192;
-
-  ///
-  /// How often the periodic flush runs. Defaults to 1000 ms.
-  ///
-  std::chrono::milliseconds flush_interval{1000};
-
-  ///
-  /// Records at this level or above are flushed at once. Defaults to warn.
-  ///
-  log_level flush_level = log_level::warn;
 
   ///
   /// The console sink, if one is wanted.
