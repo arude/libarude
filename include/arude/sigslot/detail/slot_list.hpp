@@ -12,6 +12,7 @@
 #include "arude/sigslot/detail/slot_node_base.hpp"
 #include "arude/sigslot/thread_policy.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -47,6 +48,11 @@ public: // Typedefs
     /// The slot.
     ///
     node_ptr<slot_node_base<Policy, Signature>> node;
+
+    ///
+    /// The slot's group. The list is sorted by it, ascending.
+    ///
+    std::int32_t group = 0;
   };
 
   ///

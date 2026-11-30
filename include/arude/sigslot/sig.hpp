@@ -10,11 +10,13 @@
 
 #include "arude/sigslot/collector.hpp"
 #include "arude/sigslot/connection.hpp"
+#include "arude/sigslot/detail/connect_options.hpp"
 #include "arude/sigslot/detail/connection_node.hpp"
 #include "arude/sigslot/detail/node_ptr.hpp"
 #include "arude/sigslot/detail/result_range.hpp"
 #include "arude/sigslot/detail/slot_list.hpp"
 #include "arude/sigslot/detail/slot_node.hpp"
+#include "arude/sigslot/group.hpp"
 #include "arude/sigslot/thread_policy.hpp"
 
 #include <algorithm>
@@ -182,20 +184,31 @@ public: // Operators
 
 public: // Methods
   ///
-  /// Connects a callable as the last slot.
+  /// Connects a callable as a slot.
   ///
+  /// \code{.cpp}
+  /// std::ignore = changed.connect(log_change);
+  /// const auto connection = changed.connect(validate, arude::sigslot::group{-1}, arude::sigslot::at_front);
+  /// \endcode
+  ///
+  /// \tparam F The callable's type.
+  /// \tparam Options The options' types.
   /// \param callable The callable, decayed and stored in the slot. It is called
   ///        with Args&... and must return something convertible to R, or
   ///        anything for a void signal. It may be move-only.
+  /// \param options Where the slot goes, in any order: at most one group, by
+  ///        default group zero, and at most one placement, by default at_back.
+  ///        \see arude/sigslot/group.hpp
   /// \return The connection to the new slot. Discarding it is allowed, but has
   ///         to be explicit: std::ignore = sig.connect(...).
   /// \throws std::bad_alloc, and whatever constructing the callable throws.
   ///         The signal is unchanged if anything throws.
   ///
-  template<typename F>
+  template<typename F, typename... Options>
     requires std::invocable<std::decay_t<F>&, Args&...> &&
-             (std::is_void_v<R> || std::convertible_to<std::invoke_result_t<std::decay_t<F>&, Args&...>, R>)
-  [[nodiscard]] auto connect(F&& callable) const -> connection;
+             (std::is_void_v<R> || std::convertible_to<std::invoke_result_t<std::decay_t<F>&, Args&...>, R>) &&
+             detail::connect_options_c<Options...>
+  [[nodiscard]] auto connect(F&& callable, const Options&... options) const -> connection;
 
   ///
   /// Disconnects every slot. An emission in progress skips every slot it has
@@ -225,11 +238,12 @@ private: // Methods
   /// refers to it, and dropping disconnected slots on the way.
   ///
   /// \param node The slot to add.
+  /// \param position Where it goes.
   /// \return The list replaced, if it was, so that the caller can release it
   ///         after unlocking.
   /// \throws std::bad_alloc, leaving the list unchanged.
   ///
-  auto insert(node_ptr_t node) const -> list_ptr_t;
+  auto insert(node_ptr_t node, detail::slot_position position) const -> list_ptr_t;
 
   ///
   /// Takes the slot list out of this signal, under its lock.
@@ -313,10 +327,11 @@ auto sig<R(Args...), Collector, ThreadPolicy>::operator()(Args... args) -> resul
 ///
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
-template<typename F>
+template<typename F, typename... Options>
   requires std::invocable<std::decay_t<F>&, Args&...> &&
-           (std::is_void_v<R> || std::convertible_to<std::invoke_result_t<std::decay_t<F>&, Args&...>, R>)
-auto sig<R(Args...), Collector, ThreadPolicy>::connect(F&& callable) const -> connection
+           (std::is_void_v<R> || std::convertible_to<std::invoke_result_t<std::decay_t<F>&, Args&...>, R>) &&
+           detail::connect_options_c<Options...>
+auto sig<R(Args...), Collector, ThreadPolicy>::connect(F&& callable, const Options&... options) const -> connection
 {
   auto node = detail::make_slot_node<ThreadPolicy, R(Args...)>(std::forward<F>(callable));
   auto handle = connection{detail::node_ptr<detail::connection_node>{node}};
@@ -325,7 +340,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::connect(F&& callable) const -> co
   try
   {
     const auto lock = std::scoped_lock{mutex_};
-    replaced = insert(std::move(node));
+    replaced = insert(std::move(node), detail::position_of(options...));
   }
   catch(...)
   {
@@ -376,17 +391,23 @@ auto sig<R(Args...), Collector, ThreadPolicy>::empty() const -> bool
 ///
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
-auto sig<R(Args...), Collector, ThreadPolicy>::insert(node_ptr_t node) const -> list_ptr_t
+auto sig<R(Args...), Collector, ThreadPolicy>::insert(node_ptr_t node, const detail::slot_position position) const
+  -> list_ptr_t
 {
   const auto dead = [](const typename list_t::entry& entry) -> bool { return !entry.node->connected(); };
+
+  // The list is sorted by group, so the slot goes before the first entry that
+  // does not belong ahead of it: a later group, or for at_front the same one.
+  const auto ahead = [position](const typename list_t::entry& entry) -> bool
+  { return position.where == placement::front ? entry.group < position.group : entry.group <= position.group; };
 
   if(slots_ && slots_->unique())
   {
     // Nobody else can see the list, so it is changed where it is. Erasing
-    // cannot throw, and a throwing push_back leaves the list as it was.
+    // cannot throw, and a throwing insert leaves the list as it was.
     auto& entries = slots_->entries();
     std::erase_if(entries, dead);
-    entries.push_back({std::move(node)});
+    entries.insert(std::ranges::find_if_not(entries, ahead), {std::move(node), position.group});
     return {};
   }
 
@@ -396,7 +417,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::insert(node_ptr_t node) const -> 
     entries.reserve(slots_->entries().size() + 1);
     std::ranges::copy_if(slots_->entries(), std::back_inserter(entries), std::not_fn(dead));
   }
-  entries.push_back({std::move(node)});
+  entries.insert(std::ranges::find_if_not(entries, ahead), {std::move(node), position.group});
   return std::exchange(slots_, list_t::make(std::move(entries)));
 }
 
