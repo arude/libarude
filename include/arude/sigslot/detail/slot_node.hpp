@@ -1,0 +1,169 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+#pragma once
+
+#include "arude/sigslot/detail/node_ptr.hpp"
+#include "arude/sigslot/detail/slot_node_base.hpp"
+#include "arude/sigslot/thread_policy.hpp"
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+namespace arude::sigslot::detail
+{
+
+///
+/// Declared for the specialisation below, which is the only definition.
+///
+/// \tparam Policy The signal's thread policy.
+/// \tparam Signature The signal's signature, R(Args...).
+/// \tparam F The callable's type.
+/// \tparam Tracked The types of the objects the slot tracks.
+///
+template<thread_policy_c Policy, typename Signature, typename F, typename... Tracked>
+class slot_node;
+
+///
+/// A slot together with its callable, held directly rather than in a function
+/// wrapper: one allocation per connection, sized to the callable, and one
+/// virtual call to reach it.
+///
+/// A slot can track objects through std::weak_ptr. Each call locks all of them
+/// first and holds them until the call returns, so a tracked object cannot be
+/// destroyed while its slot runs. If any has expired, the call is skipped and
+/// the slot disconnected. Locking a std::weak_ptr is atomic whatever the
+/// signal's thread policy, so tracking costs that much even on a single-thread
+/// signal; a slot that tracks nothing pays nothing for it.
+///
+/// \tparam Policy The signal's thread policy.
+/// \tparam R The return type of the signature.
+/// \tparam Args The parameter types of the signature.
+/// \tparam F The callable's type, invocable with Args&... .
+/// \tparam Tracked The types of the objects the slot tracks.
+///
+template<thread_policy_c Policy, typename R, typename... Args, typename F, typename... Tracked>
+class slot_node<Policy, R(Args...), F, Tracked...> final : public slot_node_base<Policy, R(Args...)>
+{
+public: // Typedefs
+  ///
+  /// \see slot_node_base::result_t
+  ///
+  using result_t = slot_node_base<Policy, R(Args...)>::result_t;
+
+public: // Structors
+  ///
+  /// Ctor building the callable in place.
+  ///
+  /// \tparam G The type the callable is built from.
+  /// \param callable What the callable is built from.
+  /// \param tracked The objects the slot tracks.
+  ///
+  template<typename G>
+  explicit slot_node(G&& callable, std::weak_ptr<Tracked>... tracked);
+
+private: // Methods
+  ///
+  /// \see slot_node_base::invoke
+  ///
+  auto invoke(result_t& result, Args&... args) -> bool override;
+
+  ///
+  /// \see slot_node_base::destroy_callable
+  ///
+  auto destroy_callable() noexcept -> void override;
+
+private: // Variables
+  std::optional<F> callable_;
+  std::tuple<std::weak_ptr<Tracked>...> tracked_;
+};
+
+///
+/// Allocates a connected slot.
+/// The node starts with its live count of one, which it keeps until it is
+/// disconnected, so the caller must see to it that it is: a node never
+/// disconnected keeps its callable until the program ends.
+///
+/// \tparam Policy The signal's thread policy.
+/// \tparam Signature The signal's signature, R(Args...).
+/// \tparam Tracked The types of the objects the slot tracks.
+/// \param callable The callable, decayed and stored in the node.
+/// \param tracked The objects the slot tracks.
+/// \return A reference to the new node.
+/// \throws std::bad_alloc, and whatever building the callable throws.
+///
+template<thread_policy_c Policy, typename Signature, typename... Tracked>
+[[nodiscard]] auto make_slot_node(auto&& callable, std::weak_ptr<Tracked>... tracked)
+  -> node_ptr<slot_node_base<Policy, Signature>>;
+
+///
+///
+template<thread_policy_c Policy, typename R, typename... Args, typename F, typename... Tracked>
+template<typename G>
+slot_node<Policy, R(Args...), F, Tracked...>::slot_node(G&& callable, std::weak_ptr<Tracked>... tracked)
+  : callable_{std::in_place, std::forward<G>(callable)}
+  , tracked_{std::move(tracked)...}
+{
+}
+
+///
+///
+template<thread_policy_c Policy, typename R, typename... Args, typename F, typename... Tracked>
+auto slot_node<Policy, R(Args...), F, Tracked...>::invoke(result_t& result, Args&... args) -> bool
+{
+  // Held until the call returns, which is what keeps a tracked object alive
+  // while its slot runs.
+  const auto locked = std::apply([](const auto&... weak) -> auto { return std::tuple{weak.lock()...}; }, tracked_);
+  const auto expired = std::apply([](const auto&... strong) -> bool { return ((strong == nullptr) || ...); }, locked);
+  if(expired)
+  {
+    this->disconnect();
+    return false;
+  }
+
+  // The callable is engaged for as long as the live count is above zero, and
+  // the caller holds a pin, so neither dereference below can find it empty.
+  if constexpr(std::is_void_v<R>)
+  {
+    std::invoke(*callable_, args...); // NOLINT(bugprone-unchecked-optional-access): engaged, see above.
+    result.emplace();
+  }
+  else
+  {
+    result.emplace(std::invoke(*callable_, args...)); // NOLINT(bugprone-unchecked-optional-access): engaged, see above.
+  }
+  return true;
+}
+
+///
+///
+template<thread_policy_c Policy, typename R, typename... Args, typename F, typename... Tracked>
+auto slot_node<Policy, R(Args...), F, Tracked...>::destroy_callable() noexcept -> void
+{
+  callable_.reset();
+  tracked_ = {};
+}
+
+///
+///
+template<thread_policy_c Policy, typename Signature, typename... Tracked>
+auto make_slot_node(auto&& callable, std::weak_ptr<Tracked>... tracked) -> node_ptr<slot_node_base<Policy, Signature>>
+{
+  using node_t = slot_node<Policy, Signature, std::decay_t<decltype(callable)>, Tracked...>;
+
+  // Released into the node's own live count, which frees it through
+  // slot_node_base::release_ref() once nothing refers to it any more.
+  auto node = std::make_unique<node_t>(std::forward<decltype(callable)>(callable), std::move(tracked)...);
+  return node_ptr<slot_node_base<Policy, Signature>>{node.release()};
+}
+
+} // namespace arude::sigslot::detail
