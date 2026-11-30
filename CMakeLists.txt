@@ -230,14 +230,13 @@ set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDA
 # being a cross-platform target, we enforce standards conformance on MSVC
 target_compile_options(${PROJECT_NAME} PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/permissive->")
 
-# /Zc:__cplusplus is for spdlog's sake, and PUBLIC for the same reason
-# /permissive- is: a header of ours includes spdlog, so whatever spdlog needs
-# of us, it needs of our consumers too. spdlog tests __cplusplus directly in a
-# header everyone sees, and MSVC reports 199711L without this flag whatever
-# standard is actually in force. spdlog passes the flag to its own compilation
-# and not to ours, so the two halves would disagree over whether C++14 exists
-# and take different definitions of spdlog::make_unique.
-target_compile_options(${PROJECT_NAME} PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>")
+# /Zc:__cplusplus is for spdlog's sake. spdlog tests __cplusplus directly in
+# its headers, and MSVC reports 199711L without this flag whatever standard is
+# actually in force. spdlog passes the flag to its own compilation and not to
+# ours, so src/log.cpp would disagree with the compiled library over whether
+# C++14 exists and take a different definition of spdlog::make_unique. PRIVATE,
+# because only src/log.cpp includes spdlog; no header of ours does.
+target_compile_options(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>")
 
 # The ARUDE_LOG macros in arude/log.hpp use __VA_OPT__, which MSVC's
 # traditional preprocessor does not know: without this flag every use of them
@@ -265,11 +264,6 @@ endif()
 # PUBLIC for the same reason: magic_enum is header-only, and a header of ours
 # that includes it puts it on every consumer's include path too.
 target_link_libraries(${PROJECT_NAME} PUBLIC magic_enum::magic_enum)
-
-# PUBLIC as well, and for both halves of spdlog: a logging header of ours
-# includes it, which puts its headers on every consumer's include path, and the
-# compiled library has to be linked alongside them.
-target_link_libraries(${PROJECT_NAME} PUBLIC spdlog::spdlog)
 
 # PUBLIC for the same reason: the headers in arude/config/ include reflect-cpp's,
 # so a consumer compiles them itself and links what they compile. toml++ is named
@@ -299,6 +293,13 @@ if(ARUDE_HTTPS)
   target_link_libraries(${PROJECT_NAME} PUBLIC httplib::httplib)
   target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_HTTPS)
 endif()
+
+# PRIVATE, unlike the dependencies above: spdlog is the back end behind
+# src/log.cpp, and arude/log.hpp and arude/log_config.hpp are kept free of it on
+# purpose. A consumer gets neither its headers nor its compile definitions.
+# CMake still links the compiled spdlog into a consumer of the static library,
+# as a link-only dependency, so a second spdlog library beside it would clash.
+target_link_libraries(${PROJECT_NAME} PRIVATE spdlog::spdlog)
 
 target_include_directories(
   ${PROJECT_NAME} PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>

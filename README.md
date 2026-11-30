@@ -127,10 +127,13 @@ what the project is developed against. The first configure downloads
 ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp.
 
 Of those, only Catch2 is test-only. magic_enum and spdlog are MIT licensed, and
-reflect-cpp comes with the configuration support: all three are part of the
-library itself, so a consumer of the enum helpers, the logging or
-`arude/config.hpp` gets their headers on its include path. spdlog — compiled
-rather than header-only — is linked in as well.
+reflect-cpp comes with the configuration support. magic_enum and reflect-cpp
+are part of the library's interface, so a consumer of the enum helpers or of
+`arude/config.hpp` gets their headers on its include path. spdlog is not: it
+is the back end behind the logging, compiled into libarude and linked into a
+consumer, but no header of libarude includes it, so a consumer never sees its
+headers or its compile definitions. Its symbols are still in the link, so a
+consumer cannot link a second spdlog library beside it.
 
 spdlog formats through `std::format`, not through fmt. Nothing of fmt is
 compiled or included, and no fmt package is fetched; the bundled copy still
