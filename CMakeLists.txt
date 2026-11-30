@@ -139,10 +139,19 @@ if(NOT ARUDE_NO_CONFIG)
   CPMAddPackage("gh:marzer/tomlplusplus@3.4.0")
 
   # Patched so that MSVC can read a struct at all; the patch says why.
+  #
+  # UPDATE_DISCONNECTED because the patch step cannot run twice. Pinned to a
+  # tag rather than a commit, the package's git update step would otherwise run
+  # on every configure, and the patch step after it, which finds the patch
+  # already applied and fails: an existing build directory could not be
+  # configured again, not even to pick up a new source file. Disconnected, both
+  # run when the package is first fetched and when its version changes. It goes
+  # before PATCHES, which takes every argument after it as a patch file.
   CPMAddPackage(
     NAME reflect-cpp
     GITHUB_REPOSITORY getml/reflect-cpp
     VERSION 0.23.0
+    UPDATE_DISCONNECTED YES
     PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/reflect-cpp-view-t-msvc.patch")
 
   # Built at our standard for the same reason Catch2 is; see the comment there.
