@@ -8,10 +8,13 @@
 ///
 #pragma once
 
+#include "arude/sigslot/connection.hpp"
+#include "arude/sigslot/detail/connection_node.hpp"
 #include "arude/sigslot/detail/node_ptr.hpp"
 #include "arude/sigslot/detail/slot_node_base.hpp"
 #include "arude/sigslot/thread_policy.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -23,14 +26,31 @@ namespace arude::sigslot::detail
 {
 
 ///
+/// How a slot's callable is called.
+///
+enum class slot_kind : std::uint8_t
+{
+  ///
+  /// With the signal's arguments.
+  ///
+  plain,
+
+  ///
+  /// With the slot's own connection first, then the signal's arguments.
+  ///
+  extended
+};
+
+///
 /// Declared for the specialisation below, which is the only definition.
 ///
 /// \tparam Policy The signal's thread policy.
 /// \tparam Signature The signal's signature, R(Args...).
+/// \tparam Kind How the callable is called.
 /// \tparam F The callable's type.
 /// \tparam Tracked The types of the objects the slot tracks.
 ///
-template<thread_policy_c Policy, typename Signature, typename F, typename... Tracked>
+template<thread_policy_c Policy, typename Signature, slot_kind Kind, typename F, typename... Tracked>
 class slot_node;
 
 ///
@@ -45,14 +65,20 @@ class slot_node;
 /// signal's thread policy, so tracking costs that much even on a single-thread
 /// signal; a slot that tracks nothing pays nothing for it.
 ///
+/// An extended slot is called with a connection to itself ahead of the
+/// signal's arguments. The connection is made for each call, which costs a
+/// reference count taken and released; a plain slot pays nothing for it.
+///
 /// \tparam Policy The signal's thread policy.
 /// \tparam R The return type of the signature.
 /// \tparam Args The parameter types of the signature.
-/// \tparam F The callable's type, invocable with Args&... .
+/// \tparam Kind How the callable is called.
+/// \tparam F The callable's type, invocable with Args&..., or with
+///         connection& and then Args&... for an extended slot.
 /// \tparam Tracked The types of the objects the slot tracks.
 ///
-template<thread_policy_c Policy, typename R, typename... Args, typename F, typename... Tracked>
-class slot_node<Policy, R(Args...), F, Tracked...> final : public slot_node_base<Policy, R(Args...)>
+template<thread_policy_c Policy, typename R, typename... Args, slot_kind Kind, typename F, typename... Tracked>
+class slot_node<Policy, R(Args...), Kind, F, Tracked...> final : public slot_node_base<Policy, R(Args...)>
 {
 public: // Typedefs
   ///
@@ -95,21 +121,22 @@ private: // Variables
 ///
 /// \tparam Policy The signal's thread policy.
 /// \tparam Signature The signal's signature, R(Args...).
+/// \tparam Kind How the callable is called.
 /// \tparam Tracked The types of the objects the slot tracks.
 /// \param callable The callable, decayed and stored in the node.
 /// \param tracked The objects the slot tracks.
 /// \return A reference to the new node.
 /// \throws std::bad_alloc, and whatever building the callable throws.
 ///
-template<thread_policy_c Policy, typename Signature, typename... Tracked>
+template<thread_policy_c Policy, typename Signature, slot_kind Kind = slot_kind::plain, typename... Tracked>
 [[nodiscard]] auto make_slot_node(auto&& callable, std::weak_ptr<Tracked>... tracked)
   -> node_ptr<slot_node_base<Policy, Signature>>;
 
 ///
 ///
-template<thread_policy_c Policy, typename R, typename... Args, typename F, typename... Tracked>
+template<thread_policy_c Policy, typename R, typename... Args, slot_kind Kind, typename F, typename... Tracked>
 template<typename G>
-slot_node<Policy, R(Args...), F, Tracked...>::slot_node(G&& callable, std::weak_ptr<Tracked>... tracked)
+slot_node<Policy, R(Args...), Kind, F, Tracked...>::slot_node(G&& callable, std::weak_ptr<Tracked>... tracked)
   : callable_{std::in_place, std::forward<G>(callable)}
   , tracked_{std::move(tracked)...}
 {
@@ -117,8 +144,8 @@ slot_node<Policy, R(Args...), F, Tracked...>::slot_node(G&& callable, std::weak_
 
 ///
 ///
-template<thread_policy_c Policy, typename R, typename... Args, typename F, typename... Tracked>
-auto slot_node<Policy, R(Args...), F, Tracked...>::invoke(result_t& result, Args&... args) -> bool
+template<thread_policy_c Policy, typename R, typename... Args, slot_kind Kind, typename F, typename... Tracked>
+auto slot_node<Policy, R(Args...), Kind, F, Tracked...>::invoke(result_t& result, Args&... args) -> bool
 {
   // Held until the call returns, which is what keeps a tracked object alive
   // while its slot runs.
@@ -132,7 +159,21 @@ auto slot_node<Policy, R(Args...), F, Tracked...>::invoke(result_t& result, Args
 
   // The callable is engaged for as long as the live count is above zero, and
   // the caller holds a pin, so neither dereference below can find it empty.
-  if constexpr(std::is_void_v<R>)
+  if constexpr(Kind == slot_kind::extended)
+  {
+    auto self = connection{node_ptr<connection_node>{this}};
+    if constexpr(std::is_void_v<R>)
+    {
+      std::invoke(*callable_, self, args...); // NOLINT(bugprone-unchecked-optional-access): engaged, see above.
+      result.emplace();
+    }
+    else
+    {
+      // NOLINTNEXTLINE(bugprone-unchecked-optional-access): engaged, see above.
+      result.emplace(std::invoke(*callable_, self, args...));
+    }
+  }
+  else if constexpr(std::is_void_v<R>)
   {
     std::invoke(*callable_, args...); // NOLINT(bugprone-unchecked-optional-access): engaged, see above.
     result.emplace();
@@ -146,8 +187,8 @@ auto slot_node<Policy, R(Args...), F, Tracked...>::invoke(result_t& result, Args
 
 ///
 ///
-template<thread_policy_c Policy, typename R, typename... Args, typename F, typename... Tracked>
-auto slot_node<Policy, R(Args...), F, Tracked...>::destroy_callable() noexcept -> void
+template<thread_policy_c Policy, typename R, typename... Args, slot_kind Kind, typename F, typename... Tracked>
+auto slot_node<Policy, R(Args...), Kind, F, Tracked...>::destroy_callable() noexcept -> void
 {
   callable_.reset();
   tracked_ = {};
@@ -155,10 +196,10 @@ auto slot_node<Policy, R(Args...), F, Tracked...>::destroy_callable() noexcept -
 
 ///
 ///
-template<thread_policy_c Policy, typename Signature, typename... Tracked>
+template<thread_policy_c Policy, typename Signature, slot_kind Kind, typename... Tracked>
 auto make_slot_node(auto&& callable, std::weak_ptr<Tracked>... tracked) -> node_ptr<slot_node_base<Policy, Signature>>
 {
-  using node_t = slot_node<Policy, Signature, std::decay_t<decltype(callable)>, Tracked...>;
+  using node_t = slot_node<Policy, Signature, Kind, std::decay_t<decltype(callable)>, Tracked...>;
 
   // Released into the node's own live count, which frees it through
   // slot_node_base::release_ref() once nothing refers to it any more.

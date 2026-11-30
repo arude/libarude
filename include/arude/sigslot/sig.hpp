@@ -211,6 +211,38 @@ public: // Methods
   [[nodiscard]] auto connect(F&& callable, const Options&... options) const -> connection;
 
   ///
+  /// Connects a callable as a slot that is handed its own connection, for a
+  /// slot that may want to disconnect or block itself.
+  ///
+  /// \code{.cpp}
+  /// std::ignore = changed.connect_extended([](arude::sigslot::connection& self, int value) -> void {
+  ///   if(value == 0)
+  ///   {
+  ///     self.disconnect(); // Only ever reacts to the first zero.
+  ///   }
+  /// });
+  /// \endcode
+  ///
+  /// The connection is made for each call, so an extended slot costs a
+  /// reference count per call that a plain one does not.
+  ///
+  /// \tparam F The callable's type.
+  /// \tparam Options The options' types.
+  /// \param callable The callable, as for connect(), but called with a
+  ///        connection& to its own slot ahead of Args&... .
+  /// \param options As for connect().
+  /// \return The connection to the new slot, equal to the one the slot is
+  ///         handed. Discarding it has to be explicit, as for connect().
+  /// \throws As for connect().
+  ///
+  template<typename F, typename... Options>
+    requires std::invocable<std::decay_t<F>&, connection&, Args&...> &&
+             (std::is_void_v<R> ||
+              std::convertible_to<std::invoke_result_t<std::decay_t<F>&, connection&, Args&...>, R>) &&
+             detail::connect_options_c<Options...>
+  [[nodiscard]] auto connect_extended(F&& callable, const Options&... options) const -> connection;
+
+  ///
   /// Disconnects every slot. An emission in progress skips every slot it has
   /// not called yet.
   ///
@@ -233,6 +265,17 @@ private: // Typedefs
   using node_ptr_t = detail::node_ptr<node_t>;
 
 private: // Methods
+  ///
+  /// Adds a newly made slot to the list under the lock.
+  ///
+  /// \param node The slot, which this disconnects if adding it fails, since
+  ///        nothing else ever would.
+  /// \param position Where it goes.
+  /// \return The connection to it.
+  /// \throws std::bad_alloc, leaving the signal unchanged.
+  ///
+  auto attach(node_ptr_t node, detail::slot_position position) const -> connection;
+
   ///
   /// Adds a slot to the list, copying the list if anyone besides this signal
   /// refers to it, and dropping disconnected slots on the way.
@@ -333,23 +376,25 @@ template<typename F, typename... Options>
            detail::connect_options_c<Options...>
 auto sig<R(Args...), Collector, ThreadPolicy>::connect(F&& callable, const Options&... options) const -> connection
 {
-  auto node = detail::make_slot_node<ThreadPolicy, R(Args...)>(std::forward<F>(callable));
-  auto handle = connection{detail::node_ptr<detail::connection_node>{node}};
+  return attach(
+    detail::make_slot_node<ThreadPolicy, R(Args...)>(std::forward<F>(callable)), detail::position_of(options...));
+}
 
-  auto replaced = list_ptr_t{};
-  try
-  {
-    const auto lock = std::scoped_lock{mutex_};
-    replaced = insert(std::move(node), detail::position_of(options...));
-  }
-  catch(...)
-  {
-    // The slot never made it into the list, so nothing else would ever
-    // disconnect it, and its callable would live for good.
-    handle.disconnect();
-    throw;
-  }
-  return handle;
+///
+///
+template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
+  requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
+template<typename F, typename... Options>
+  requires std::invocable<std::decay_t<F>&, connection&, Args&...> &&
+           (std::is_void_v<R> ||
+            std::convertible_to<std::invoke_result_t<std::decay_t<F>&, connection&, Args&...>, R>) &&
+           detail::connect_options_c<Options...>
+auto sig<R(Args...), Collector, ThreadPolicy>::connect_extended(F&& callable, const Options&... options) const
+  -> connection
+{
+  return attach(
+    detail::make_slot_node<ThreadPolicy, R(Args...), detail::slot_kind::extended>(std::forward<F>(callable)),
+    detail::position_of(options...));
 }
 
 ///
@@ -385,6 +430,33 @@ auto sig<R(Args...), Collector, ThreadPolicy>::empty() const -> bool
   const auto list = snapshot();
   return !list ||
          std::ranges::none_of(list->entries(), [](const auto& entry) -> bool { return entry.node->connected(); });
+}
+
+///
+///
+template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
+  requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
+auto sig<R(Args...), Collector, ThreadPolicy>::attach(node_ptr_t node, const detail::slot_position position) const
+  -> connection
+{
+  auto handle = connection{detail::node_ptr<detail::connection_node>{node}};
+
+  // Released after the lock: dropping the last reference to a list is cheap,
+  // but there is no reason to do it while other threads wait.
+  auto replaced = list_ptr_t{};
+  try
+  {
+    const auto lock = std::scoped_lock{mutex_};
+    replaced = insert(std::move(node), position);
+  }
+  catch(...)
+  {
+    // The slot never made it into the list, so nothing else would ever
+    // disconnect it, and its callable would live for good.
+    handle.disconnect();
+    throw;
+  }
+  return handle;
 }
 
 ///
