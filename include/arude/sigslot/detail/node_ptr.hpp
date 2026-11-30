@@ -8,6 +8,7 @@
 ///
 #pragma once
 
+#include <concepts>
 #include <utility>
 
 namespace arude::sigslot::detail
@@ -35,6 +36,15 @@ public: // Structors
   /// \param node The node, or nullptr for none.
   ///
   explicit node_ptr(T* node) noexcept;
+
+  ///
+  /// Converting ctor, taking another reference to the same node as a base.
+  /// \tparam U The other node type, which must convert to T.
+  /// \param other The node_ptr to copy.
+  ///
+  template<typename U>
+    requires std::convertible_to<U*, T*>
+  explicit node_ptr(const node_ptr<U>& other) noexcept;
 
   ///
   /// Copy ctor, taking another reference.
@@ -112,6 +122,16 @@ node_ptr<T>::node_ptr(T* const node) noexcept
   {
     node_->add_ref();
   }
+}
+
+///
+///
+template<typename T>
+template<typename U>
+  requires std::convertible_to<U*, T*>
+node_ptr<T>::node_ptr(const node_ptr<U>& other) noexcept
+  : node_ptr{static_cast<T*>(other.get())}
+{
 }
 
 ///
