@@ -27,8 +27,7 @@ cleaner interface, take the interface.
   `get_size()` / `set_size()`.
 - Namespaces are rooted at `arude`; implementation details in `arude::detail`.
 - Locals in the narrowest scope that works, initialised at declaration.
-- Constants are `constexpr`: `inline` at namespace scope, `static` in a
-  function.
+- Constants are `constexpr`, declared as "Types and casts" says.
 - Macros are a last resort; `ALL_CAPS_WITH_UNDERSCORES` if unavoidable.
 
 ## Headers
@@ -242,6 +241,42 @@ inline auto counter::value() const -> std::size_t
 ## Types and casts
 
 - `const` wherever it holds.
+- A `constexpr` variable is never bare `constexpr`. Its scope picks the keyword:
+  - **Namespace scope, `inline constexpr`.** This covers every namespace: named
+    or anonymous, in a header or in a `.cpp`, and the global one. In a header
+    `inline` gives one definition shared by every translation unit. In a `.cpp`
+    it changes nothing, and is required anyway so the constant can move between
+    header and source unchanged.
+  - **Everywhere else, `static constexpr`.** That means function scope, lambda
+    bodies and class members. In a function, `static` makes it one object
+    rather than one built on every call. A `static constexpr` class member is
+    already inline, so it takes no `inline`; `readability-redundant-inline-specifier`
+    rejects one there.
+
+  No check catches a bare `constexpr` at namespace or function scope, so review
+  has to.
+
+  ```cpp
+  namespace arude
+  {
+
+  inline constexpr auto max_channels = std::size_t{64}; // Namespace scope.
+
+  class mixer final
+  {
+  public:
+    static constexpr auto default_gain = 1.0; // Class member.
+  };
+
+  auto clamp_channels(const std::size_t count) -> std::size_t
+  {
+    static constexpr auto floor = std::size_t{1}; // Function scope.
+    return std::clamp(count, floor, max_channels);
+  }
+
+  } // namespace arude
+  ```
+
 - `enum class` by default; a plain `enum` only where implicit conversion to the
   underlying type is the point, and then say so. `cppcoreguidelines-use-enum-class`
   enforces this.
