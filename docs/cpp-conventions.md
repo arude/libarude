@@ -134,6 +134,10 @@ inline auto counter::value() const -> std::size_t
 - Parameter names match between declaration and definition.
 - Take what must exist by `const&` (or `&` to modify), not by pointer. A
   pointer parameter says null is a meaningful argument; use one only then.
+  The exception is a signature a third-party library calls or fixes: reflect-cpp
+  constructs a `MapReader` from pointers, calls a writer with a pointer to the
+  parent, and hands a reader its node as `InputVarType`, a pointer. Keep these
+  as the library spells them, and do not convert back and forth around them.
 - Unused parameters keep their name and gain `[[maybe_unused]]`.
 - `[[nodiscard]]` wherever discarding the result is a bug.
 - `constexpr` where the function could be evaluated at compile time.

@@ -42,7 +42,14 @@
 namespace arude
 {
 
+// Only taken by reference here, so a consumer that never sets logging up does
+// not pay for arude/log_config.hpp, which defines it.
 struct log_config;
+
+} // namespace arude
+
+namespace arude
+{
 
 ///
 /// Severity of a log record, ordered from least to most severe.

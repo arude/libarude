@@ -27,8 +27,10 @@
 namespace arude::config
 {
 
+// Named here only to be befriended; arude/config/config_file.hpp defines it
+// and includes this header, so it cannot be included in return.
 template<configuration_c T, transport_c Tr, typename F>
-class config_file; // Defined in arude/config/config_file.hpp.
+class config_file;
 
 } // namespace arude::config
 

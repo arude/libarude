@@ -199,14 +199,14 @@ template<typename... Held>
 struct holding
 {
   ///
-  /// \see held_types::present
-  ///
-  static constexpr auto present = true;
-
-  ///
   /// \see held_types::types_t
   ///
   using types_t = std::tuple<Held...>;
+
+  ///
+  /// \see held_types::present
+  ///
+  static constexpr auto present = true;
 };
 
 ///
@@ -227,14 +227,14 @@ template<typename T, int Priority = 0, typename Enable = void>
 struct wrapped_inner
 {
   ///
-  /// Whether T names an inner type at all.
-  ///
-  static constexpr auto present = false;
-
-  ///
   /// The inner type, meaningless unless present.
   ///
   using type_t = void;
+
+  ///
+  /// Whether T names an inner type at all.
+  ///
+  static constexpr auto present = false;
 };
 
 ///
@@ -244,14 +244,14 @@ template<typename T>
 struct wrapped_inner<T, 0, std::void_t<typename T::ReflectionType>>
 {
   ///
-  /// \see wrapped_inner::present
-  ///
-  static constexpr auto present = true;
-
-  ///
   /// \see wrapped_inner::type_t
   ///
   using type_t = typename T::ReflectionType;
+
+  ///
+  /// \see wrapped_inner::present
+  ///
+  static constexpr auto present = true;
 };
 
 ///
@@ -261,14 +261,14 @@ template<typename T>
 struct wrapped_inner<T, 1, std::void_t<typename T::Type>>
 {
   ///
-  /// \see wrapped_inner::present
-  ///
-  static constexpr auto present = true;
-
-  ///
   /// \see wrapped_inner::type_t
   ///
   using type_t = typename T::Type;
+
+  ///
+  /// \see wrapped_inner::present
+  ///
+  static constexpr auto present = true;
 };
 
 ///
@@ -278,14 +278,14 @@ template<typename T>
 struct wrapped_inner<T, 2, std::void_t<typename T::value_type>>
 {
   ///
-  /// \see wrapped_inner::present
-  ///
-  static constexpr auto present = true;
-
-  ///
   /// \see wrapped_inner::type_t
   ///
   using type_t = typename T::value_type;
+
+  ///
+  /// \see wrapped_inner::present
+  ///
+  static constexpr auto present = true;
 };
 
 ///
@@ -312,14 +312,14 @@ template<typename T, bool Present = wrapped_inner_of<T>::present>
 struct wrapped_held
 {
   ///
-  /// \see held_types::present
-  ///
-  static constexpr auto present = false;
-
-  ///
   /// \see held_types::types_t
   ///
   using types_t = std::tuple<>;
+
+  ///
+  /// \see held_types::present
+  ///
+  static constexpr auto present = false;
 };
 
 ///
@@ -329,14 +329,14 @@ template<typename T>
 struct wrapped_held<T, true>
 {
   ///
-  /// \see held_types::present
-  ///
-  static constexpr auto present = true;
-
-  ///
   /// \see held_types::types_t
   ///
   using types_t = std::tuple<typename wrapped_inner_of<T>::type_t>;
+
+  ///
+  /// \see held_types::present
+  ///
+  static constexpr auto present = true;
 };
 
 ///
@@ -671,6 +671,15 @@ struct untagged_variant_leaf : std::bool_constant<is_untagged_variant_v<T>>
 template<typename T>
 using reflected_fields_t = typename rfl::internal::remove_ptrs_nt<rfl::internal::ptr_named_tuple_t<T>>::NamedTupleType;
 
+} // namespace arude::config::detail
+
+namespace arude::config::detail
+{
+
+// The search below is mutually recursive: search reaches each of these three,
+// and each of them reaches search again, so they are declared ahead of all
+// four definitions. search_reflected's default argument is given
+// here, where its declaration first appears.
 template<template<typename> class Leaf, typename Held, std::size_t Depth>
 struct search_each;
 
@@ -683,6 +692,11 @@ struct search_reflected;
 
 template<template<typename> class Leaf, typename NamedTuple, std::size_t Depth>
 struct search_named_tuple;
+
+} // namespace arude::config::detail
+
+namespace arude::config::detail
+{
 
 /// A depth-bounded search over what a type holds, for a leaf predicate. It is
 /// the shared engine of the two traits below, and it is what keeps both cheap:

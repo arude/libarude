@@ -6,6 +6,10 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// arude::pimpl_owner, a base that owns a class's implementation behind one
+/// pointer, and arude::delete_impl_tag, the default deleter that destroys it
+/// with the ordinary delete.
+///
 #pragma once
 
 #include "arude/noncopyable.hpp"

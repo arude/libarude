@@ -33,8 +33,8 @@
 
 // The pointer wrapper, and not std::type_index, is what was compiled.
 static_assert(std::is_class_v<arude::type_key_t>);
-static_assert(std::is_constructible_v<arude::type_key_t, const void*>);
-static_assert(!std::is_convertible_v<const void*, arude::type_key_t>, "The address constructor is explicit.");
+static_assert(std::is_constructible_v<arude::type_key_t, const char&>);
+static_assert(!std::is_convertible_v<const char&, arude::type_key_t>, "The storage constructor is explicit.");
 static_assert(requires(const arude::type_key_t& key) {
   { key.id() } -> std::same_as<const void*>;
 });

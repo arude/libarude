@@ -87,7 +87,7 @@ public: // Accessors
   [[nodiscard]] auto exhausted() const -> bool;
 
 private: // Data
-  static inline thread_local std::size_t depth_ = 0;
+  static inline thread_local auto depth_ = std::size_t{0};
 
   // The depth this guard entered at. Held per instance rather than read back
   // from depth_, so a guard reports on its own level and not on whatever a

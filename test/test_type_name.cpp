@@ -6,6 +6,8 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// Tests of arude::type_name, with a class and a struct to name.
+///
 
 #include "arude/type_name.hpp"
 

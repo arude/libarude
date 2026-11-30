@@ -6,6 +6,9 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// Tests of the type traits, with a type that is never defined, one defined only
+/// after the template that holds it, and that template.
+///
 
 #include "arude/type_traits.hpp"
 
@@ -29,6 +32,11 @@ class incomplete;
 /// situation dependent_t exists for.
 ///
 class late_type;
+
+} // namespace type_traits_test
+
+namespace type_traits_test
+{
 
 ///
 /// A class template holding, and reaching through, a type that is incomplete

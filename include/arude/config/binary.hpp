@@ -6,6 +6,10 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// Binary payloads in a configuration: arude::config::binary, which holds the
+/// bytes, and the rfl::Reflector specialisation that stores them as one base64
+/// string.
+///
 #pragma once
 
 #include "arude/config/base64.hpp"

@@ -6,6 +6,9 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// Tests of arude::noncopyable, with classes deriving from it publicly and
+/// privately and a control type for argument-dependent lookup.
+///
 
 #include "arude/noncopyable.hpp"
 

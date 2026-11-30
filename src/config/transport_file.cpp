@@ -6,6 +6,10 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// The file transport's definitions, with the helpers behind them:
+/// win_handle, which closes a Win32 file handle, and rename_info, the rename
+/// record declared here for SDKs that hide it.
+///
 
 #include "arude/config/transport_file.hpp"
 #include "arude/config/common.hpp"

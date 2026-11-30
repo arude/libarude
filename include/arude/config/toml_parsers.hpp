@@ -189,7 +189,7 @@ auto enumerator_named(const std::string_view name) -> std::expected<E, std::stri
 
     for(const auto part : name | std::views::split('|'))
     {
-      const auto part_name = std::string_view{part.begin(), part.end()};
+      const auto part_name = std::string_view{std::ranges::begin(part), std::ranges::end(part)};
       const auto found = find_named(part_name);
 
       if(!found.has_value())

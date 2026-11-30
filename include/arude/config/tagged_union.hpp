@@ -113,6 +113,17 @@ namespace arude::config::detail
 [[nodiscard]] auto alternative_failed_message(
   std::string_view discriminator, std::string_view tag, std::string_view reason) -> std::string;
 
+///
+/// Whether an alternative declares the tag as a field of its own, which is
+/// then written as it stands. At namespace scope rather than in the parser
+/// below, whose written_t alias depends on it and would otherwise have to
+/// follow a constant.
+/// \tparam Alternative The alternative.
+/// \tparam Discriminator The name of the tag field.
+///
+template<typename Alternative, rfl::internal::StringLiteral Discriminator>
+inline constexpr auto holds_tag_v = reflected_fields_t<Alternative>::Names::template contains<Discriminator>();
+
 } // namespace arude::config::detail
 
 namespace rfl::parsing
@@ -156,22 +167,13 @@ public: // Typedefs
   using InputVarType = arude::config::detail::toml_reader::InputVarType;
 
   ///
-  /// Whether an alternative declares the tag as a field of its own, which
-  /// is then written as it stands.
-  /// \tparam Alternative The alternative.
-  ///
-  template<typename Alternative>
-  static constexpr auto holds_tag_v =
-    arude::config::detail::reflected_fields_t<Alternative>::Names::template contains<Discriminator>();
-
-  ///
   /// What an alternative is written as: itself where it holds its tag, and
   /// otherwise reflect-cpp's wrapper adding the tag beside its fields.
   /// \tparam Alternative The alternative.
   ///
   template<typename Alternative>
   using written_t = std::conditional_t<
-    holds_tag_v<Alternative>,
+    arude::config::detail::holds_tag_v<Alternative, Discriminator>,
     Alternative,
     std::conditional_t<
       internal::has_fields<Alternative>(),
@@ -378,7 +380,7 @@ auto Parser<
     written_t<Alternative>,
     ProcessorsType>;
 
-  if constexpr(holds_tag_v<Alternative>)
+  if constexpr(arude::config::detail::holds_tag_v<Alternative, Discriminator>)
   {
     parser_t::write(writer, val, parent);
   }

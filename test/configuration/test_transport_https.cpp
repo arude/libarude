@@ -348,10 +348,10 @@ auto make_certificate() -> certificate
   };
 
   // Read whole by the size it reports, so no PEM is ever cut short.
-  const auto drain = [&require](BIO* const bio) -> std::string
+  const auto drain = [&require](BIO& bio) -> std::string
   {
-    auto text = std::string(BIO_ctrl_pending(bio), '\0');
-    require(BIO_read(bio, text.data(), static_cast<int>(text.size())) == static_cast<int>(text.size()), "read a PEM");
+    auto text = std::string(BIO_ctrl_pending(&bio), '\0');
+    require(BIO_read(&bio, text.data(), static_cast<int>(text.size())) == static_cast<int>(text.size()), "read a PEM");
     return text;
   };
 
@@ -361,7 +361,7 @@ auto make_certificate() -> certificate
   require(EVP_PKEY_keygen_init(context.get()) == 1, "start making a key");
   require(EVP_PKEY_CTX_set_group_name(context.get(), "P-256") == 1, "choose the curve");
 
-  EVP_PKEY* raw_key = nullptr;
+  auto* raw_key = static_cast<EVP_PKEY*>(nullptr);
   require(EVP_PKEY_generate(context.get(), &raw_key) == 1, "make a key");
   const auto key = openssl_ptr_t<EVP_PKEY, EVP_PKEY_free>{raw_key};
 
@@ -411,7 +411,7 @@ auto make_certificate() -> certificate
   require(
     PEM_write_bio_PrivateKey(key_bio.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr) == 1, "write the key");
 
-  return {.certificate_pem = drain(certificate_bio.get()), .key_pem = drain(key_bio.get())};
+  return {.certificate_pem = drain(*certificate_bio), .key_pem = drain(*key_bio)};
 }
 
 ///

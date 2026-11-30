@@ -125,7 +125,7 @@ extern const int library_built_with_exception_runtime_error_base;
 /// Refers to the library's definition, so a library built otherwise fails to link.
 /// Emitted although nothing reads it, which is what makes the reference.
 ///
-[[maybe_unused, gnu::used, gnu::retain]] inline constexpr const int* exception_base_check_with =
+[[maybe_unused, gnu::used, gnu::retain]] inline constexpr auto exception_base_check_with =
   &library_built_with_exception_runtime_error_base;
 
   #endif // #if (defined _MSC_VER)
@@ -145,7 +145,7 @@ extern const int library_built_without_exception_runtime_error_base;
 /// Refers to the library's definition, so a library built otherwise fails to link.
 /// Emitted although nothing reads it, which is what makes the reference.
 ///
-[[maybe_unused, gnu::used, gnu::retain]] inline constexpr const int* exception_base_check_without =
+[[maybe_unused, gnu::used, gnu::retain]] inline constexpr auto exception_base_check_without =
   &library_built_without_exception_runtime_error_base;
 
   #endif // #if (defined _MSC_VER)

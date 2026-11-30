@@ -264,7 +264,7 @@ public: // Constants
   /// definition below can repeat exactly.
   ///
   template<typename TOwner>
-  static constexpr bool ctor_accepts_v = requires(TOwner& owner) { signal_relay{owner}; };
+  static constexpr auto ctor_accepts_v = requires(TOwner& owner) { signal_relay{owner}; };
 
 public: // Structors
   ///
