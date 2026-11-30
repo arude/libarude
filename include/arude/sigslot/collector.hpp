@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <concepts>
+#include <optional>
 #include <ranges>
 #include <type_traits>
 #include <utility>
@@ -85,6 +86,110 @@ struct to_vector final
   template<std::ranges::input_range Range>
     requires(!std::same_as<std::ranges::range_value_t<Range>, void_result>)
   auto operator()(Range& results) const -> std::vector<std::ranges::range_value_t<Range>>;
+};
+
+///
+/// Calls every slot and returns what the last one returned, or nothing if no
+/// slot ran. Refuses a void signal.
+///
+struct last final
+{
+  ///
+  /// \tparam Range The emission's results.
+  /// \param results The emission's results, run to the end.
+  /// \return What the last slot that ran returned, or std::nullopt.
+  /// \throws Whatever a slot throws.
+  ///
+  template<std::ranges::input_range Range>
+    requires(!std::same_as<std::ranges::range_value_t<Range>, void_result>)
+  auto operator()(Range& results) const -> std::optional<std::ranges::range_value_t<Range>>;
+};
+
+///
+/// Whether every slot returns true, stopping at the first that does not: the
+/// slots after it are not called. True if no slot ran, as with std::all_of.
+/// Refuses a void signal. and_all is the same without stopping early.
+///
+struct all_of final
+{
+  ///
+  /// \param results The emission's results, run until one is false.
+  /// \return Whether every slot that ran returned true.
+  /// \throws Whatever a slot throws.
+  ///
+  template<std::ranges::input_range Range>
+    requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+  auto operator()(Range& results) const -> bool;
+};
+
+///
+/// Whether any slot returns true, stopping at the first that does: the slots
+/// after it are not called. False if no slot ran, as with std::any_of.
+/// Refuses a void signal. or_all is the same without stopping early.
+///
+struct any_of final
+{
+  ///
+  /// \param results The emission's results, run until one is true.
+  /// \return Whether any slot that ran returned true.
+  /// \throws Whatever a slot throws.
+  ///
+  template<std::ranges::input_range Range>
+    requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+  auto operator()(Range& results) const -> bool;
+};
+
+///
+/// Whether every slot returns true, calling every slot whatever the earlier
+/// ones returned. True if no slot ran. Refuses a void signal.
+///
+struct and_all final
+{
+  ///
+  /// \param results The emission's results, run to the end.
+  /// \return Whether every slot that ran returned true.
+  /// \throws Whatever a slot throws.
+  ///
+  template<std::ranges::input_range Range>
+    requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+  auto operator()(Range& results) const -> bool;
+};
+
+///
+/// Whether any slot returns true, calling every slot whatever the earlier ones
+/// returned. False if no slot ran. Refuses a void signal.
+///
+struct or_all final
+{
+  ///
+  /// \param results The emission's results, run to the end.
+  /// \return Whether any slot that ran returned true.
+  /// \throws Whatever a slot throws.
+  ///
+  template<std::ranges::input_range Range>
+    requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+  auto operator()(Range& results) const -> bool;
+};
+
+///
+/// Calls every slot and adds up what they returned, starting from a value
+/// initialised one, which is also the result if no slot ran. Overflow is the
+/// type's own business. Refuses a void signal.
+///
+struct sum final
+{
+  ///
+  /// \tparam Range The emission's results.
+  /// \param results The emission's results, run to the end.
+  /// \return The sum.
+  /// \throws Whatever a slot or the addition throws.
+  ///
+  template<std::ranges::input_range Range>
+    requires std::default_initializable<std::ranges::range_value_t<Range>> &&
+             requires(std::ranges::range_value_t<Range>& total, std::ranges::range_reference_t<Range> value) {
+               total += value;
+             }
+  auto operator()(Range& results) const -> std::ranges::range_value_t<Range>;
 };
 
 namespace detail
@@ -138,6 +243,83 @@ auto to_vector::operator()(Range& results) const -> std::vector<std::ranges::ran
     collected.push_back(std::move(result));
   }
   return collected;
+}
+
+///
+///
+template<std::ranges::input_range Range>
+  requires(!std::same_as<std::ranges::range_value_t<Range>, void_result>)
+auto last::operator()(Range& results) const -> std::optional<std::ranges::range_value_t<Range>>
+{
+  auto latest = std::optional<std::ranges::range_value_t<Range>>{};
+  for(auto& result : results)
+  {
+    latest = std::move(result);
+  }
+  return latest;
+}
+
+///
+///
+template<std::ranges::input_range Range>
+  requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+auto all_of::operator()(Range& results) const -> bool
+{
+  return std::ranges::all_of(results, [](const auto& result) -> bool { return static_cast<bool>(result); });
+}
+
+///
+///
+template<std::ranges::input_range Range>
+  requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+auto any_of::operator()(Range& results) const -> bool
+{
+  return std::ranges::any_of(results, [](const auto& result) -> bool { return static_cast<bool>(result); });
+}
+
+///
+///
+template<std::ranges::input_range Range>
+  requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+auto and_all::operator()(Range& results) const -> bool
+{
+  auto all = true;
+  for(const auto& result : results)
+  {
+    all = static_cast<bool>(result) && all;
+  }
+  return all;
+}
+
+///
+///
+template<std::ranges::input_range Range>
+  requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+auto or_all::operator()(Range& results) const -> bool
+{
+  auto any = false;
+  for(const auto& result : results)
+  {
+    any = static_cast<bool>(result) || any;
+  }
+  return any;
+}
+
+///
+///
+template<std::ranges::input_range Range>
+  requires std::default_initializable<std::ranges::range_value_t<Range>> &&
+           requires(std::ranges::range_value_t<Range>& total, std::ranges::range_reference_t<Range> value) {
+             total += value;
+           }
+auto sum::operator()(Range& results) const -> std::ranges::range_value_t<Range>
+{
+  auto total = std::ranges::range_value_t<Range>{};
+  for(auto&& result : results)
+  {
+    total += result;
+  }
+  return total;
 }
 
 ///
