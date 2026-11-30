@@ -121,14 +121,23 @@ rfl::TaggedUnion<"kind", circle, square> outline = square{};
 Requires CMake 4.2 or newer, Ninja, and a C++23-capable compiler — Clang 21 is
 what the project is developed against. The first configure downloads
 [magic_enum](https://github.com/Neargye/magic_enum),
+[spdlog](https://github.com/gabime/spdlog),
 [reflect-cpp](https://github.com/getml/reflect-cpp) and Catch2 through
 [CPM](https://github.com/cpm-cmake/CPM.cmake), so it needs network access; later
 ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp.
 
-Of those, only Catch2 is test-only. magic_enum is header-only and MIT licensed,
-and reflect-cpp comes with the configuration support: both are part of the
-library itself, so a consumer of the enum helpers or of `arude/config.hpp`
-gets their headers on its include path.
+Of those, only Catch2 is test-only. magic_enum and spdlog are MIT licensed, and
+reflect-cpp comes with the configuration support. magic_enum and reflect-cpp
+are part of the library's interface, so a consumer of the enum helpers or of
+`arude/config.hpp` gets their headers on its include path. spdlog is not: it
+is the back end behind the logging, compiled into libarude and linked into a
+consumer, but no header of libarude includes it, so a consumer never sees its
+headers or its compile definitions. Its symbols are still in the link, so a
+consumer cannot link a second spdlog library beside it.
+
+spdlog formats through `std::format`, not through fmt. Nothing of fmt is
+compiled or included, and no fmt package is fetched; the bundled copy still
+arrives unused inside spdlog's own download, which is where it lives.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug

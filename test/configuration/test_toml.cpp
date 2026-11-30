@@ -53,7 +53,7 @@ namespace
 ///
 [[nodiscard]] auto make_current() -> test_helpers::config_test_t
 {
-  constexpr auto secret = std::array{std::byte{'f'}, std::byte{'o'}, std::byte{'o'}};
+  static constexpr auto secret = std::array{std::byte{'f'}, std::byte{'o'}, std::byte{'o'}};
 
   return test_helpers::config_test_t{
     .name = "example", .retries = 7, .endpoint = "example.invalid", .secret = arude::config::binary{secret}};
@@ -357,7 +357,7 @@ SCENARIO("bytes are rendered as base64 text", "[config][toml]")
 {
   GIVEN("a configuration carrying a payload")
   {
-    constexpr auto payload = std::array{std::byte{0x00}, std::byte{0xFF}, std::byte{0x10}};
+    static constexpr auto payload = std::array{std::byte{0x00}, std::byte{0xFF}, std::byte{0x10}};
 
     WHEN("it is rendered")
     {

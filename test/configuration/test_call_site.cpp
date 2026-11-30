@@ -168,13 +168,13 @@ SCENARIO("text that is not TOML is reported where it was parsed", "[config][call
 {
   GIVEN("text that is not TOML")
   {
-    constexpr auto text = std::string_view{"version = = 2\n"};
+    static constexpr auto text = std::string_view{"version = = 2\n"};
 
     WHEN("it is parsed as a configuration")
     {
       auto call = std::source_location{};
       const auto failure = call_site_test::failure_of<arude::config::exception_t>(
-        [&call, &text] -> void
+        [&call] -> void
         {
           call = std::source_location::current();
           std::ignore = arude::config::from_toml<test_helpers::config_test_t>(text);
@@ -193,7 +193,7 @@ SCENARIO("text that is not TOML is reported where it was parsed", "[config][call
     {
       auto call = std::source_location{};
       const auto failure = call_site_test::failure_of<arude::config::exception_t>(
-        [&call, &text] -> void
+        [&call] -> void
         {
           call = std::source_location::current();
           std::ignore = arude::config::toml_version(text);
@@ -210,13 +210,13 @@ SCENARIO("text that is not TOML is reported where it was parsed", "[config][call
 
   GIVEN("TOML text that declares no version")
   {
-    constexpr auto text = std::string_view{"name = \"example\"\n"};
+    static constexpr auto text = std::string_view{"name = \"example\"\n"};
 
     WHEN("its version is asked for")
     {
       auto call = std::source_location{};
       const auto failure = call_site_test::failure_of<arude::config::exception_t>(
-        [&call, &text] -> void
+        [&call] -> void
         {
           call = std::source_location::current();
           std::ignore = arude::config::toml_version(text);

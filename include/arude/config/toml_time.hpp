@@ -109,9 +109,9 @@ consteval auto toml_duration_supported() -> bool
   static_assert(
     std::signed_integral<typename D::rep>,
     "a date or time member needs a duration with a signed integral representation");
-  constexpr auto num = static_cast<std::int64_t>(D::period::num);
-  constexpr auto den = static_cast<std::int64_t>(D::period::den);
-  constexpr auto is_power_of_ten = [](const std::int64_t n) -> bool
+  static constexpr auto num = static_cast<std::int64_t>(D::period::num);
+  static constexpr auto den = static_cast<std::int64_t>(D::period::den);
+  static constexpr auto is_power_of_ten = [](const std::int64_t n) -> bool
   {
     auto value = n;
 
@@ -126,8 +126,8 @@ consteval auto toml_duration_supported() -> bool
     !std::ratio_equal_v<typename D::period, std::chrono::months::period> &&
       !std::ratio_equal_v<typename D::period, std::chrono::years::period>,
     "a date or time member cannot use months or years, whose periods are calendar averages rather than exact units");
-  constexpr auto whole_seconds = num >= 1 && den == 1;
-  constexpr auto decimal_fraction = num == 1 && den >= 10 && den <= 1000000000 && is_power_of_ten(den);
+  static constexpr auto whole_seconds = num >= 1 && den == 1;
+  static constexpr auto decimal_fraction = num == 1 && den >= 10 && den <= 1000000000 && is_power_of_ten(den);
   static_assert(
     whole_seconds || decimal_fraction,
     "a date or time member needs a duration whose period is whole seconds or an exact decimal fraction of a second");
@@ -145,8 +145,8 @@ consteval auto toml_duration_supported() -> bool
 template<toml_duration_c D>
 [[nodiscard]] auto period_name() -> std::string
 {
-  constexpr auto num = static_cast<std::int64_t>(D::period::num);
-  constexpr auto den = static_cast<std::int64_t>(D::period::den);
+  static constexpr auto num = static_cast<std::int64_t>(D::period::num);
+  static constexpr auto den = static_cast<std::int64_t>(D::period::den);
 
   if constexpr(num == 1 && den == 1)
   {
@@ -387,7 +387,7 @@ template<toml_duration_c D>
   const std::string_view value, const std::chrono::seconds whole, const std::chrono::nanoseconds fraction)
   -> std::expected<std::int64_t, std::string>
 {
-  constexpr auto num = static_cast<std::int64_t>(D::period::num);
+  static constexpr auto num = static_cast<std::int64_t>(D::period::num);
 
   if(whole.count() % num != 0)
   {
@@ -420,7 +420,7 @@ template<toml_duration_c D>
   const std::string_view value, const std::chrono::seconds whole, const std::chrono::nanoseconds fraction)
   -> std::expected<std::int64_t, std::string>
 {
-  constexpr auto den = static_cast<std::int64_t>(D::period::den);
+  static constexpr auto den = static_cast<std::int64_t>(D::period::den);
   const auto fraction_scaled = scaled(fraction.count(), den);
 
   if(!fraction_scaled.has_value() || *fraction_scaled % 1000000000 != 0)
@@ -475,7 +475,7 @@ auto duration_of(
 {
   static_assert(toml_duration_supported<D>());
 
-  constexpr auto den = static_cast<std::int64_t>(D::period::den);
+  static constexpr auto den = static_cast<std::int64_t>(D::period::den);
   const auto ticks = [&]() -> std::expected<std::int64_t, std::string>
   {
     if constexpr(den == 1)
@@ -665,9 +665,9 @@ auto toml_date_time_of(const D since_epoch) -> std::expected<std::pair<toml::dat
 {
   static_assert(toml_duration_supported<D>());
 
-  constexpr auto num = static_cast<std::int64_t>(D::period::num);
-  constexpr auto den = static_cast<std::int64_t>(D::period::den);
-  constexpr auto outside = std::string_view{"a date outside the years 0 to 9999"};
+  static constexpr auto num = static_cast<std::int64_t>(D::period::num);
+  static constexpr auto den = static_cast<std::int64_t>(D::period::den);
+  static constexpr auto outside = std::string_view{"a date outside the years 0 to 9999"};
 
   // In units of 1/den of a second; an accepted den divides 1'000'000'000.
   const auto ticks = scaled(static_cast<std::int64_t>(since_epoch.count()), num);
@@ -683,9 +683,9 @@ auto toml_date_time_of(const D since_epoch) -> std::expected<std::pair<toml::dat
   // A day no calendar year can name is refused before a year_month_day is
   // built from it; any other is checked by toml_date_of, which names the
   // year when it refuses.
-  constexpr auto first_namable =
+  static constexpr auto first_namable =
     static_cast<std::int64_t>(std::chrono::sys_days{std::chrono::year::min() / 1 / 1}.time_since_epoch().count());
-  constexpr auto last_namable =
+  static constexpr auto last_namable =
     static_cast<std::int64_t>(std::chrono::sys_days{std::chrono::year::max() / 12 / 31}.time_since_epoch().count());
 
   if(day < first_namable || day > last_namable)

@@ -74,6 +74,42 @@ include(cmake/CPM.cmake)
 # project, so as a subproject they are already off and need no overriding here.
 CPMAddPackage("gh:Neargye/magic_enum@0.9.8")
 
+# Logging is built on spdlog, which is a dependency of the library for the same
+# reason magic_enum is, and so is fetched here rather than behind a switch.
+#
+# Its example and install rules key off whether it is the top-level project, so
+# as a subproject they are already off; its tests and benchmarks default off
+# whoever builds it.
+
+# Format through std::format rather than through fmt. This takes
+# src/bundled_fmtlib_format.cpp out of spdlog's own source list, so no fmt is
+# compiled and no header of it is ever included, and no separate fmt package is
+# fetched either. What it cannot do is keep fmt off the disk: the bundled copy
+# lives inside spdlog's repository, so it arrives with the download and then
+# sits there unread.
+#
+# spdlog puts this definition on its target as PUBLIC, so our translation units
+# inherit it and cannot disagree with the compiled library about which
+# formatting back end is in use.
+set(SPDLOG_USE_STD_FORMAT ON)
+
+CPMAddPackage("gh:gabime/spdlog@1.17.0")
+
+# With the option above spdlog builds itself as C++20, which is the floor
+# std::format needs rather than the standard the rest of this project uses, and
+# that is not close enough. Its format_string_t is std::format_string only
+# where __cpp_lib_format reaches 202207L, which the standard libraries report
+# at C++23 and not at C++20, and a plain std::string_view below that. Left
+# alone, the compiled library takes one and the headers we include take the
+# other, under the same name — an ODR violation whether or not a given build
+# happens to survive it. Building spdlog at our standard keeps the two halves
+# in step, exactly as with Catch2 below.
+if(TARGET spdlog)
+  set_target_properties(spdlog PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                          CXX_STANDARD_REQUIRED ON
+                                          CXX_EXTENSIONS OFF)
+endif()
+
 # ---- Configuration support ----
 
 # Configuration support is part of libarude rather than an extra, so the option
@@ -103,10 +139,19 @@ if(NOT ARUDE_NO_CONFIG)
   CPMAddPackage("gh:marzer/tomlplusplus@3.4.0")
 
   # Patched so that MSVC can read a struct at all; the patch says why.
+  #
+  # UPDATE_DISCONNECTED because the patch step cannot run twice. Pinned to a
+  # tag rather than a commit, the package's git update step would otherwise run
+  # on every configure, and the patch step after it, which finds the patch
+  # already applied and fails: an existing build directory could not be
+  # configured again, not even to pick up a new source file. Disconnected, both
+  # run when the package is first fetched and when its version changes. It goes
+  # before PATCHES, which takes every argument after it as a patch file.
   CPMAddPackage(
     NAME reflect-cpp
     GITHUB_REPOSITORY getml/reflect-cpp
     VERSION 0.23.0
+    UPDATE_DISCONNECTED YES
     PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/reflect-cpp-view-t-msvc.patch")
 
   # Built at our standard for the same reason Catch2 is; see the comment there.
@@ -194,6 +239,20 @@ set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDA
 # being a cross-platform target, we enforce standards conformance on MSVC
 target_compile_options(${PROJECT_NAME} PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/permissive->")
 
+# /Zc:__cplusplus is for spdlog's sake. spdlog tests __cplusplus directly in
+# its headers, and MSVC reports 199711L without this flag whatever standard is
+# actually in force. spdlog passes the flag to its own compilation and not to
+# ours, so src/log.cpp would disagree with the compiled library over whether
+# C++14 exists and take a different definition of spdlog::make_unique. PRIVATE,
+# because only src/log.cpp includes spdlog; no header of ours does.
+target_compile_options(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>")
+
+# The ARUDE_LOG macros in arude/log.hpp use __VA_OPT__, which MSVC's
+# traditional preprocessor does not know: without this flag every use of them
+# is a syntax error. PUBLIC because the macros expand in the consumer's code,
+# not in ours.
+target_compile_options(${PROJECT_NAME} PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:preprocessor>")
+
 # --coverage is understood by both GCC and Clang and emits gcov-format data.
 # PUBLIC so the test executable is instrumented and linked the same way.
 #
@@ -243,6 +302,13 @@ if(ARUDE_HTTPS)
   target_link_libraries(${PROJECT_NAME} PUBLIC httplib::httplib)
   target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_HTTPS)
 endif()
+
+# PRIVATE, unlike the dependencies above: spdlog is the back end behind
+# src/log.cpp, and arude/log.hpp and arude/log_config.hpp are kept free of it on
+# purpose. A consumer gets neither its headers nor its compile definitions.
+# CMake still links the compiled spdlog into a consumer of the static library,
+# as a link-only dependency, so a second spdlog library beside it would clash.
+target_link_libraries(${PROJECT_NAME} PRIVATE spdlog::spdlog)
 
 target_include_directories(
   ${PROJECT_NAME} PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>

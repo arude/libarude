@@ -210,12 +210,12 @@ SCENARIO("an integer that does not fit the field's type is refused", "[config][t
 {
   GIVEN("an unsigned byte field holding 300")
   {
-    constexpr auto text = std::string_view{"version = 1\nlevel = 300\n"};
+    static constexpr auto text = std::string_view{"version = 1\nlevel = 300\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is an invalid_payload naming the field, the value and the type's range")
       {
@@ -228,12 +228,12 @@ SCENARIO("an integer that does not fit the field's type is refused", "[config][t
 
   GIVEN("an unsigned byte field holding -1")
   {
-    constexpr auto text = std::string_view{"version = 1\nlevel = -1\n"};
+    static constexpr auto text = std::string_view{"version = 1\nlevel = -1\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is an invalid_payload saying the value is negative, not one that wraps")
       {
@@ -245,12 +245,12 @@ SCENARIO("an integer that does not fit the field's type is refused", "[config][t
 
   GIVEN("an array of unsigned bytes whose second element holds 256")
   {
-    constexpr auto text = std::string_view{"version = 1\nbytes = [1, 256]\n"};
+    static constexpr auto text = std::string_view{"version = 1\nbytes = [1, 256]\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("the element is refused, as a field would be")
       {
@@ -263,12 +263,12 @@ SCENARIO("an integer that does not fit the field's type is refused", "[config][t
 
   GIVEN("an optional signed byte holding 200")
   {
-    constexpr auto text = std::string_view{"version = 1\nmaybe = 200\n"};
+    static constexpr auto text = std::string_view{"version = 1\nmaybe = 200\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is refused rather than narrowed")
       {
@@ -281,12 +281,12 @@ SCENARIO("an integer that does not fit the field's type is refused", "[config][t
 
   GIVEN("a map value holding -3 under a string key")
   {
-    constexpr auto text = std::string_view{"version = 1\ncounts = {a = -3}\n"};
+    static constexpr auto text = std::string_view{"version = 1\ncounts = {a = -3}\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("the value is refused, as a field would be")
       {
@@ -302,12 +302,12 @@ SCENARIO("the version key is range checked like any other integer", "[config][to
 {
   GIVEN("text whose version is beyond version_t's range")
   {
-    constexpr auto text = std::string_view{"version = 4294967296\n"};
+    static constexpr auto text = std::string_view{"version = 4294967296\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is an invalid_payload, never a newer version")
       {
@@ -320,12 +320,12 @@ SCENARIO("the version key is range checked like any other integer", "[config][to
 
   GIVEN("text whose version is negative")
   {
-    constexpr auto text = std::string_view{"version = -1\n"};
+    static constexpr auto text = std::string_view{"version = -1\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is an invalid_payload, never an older version")
       {
@@ -337,12 +337,12 @@ SCENARIO("the version key is range checked like any other integer", "[config][to
 
   GIVEN("text whose version is not an integer")
   {
-    constexpr auto text = std::string_view{"version = \"two\"\n"};
+    static constexpr auto text = std::string_view{"version = \"two\"\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is an invalid_payload saying so")
       {
@@ -357,12 +357,12 @@ SCENARIO("an integral map key is parsed whole and range checked", "[config][toml
 {
   GIVEN("an unsigned-byte-keyed map whose key holds 300")
   {
-    constexpr auto text = std::string_view{"version = 1\nlevels = {300 = \"x\"}\n"};
+    static constexpr auto text = std::string_view{"version = 1\nlevels = {300 = \"x\"}\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("the key is refused rather than cut down by a cast")
       {
@@ -374,12 +374,12 @@ SCENARIO("an integral map key is parsed whole and range checked", "[config][toml
 
   GIVEN("an unsigned-byte-keyed map whose key holds -1")
   {
-    constexpr auto text = std::string_view{"version = 1\nlevels = {-1 = \"x\"}\n"};
+    static constexpr auto text = std::string_view{"version = 1\nlevels = {-1 = \"x\"}\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("the key is refused rather than wrapped, as a negative value would be")
       {
@@ -391,12 +391,12 @@ SCENARIO("an integral map key is parsed whole and range checked", "[config][toml
 
   GIVEN("a map whose key carries trailing characters")
   {
-    constexpr auto text = std::string_view{"version = 1\nlevels = {12abc = \"x\"}\n"};
+    static constexpr auto text = std::string_view{"version = 1\nlevels = {12abc = \"x\"}\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("the whole key must be the integer, so it is refused")
       {
@@ -408,7 +408,7 @@ SCENARIO("an integral map key is parsed whole and range checked", "[config][toml
 
   GIVEN("a map whose key fits")
   {
-    constexpr auto text = std::string_view{"version = 1\nlevels = {12 = \"x\"}\nsigned_levels = {-3 = \"y\"}\n"};
+    static constexpr auto text = std::string_view{"version = 1\nlevels = {12 = \"x\"}\nsigned_levels = {-3 = \"y\"}\n"};
 
     WHEN("it is read")
     {
@@ -427,12 +427,12 @@ SCENARIO("an enum reads only enumerator names", "[config][toml_reader]")
 {
   GIVEN("a colour spelt as its numeric value")
   {
-    constexpr auto text = std::string_view{"version = 1\nhue = \"300\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\nhue = \"300\"\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is refused, naming the value and the type")
       {
@@ -444,12 +444,12 @@ SCENARIO("an enum reads only enumerator names", "[config][toml_reader]")
 
   GIVEN("a colour spelt as a name with trailing characters")
   {
-    constexpr auto text = std::string_view{"version = 1\nhue = \"1junk\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\nhue = \"1junk\"\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is refused rather than cut down by std::stoi")
       {
@@ -461,12 +461,12 @@ SCENARIO("an enum reads only enumerator names", "[config][toml_reader]")
 
   GIVEN("a colour spelt as a TOML integer")
   {
-    constexpr auto text = std::string_view{"version = 1\nhue = 1\n"};
+    static constexpr auto text = std::string_view{"version = 1\nhue = 1\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is refused: an enumerator is a string, not a number")
       {
@@ -477,7 +477,7 @@ SCENARIO("an enum reads only enumerator names", "[config][toml_reader]")
 
   GIVEN("a colour spelt by its name")
   {
-    constexpr auto text = std::string_view{"version = 1\nhue = \"green\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\nhue = \"green\"\n"};
 
     WHEN("it is read")
     {
@@ -492,7 +492,7 @@ SCENARIO("an enum reads only enumerator names", "[config][toml_reader]")
 
   GIVEN("a flag field spelt as two '|'-separated names")
   {
-    constexpr auto text = std::string_view{"version = 1\nmode = \"a|b\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\nmode = \"a|b\"\n"};
 
     WHEN("it is read")
     {
@@ -507,12 +507,12 @@ SCENARIO("an enum reads only enumerator names", "[config][toml_reader]")
 
   GIVEN("a flag field spelt with a part that names no flag")
   {
-    constexpr auto text = std::string_view{"version = 1\nmode = \"a|4\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\nmode = \"a|4\"\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is refused, naming the whole value")
       {
@@ -527,12 +527,12 @@ SCENARIO("a binary field that is not base64 is an invalid_payload, and does not 
 {
   GIVEN("text whose binary field is not base64")
   {
-    constexpr auto text = std::string_view{"version = 1\nsecret = \"!!!!\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\nsecret = \"!!!!\"\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is an invalid_payload naming the field and the base64 failure")
       {
@@ -548,12 +548,12 @@ SCENARIO("two map keys spelling one integer are refused rather than silently mer
 {
   GIVEN("a map whose keys 007 and 7 are distinct TOML keys spelling one integer")
   {
-    constexpr auto text = std::string_view{"version = 1\nlevels = { 007 = \"x\", 7 = \"y\" }\n"};
+    static constexpr auto text = std::string_view{"version = 1\nlevels = { 007 = \"x\", 7 = \"y\" }\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("the second entry is refused rather than dropped in silence")
       {
@@ -568,7 +568,7 @@ SCENARIO("a non-int enum reads with no range specialised", "[config][toml_reader
 {
   GIVEN("text whose narrow colour is spelt by name")
   {
-    constexpr auto text = std::string_view{"version = 1\nsmall_hue = \"green\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\nsmall_hue = \"green\"\n"};
 
     WHEN("it is read")
     {
@@ -583,12 +583,12 @@ SCENARIO("a non-int enum reads with no range specialised", "[config][toml_reader
 
   GIVEN("text whose narrow colour is spelt as a number")
   {
-    constexpr auto text = std::string_view{"version = 1\nsmall_hue = \"300\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\nsmall_hue = \"300\"\n"};
 
     WHEN("it is read")
     {
       const auto failure = toml_reader_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = toml_reader_test::read(text); });
+        [] -> void { std::ignore = toml_reader_test::read(text); });
 
       THEN("it is refused, as any enum's numeric spelling is")
       {

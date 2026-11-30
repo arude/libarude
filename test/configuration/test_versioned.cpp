@@ -282,7 +282,7 @@ SCENARIO("a root and its versioned members are read under one version rule", "[c
 {
   GIVEN("text whose root and member are both at the version their types declare")
   {
-    constexpr auto text = std::string_view{
+    static constexpr auto text = std::string_view{
       "version = 1\nname = \"example\"\n[network]\nversion = 2\nhostname = \"example.com\"\nport = 443\n"};
 
     WHEN("it is read")
@@ -301,7 +301,7 @@ SCENARIO("a root and its versioned members are read under one version rule", "[c
 
   GIVEN("text whose member is at version 1")
   {
-    constexpr auto text =
+    static constexpr auto text =
       std::string_view{"version = 1\nname = \"example\"\n[network]\nversion = 1\nhost = \"old-host\"\n"};
 
     WHEN("it is read with upgrade_to_current")
@@ -319,7 +319,7 @@ SCENARIO("a root and its versioned members are read under one version rule", "[c
     WHEN("it is read without upgrade_to_current")
     {
       const auto failure = versioned_test::failure_of<arude::config::exception_t>(
-        [&text] -> void
+        [] -> void
         { std::ignore = versioned_test::read<versioned_test::app>(text, arude::config::load_policy::none); });
 
       THEN("it is an invalid_version naming the member and both versions")
@@ -332,13 +332,13 @@ SCENARIO("a root and its versioned members are read under one version rule", "[c
 
   GIVEN("text whose member is at version 3")
   {
-    constexpr auto text =
+    static constexpr auto text =
       std::string_view{"version = 1\nname = \"example\"\n[network]\nversion = 3\nhostname = \"future\"\n"};
 
     WHEN("it is read, whatever the policy")
     {
       const auto failure = versioned_test::failure_of<arude::config::exception_t>(
-        [&text] -> void
+        [] -> void
         {
           std::ignore = versioned_test::read<versioned_test::app>(text, arude::config::load_policy::upgrade_to_current);
         });
@@ -353,12 +353,12 @@ SCENARIO("a root and its versioned members are read under one version rule", "[c
 
   GIVEN("text whose member declares a version no type knows")
   {
-    constexpr auto text = std::string_view{"version = 1\n[network]\nversion = 0\nhost = \"ancient\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\n[network]\nversion = 0\nhost = \"ancient\"\n"};
 
     WHEN("it is read with upgrade_to_current")
     {
       const auto failure = versioned_test::failure_of<arude::config::exception_t>(
-        [&text] -> void
+        [] -> void
         {
           std::ignore = versioned_test::read<versioned_test::app>(text, arude::config::load_policy::upgrade_to_current);
         });
@@ -374,12 +374,12 @@ SCENARIO("a root and its versioned members are read under one version rule", "[c
 
   GIVEN("text whose member is not a table")
   {
-    constexpr auto text = std::string_view{"version = 1\nnetwork = 5\n"};
+    static constexpr auto text = std::string_view{"version = 1\nnetwork = 5\n"};
 
     WHEN("it is read")
     {
       const auto failure = versioned_test::failure_of<arude::config::exception_t>(
-        [&text] -> void
+        [] -> void
         {
           std::ignore = versioned_test::read<versioned_test::app>(text, arude::config::load_policy::upgrade_to_current);
         });
@@ -397,12 +397,12 @@ SCENARIO("the root itself is versioned like a member", "[config][versioned]")
 {
   GIVEN("text written for a newer root")
   {
-    constexpr auto text = std::string_view{"version = 2\nname = \"future\"\n"};
+    static constexpr auto text = std::string_view{"version = 2\nname = \"future\"\n"};
 
     WHEN("it is read")
     {
       const auto failure = versioned_test::failure_of<arude::config::exception_t>(
-        [&text] -> void
+        [] -> void
         {
           std::ignore = versioned_test::read<versioned_test::app>(text, arude::config::load_policy::upgrade_to_current);
         });
@@ -417,7 +417,7 @@ SCENARIO("the root itself is versioned like a member", "[config][versioned]")
 
   GIVEN("text written for an older root, of the example configuration's versions")
   {
-    constexpr auto text = std::string_view{"version = 1\nname = \"example\"\nretries = 7\nsecret = \"\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\nname = \"example\"\nretries = 7\nsecret = \"\"\n"};
 
     WHEN("it is read as the current version with upgrade_to_current")
     {
@@ -434,12 +434,12 @@ SCENARIO("the root itself is versioned like a member", "[config][versioned]")
 
   GIVEN("text that declares no version")
   {
-    constexpr auto text = std::string_view{"name = \"unversioned\"\n"};
+    static constexpr auto text = std::string_view{"name = \"unversioned\"\n"};
 
     WHEN("it is read without create")
     {
       const auto failure = versioned_test::failure_of<arude::config::exception_t>(
-        [&text] -> void
+        [] -> void
         { std::ignore = versioned_test::read<versioned_test::app>(text, arude::config::load_policy::none); });
 
       THEN("it is an invalid_payload saying the root declares none")
@@ -456,7 +456,7 @@ SCENARIO("the root itself is versioned like a member", "[config][versioned]")
       const auto policy = arude::config::load_policy::create | arude::config::load_policy::upgrade_to_current;
 
       const auto failure = versioned_test::failure_of<arude::config::exception_t>(
-        [&text, policy] -> void { std::ignore = versioned_test::read<versioned_test::app>(text, policy); });
+        [policy] -> void { std::ignore = versioned_test::read<versioned_test::app>(text, policy); });
 
       THEN("it is the same invalid_payload: no policy reads a missing version key as the newest version")
       {
@@ -468,7 +468,8 @@ SCENARIO("the root itself is versioned like a member", "[config][versioned]")
 
   GIVEN("a member's table that declares no version")
   {
-    constexpr auto text = std::string_view{"version = 1\nname = \"app\"\n[network]\nhostname = \"bare\"\nport = 80\n"};
+    static constexpr auto text =
+      std::string_view{"version = 1\nname = \"app\"\n[network]\nhostname = \"bare\"\nport = 80\n"};
 
     WHEN("it is read with create and upgrade_to_current")
     {
@@ -477,7 +478,7 @@ SCENARIO("the root itself is versioned like a member", "[config][versioned]")
       const auto policy = arude::config::load_policy::create | arude::config::load_policy::upgrade_to_current;
 
       const auto failure = versioned_test::failure_of<arude::config::exception_t>(
-        [&text, policy] -> void { std::ignore = versioned_test::read<versioned_test::app>(text, policy); });
+        [policy] -> void { std::ignore = versioned_test::read<versioned_test::app>(text, policy); });
 
       THEN("it is an invalid_payload naming the member")
       {
@@ -493,12 +494,12 @@ SCENARIO("a migration whose upgrade throws is reported as an invalid_version", "
 {
   GIVEN("text whose member is at the version whose upgrade throws")
   {
-    constexpr auto text = std::string_view{"version = 1\n[member]\nversion = 1\nhost = \"x\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\n[member]\nversion = 1\nhost = \"x\"\n"};
 
     WHEN("it is read with upgrade_to_current")
     {
       const auto failure = versioned_test::failure_of<arude::config::exception_t>(
-        [&text] -> void
+        [] -> void
         {
           std::ignore =
             versioned_test::read<versioned_test::boom_app>(text, arude::config::load_policy::upgrade_to_current);
@@ -518,7 +519,7 @@ SCENARIO("a versioned member may nest anywhere a member can sit", "[config][vers
 {
   GIVEN("a holder whose versioned members are all at version 1")
   {
-    constexpr auto text =
+    static constexpr auto text =
       std::string_view{"version = 1\n[plain]\nversion = 1\nhost = \"field\"\n"
                        "[[many]]\nversion = 1\nhost = \"first\"\n[[many]]\nversion = 1\nhost = \"second\"\n"
                        "[maybe_net]\nversion = 1\nhost = \"optional\"\n"
@@ -552,7 +553,7 @@ SCENARIO("a versioned member may nest anywhere a member can sit", "[config][vers
 
   GIVEN("a holder whose optional versioned member is missing")
   {
-    constexpr auto text =
+    static constexpr auto text =
       std::string_view{"version = 1\nmany = []\nby_name = {}\n[plain]\nversion = 1\nhost = \"field\"\n"};
 
     WHEN("it is read")
@@ -570,14 +571,14 @@ SCENARIO("a versioned member may nest anywhere a member can sit", "[config][vers
 
   GIVEN("a holder whose vector holds a newer member")
   {
-    constexpr auto text =
+    static constexpr auto text =
       std::string_view{"version = 1\nby_name = {}\n[plain]\nversion = 1\nhost = \"field\"\n"
                        "[[many]]\nversion = 1\nhost = \"first\"\n[[many]]\nversion = 2\nhostname = \"newer\"\n"};
 
     WHEN("it is read")
     {
       const auto failure = versioned_test::failure_of<arude::config::exception_t>(
-        [&text] -> void
+        [] -> void
         {
           std::ignore =
             versioned_test::read<versioned_test::holder>(text, arude::config::load_policy::upgrade_to_current);

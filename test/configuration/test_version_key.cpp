@@ -193,33 +193,33 @@ struct renamed_onto_version
 /// files on disk already hold rather than to what this build happens to
 /// write.
 ///
-constexpr auto board_text = std::string_view{"alpha = 'a'\n"
-                                             "version = 3\n"
-                                             "zeta = 'z'\n"
-                                             "\n"
-                                             "[bounds]\n"
-                                             "lower = -5\n"
-                                             "upper = 5\n"
-                                             "\n"
-                                             "[named.'corner.left']\n"
-                                             "colour = 'black'\n"
-                                             "size = 9\n"
-                                             "version = 2\n"
-                                             "\n"
-                                             "[tile]\n"
-                                             "colour = 'blue'\n"
-                                             "size = 4\n"
-                                             "version = 2\n"
-                                             "\n"
-                                             "[[tiles]]\n"
-                                             "colour = 'green'\n"
-                                             "size = 2\n"
-                                             "version = 2\n"
-                                             "\n"
-                                             "[[tiles]]\n"
-                                             "colour = 'white'\n"
-                                             "size = 3\n"
-                                             "version = 2"};
+inline constexpr auto board_text = std::string_view{"alpha = 'a'\n"
+                                                    "version = 3\n"
+                                                    "zeta = 'z'\n"
+                                                    "\n"
+                                                    "[bounds]\n"
+                                                    "lower = -5\n"
+                                                    "upper = 5\n"
+                                                    "\n"
+                                                    "[named.'corner.left']\n"
+                                                    "colour = 'black'\n"
+                                                    "size = 9\n"
+                                                    "version = 2\n"
+                                                    "\n"
+                                                    "[tile]\n"
+                                                    "colour = 'blue'\n"
+                                                    "size = 4\n"
+                                                    "version = 2\n"
+                                                    "\n"
+                                                    "[[tiles]]\n"
+                                                    "colour = 'green'\n"
+                                                    "size = 2\n"
+                                                    "version = 2\n"
+                                                    "\n"
+                                                    "[[tiles]]\n"
+                                                    "colour = 'white'\n"
+                                                    "size = 3\n"
+                                                    "version = 2"};
 
 ///
 /// Reads text as a configuration under a policy and a format.
@@ -374,10 +374,10 @@ SCENARIO("a version newer than this build is still refused", "[config][version_k
 
   GIVEN("text whose member is newer")
   {
-    constexpr auto text = std::string_view{"alpha = 'a'\ntiles = []\nversion = 3\nzeta = 'z'\n"
-                                           "[bounds]\nlower = 0\nupper = 1\n"
-                                           "[named]\n"
-                                           "[tile]\ncolour = 'red'\nsize = 1\nversion = 3\n"};
+    static constexpr auto text = std::string_view{"alpha = 'a'\ntiles = []\nversion = 3\nzeta = 'z'\n"
+                                                  "[bounds]\nlower = 0\nupper = 1\n"
+                                                  "[named]\n"
+                                                  "[tile]\ncolour = 'red'\nsize = 1\nversion = 3\n"};
 
     THEN("it is an invalid_version")
     {
@@ -390,11 +390,11 @@ SCENARIO("members of an older version still migrate", "[config][version_key]")
 {
   GIVEN("text whose members are version 1 wherever they are")
   {
-    constexpr auto text = std::string_view{"alpha = 'a'\nversion = 3\nzeta = 'z'\n"
-                                           "[bounds]\nlower = 0\nupper = 1\n"
-                                           "[named.'corner.left']\ncolour = 'black'\nversion = 1\n"
-                                           "[tile]\ncolour = 'blue'\nversion = 1\n"
-                                           "[[tiles]]\ncolour = 'green'\nversion = 1\n"};
+    static constexpr auto text = std::string_view{"alpha = 'a'\nversion = 3\nzeta = 'z'\n"
+                                                  "[bounds]\nlower = 0\nupper = 1\n"
+                                                  "[named.'corner.left']\ncolour = 'black'\nversion = 1\n"
+                                                  "[tile]\ncolour = 'blue'\nversion = 1\n"
+                                                  "[[tiles]]\ncolour = 'green'\nversion = 1\n"};
 
     WHEN("it is read, migrating")
     {

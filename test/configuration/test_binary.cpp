@@ -79,7 +79,7 @@ SCENARIO("binary holds any range of bytes", "[config][binary]")
 
   GIVEN("an array, a vector and a span over the same bytes")
   {
-    constexpr auto data = std::array{std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}, std::byte{0xEF}};
+    static constexpr auto data = std::array{std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}, std::byte{0xEF}};
     const auto vector = std::vector<std::byte>{data.begin(), data.end()};
 
     WHEN("a payload is built from each")
@@ -119,7 +119,7 @@ SCENARIO("binary converts to and from base64", "[config][binary]")
 {
   GIVEN("bytes with a known encoding")
   {
-    constexpr auto data = std::array{std::byte{'f'}, std::byte{'o'}, std::byte{'o'}};
+    static constexpr auto data = std::array{std::byte{'f'}, std::byte{'o'}, std::byte{'o'}};
 
     THEN("the payload encodes to it, at compile time as well")
     {
@@ -131,7 +131,7 @@ SCENARIO("binary converts to and from base64", "[config][binary]")
 
   GIVEN("a payload holding bytes")
   {
-    constexpr auto data = std::array{std::byte{0x00}, std::byte{0xFF}, std::byte{0x2A}};
+    static constexpr auto data = std::array{std::byte{0x00}, std::byte{0xFF}, std::byte{0x2A}};
     const auto payload = arude::config::binary{data};
 
     WHEN("the encoding is read back into another payload")
@@ -250,7 +250,7 @@ SCENARIO("a binary field in a table that is not base64 fails the load as invalid
 {
   GIVEN("TOML text whose table holds a payload that is not base64")
   {
-    constexpr auto text = std::string_view{"version = 1\n[credentials]\nsecret = \"!!!!\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\n[credentials]\nsecret = \"!!!!\"\n"};
 
     THEN("parsing it as a configuration is an invalid_payload naming the field and the base64 failure")
     {

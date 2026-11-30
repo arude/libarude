@@ -868,9 +868,9 @@ auto Parser<
   // periods, reduced at compile time. The multiplication is checked in
   // int64 before it is taken, and the division must come out exact, so
   // neither an overflow nor a truncation can slip through.
-  constexpr auto ratio = std::ratio_divide<typename Unit::period, Period>{};
-  constexpr auto num = static_cast<std::int64_t>(ratio.num);
-  constexpr auto den = static_cast<std::int64_t>(ratio.den);
+  static constexpr auto ratio = std::ratio_divide<typename Unit::period, Period>{};
+  static constexpr auto num = static_cast<std::int64_t>(ratio.num);
+  static constexpr auto den = static_cast<std::int64_t>(ratio.den);
 
   const auto refuse = [count] -> Result<duration_t>
   {

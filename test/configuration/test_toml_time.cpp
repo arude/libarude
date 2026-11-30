@@ -320,7 +320,7 @@ struct schedule_root
 ///
 /// A complete current text for times, with every member at a known value.
 ///
-constexpr auto times_text =
+inline constexpr auto times_text =
   std::string_view{"version = 1\n"
                    "created = 2026-01-02T03:04:05.25+02:00\n"
                    "created_coarse = 2026-01-02T01:02:03Z\n"
@@ -397,16 +397,16 @@ SCENARIO("each time type reads its native and its quoted form", "[config][toml_t
 
     GIVEN("the same text with every member quoted")
     {
-      constexpr auto quoted_text = std::string_view{"version = 1\n"
-                                                    "created = \"2026-01-02T03:04:05.25+02:00\"\n"
-                                                    "created_coarse = \"2026-01-02T01:02:03Z\"\n"
-                                                    "created_days = \"2026-01-02T00:00:00Z\"\n"
-                                                    "created_minutes = \"2026-01-02T01:02:00Z\"\n"
-                                                    "updated = \"2026-01-02 01:02:03\"\n"
-                                                    "updated_ms = \"2026-01-02t01:02:03.5\"\n"
-                                                    "due = \"2026-08-17\"\n"
-                                                    "at = \"07:08:09.5\"\n"
-                                                    "at_coarse = \"07:08:09\"\n"};
+      static constexpr auto quoted_text = std::string_view{"version = 1\n"
+                                                           "created = \"2026-01-02T03:04:05.25+02:00\"\n"
+                                                           "created_coarse = \"2026-01-02T01:02:03Z\"\n"
+                                                           "created_days = \"2026-01-02T00:00:00Z\"\n"
+                                                           "created_minutes = \"2026-01-02T01:02:00Z\"\n"
+                                                           "updated = \"2026-01-02 01:02:03\"\n"
+                                                           "updated_ms = \"2026-01-02t01:02:03.5\"\n"
+                                                           "due = \"2026-08-17\"\n"
+                                                           "at = \"07:08:09.5\"\n"
+                                                           "at_coarse = \"07:08:09\"\n"};
 
       WHEN("both are read")
       {
@@ -697,12 +697,12 @@ SCENARIO("an invalid date is refused", "[config][toml_time]")
 {
   GIVEN("text holding the 30th of February natively")
   {
-    constexpr auto text = std::string_view{"version = 1\ndue = 2026-02-30\n"};
+    static constexpr auto text = std::string_view{"version = 1\ndue = 2026-02-30\n"};
 
     THEN("it is refused as not valid TOML")
     {
       const auto failure = toml_time_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = arude::config::from_toml<toml_time_test::times>(text); });
+        [] -> void { std::ignore = arude::config::from_toml<toml_time_test::times>(text); });
 
       REQUIRE(failure.data() == arude::config::config_error::invalid_payload);
       REQUIRE(failure.str().contains("is not valid TOML"));
@@ -711,12 +711,12 @@ SCENARIO("an invalid date is refused", "[config][toml_time]")
 
   GIVEN("text holding the 30th of February quoted")
   {
-    constexpr auto text = std::string_view{"version = 1\ndue = \"2026-02-30\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\ndue = \"2026-02-30\"\n"};
 
     THEN("it is refused, as the quoted string is parsed by toml++ too, with toml++'s reason")
     {
       const auto failure = toml_time_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = arude::config::from_toml<toml_time_test::times>(text); });
+        [] -> void { std::ignore = arude::config::from_toml<toml_time_test::times>(text); });
 
       REQUIRE(failure.data() == arude::config::config_error::invalid_payload);
       REQUIRE(failure.str().contains("the text is not a date or a time: "));
@@ -733,12 +733,12 @@ SCENARIO("a leap second is refused", "[config][toml_time]")
   // leap second is invalid_payload and never silently dropped.
   GIVEN("text holding a leap second natively")
   {
-    constexpr auto text = std::string_view{"version = 1\nat = 23:59:60\n"};
+    static constexpr auto text = std::string_view{"version = 1\nat = 23:59:60\n"};
 
     THEN("it is refused as not valid TOML")
     {
       const auto failure = toml_time_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = arude::config::from_toml<toml_time_test::times>(text); });
+        [] -> void { std::ignore = arude::config::from_toml<toml_time_test::times>(text); });
 
       REQUIRE(failure.data() == arude::config::config_error::invalid_payload);
       REQUIRE(failure.str().contains("is not valid TOML"));
@@ -747,12 +747,12 @@ SCENARIO("a leap second is refused", "[config][toml_time]")
 
   GIVEN("text holding a leap second quoted")
   {
-    constexpr auto text = std::string_view{"version = 1\nat = \"23:59:60\"\n"};
+    static constexpr auto text = std::string_view{"version = 1\nat = \"23:59:60\"\n"};
 
     THEN("it is refused, as the quoted string is parsed by toml++ too, with toml++'s reason")
     {
       const auto failure = toml_time_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = arude::config::from_toml<toml_time_test::times>(text); });
+        [] -> void { std::ignore = arude::config::from_toml<toml_time_test::times>(text); });
 
       REQUIRE(failure.data() == arude::config::config_error::invalid_payload);
       REQUIRE(failure.str().contains("the text is not a date or a time: "));
@@ -765,12 +765,12 @@ SCENARIO("a sys_time of nanoseconds refuses a year beyond its range", "[config][
 {
   GIVEN("text holding year 9999 in a nanosecond member")
   {
-    constexpr auto text = std::string_view{"version = 1\ncreated = 9999-01-01T00:00:00Z\n"};
+    static constexpr auto text = std::string_view{"version = 1\ncreated = 9999-01-01T00:00:00Z\n"};
 
     THEN("it is refused: the value ends beyond what nanoseconds hold")
     {
       const auto failure = toml_time_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = arude::config::from_toml<toml_time_test::times>(text); });
+        [] -> void { std::ignore = arude::config::from_toml<toml_time_test::times>(text); });
 
       REQUIRE(failure.data() == arude::config::config_error::invalid_payload);
       REQUIRE(failure.str().contains("9999-01-01T00:00:00+00:00 is outside the range of nanoseconds."));
@@ -825,13 +825,13 @@ SCENARIO("time members may sit in optionals and vectors", "[config][toml_time]")
 {
   GIVEN("text holding some optional members and some vectors")
   {
-    constexpr auto text = std::string_view{"version = 1\n"
-                                           "created = 2026-01-02T03:04:05.25+02:00\n"
-                                           "due = 2026-08-17\n"
-                                           "stamps = [2026-01-02T03:04:05Z, 2027-03-04T05:06:07Z]\n"
-                                           "dues = [2026-08-17, 2027-09-18]\n"
-                                           "revisions = [2026-01-02T01:02:03, 2027-03-04T05:06:07]\n"
-                                           "ticks = [07:08:09.5, 08:09:10]\n"};
+    static constexpr auto text = std::string_view{"version = 1\n"
+                                                  "created = 2026-01-02T03:04:05.25+02:00\n"
+                                                  "due = 2026-08-17\n"
+                                                  "stamps = [2026-01-02T03:04:05Z, 2027-03-04T05:06:07Z]\n"
+                                                  "dues = [2026-08-17, 2027-09-18]\n"
+                                                  "revisions = [2026-01-02T01:02:03, 2027-03-04T05:06:07]\n"
+                                                  "ticks = [07:08:09.5, 08:09:10]\n"};
 
     WHEN("it is read")
     {
@@ -982,11 +982,11 @@ SCENARIO("a versioned member holds a time member", "[config][toml_time]")
 {
   GIVEN("text whose versioned member is at version 2, holding a time point")
   {
-    constexpr auto text = std::string_view{"version = 1\n"
-                                           "[event]\n"
-                                           "version = 2\n"
-                                           "name = \"launch\"\n"
-                                           "happened = 2026-01-02T03:04:05Z\n"};
+    static constexpr auto text = std::string_view{"version = 1\n"
+                                                  "[event]\n"
+                                                  "version = 2\n"
+                                                  "name = \"launch\"\n"
+                                                  "happened = 2026-01-02T03:04:05Z\n"};
 
     WHEN("it is read and written again")
     {
@@ -1312,13 +1312,13 @@ SCENARIO("whole-second and decimal periods read, write and refuse exactly", "[co
 {
   GIVEN("text holding the widest accepted periods, exactly")
   {
-    constexpr auto text = std::string_view{"version = 1\n"
-                                           "week = 2026-01-01T00:00:00Z\n"
-                                           "at_minutes = 07:08:00\n"
-                                           "at_hours = 07:00:00\n"
-                                           "at_days = 00:00:00\n"
-                                           "in_centiseconds = 2026-01-01T00:00:00.25Z\n"
-                                           "narrow = 2026-01-01T00:00:01Z\n"};
+    static constexpr auto text = std::string_view{"version = 1\n"
+                                                  "week = 2026-01-01T00:00:00Z\n"
+                                                  "at_minutes = 07:08:00\n"
+                                                  "at_hours = 07:00:00\n"
+                                                  "at_days = 00:00:00\n"
+                                                  "in_centiseconds = 2026-01-01T00:00:00.25Z\n"
+                                                  "narrow = 2026-01-01T00:00:01Z\n"};
 
     WHEN("it is read, written and read back")
     {
@@ -1426,17 +1426,17 @@ SCENARIO("whole-second and decimal periods read, write and refuse exactly", "[co
 
   GIVEN("an offset date-time whose UTC year leaves 0 to 9999, in a second-precision member that holds it")
   {
-    constexpr auto before =
+    static constexpr auto before =
       std::string_view{"version = 1\nstamps = [0000-01-01T00:00:00+01:00]\ndues = []\nrevisions = []\nticks = []\n"};
-    constexpr auto after =
+    static constexpr auto after =
       std::string_view{"version = 1\nstamps = [9999-12-31T23:30:00-01:00]\ndues = []\nrevisions = []\nticks = []\n"};
 
     THEN("both are refused on read, so what loads can always be stored")
     {
       const auto first = toml_time_test::failure_of<arude::config::exception_t>(
-        [&before] -> void { std::ignore = arude::config::from_toml<toml_time_test::vector_times>(before); });
+        [] -> void { std::ignore = arude::config::from_toml<toml_time_test::vector_times>(before); });
       const auto second = toml_time_test::failure_of<arude::config::exception_t>(
-        [&after] -> void { std::ignore = arude::config::from_toml<toml_time_test::vector_times>(after); });
+        [] -> void { std::ignore = arude::config::from_toml<toml_time_test::vector_times>(after); });
 
       REQUIRE(first.data() == arude::config::config_error::invalid_payload);
       REQUIRE(first.str().contains("0000-01-01T00:00:00+01:00 is outside the years 0 to 9999 as UTC."));
@@ -1450,10 +1450,10 @@ SCENARIO("a 32-bit minute representation, as MSVC's, is range-checked and never 
 {
   GIVEN("text holding values the 32-bit minutes hold")
   {
-    constexpr auto text = std::string_view{"version = 1\n"
-                                           "stamp = 4000-01-01T00:00:00Z\n"
-                                           "local = 0001-01-01T00:00:00\n"
-                                           "at = 23:59:00\n"};
+    static constexpr auto text = std::string_view{"version = 1\n"
+                                                  "stamp = 4000-01-01T00:00:00Z\n"
+                                                  "local = 0001-01-01T00:00:00\n"
+                                                  "at = 23:59:00\n"};
 
     WHEN("it is read, written and read back")
     {
@@ -1480,15 +1480,15 @@ SCENARIO("a 32-bit minute representation, as MSVC's, is range-checked and never 
 
   GIVEN("text holding a year beyond what 32-bit minutes hold")
   {
-    constexpr auto text = std::string_view{"version = 1\n"
-                                           "stamp = 6100-01-01T00:00:00Z\n"
-                                           "local = 2026-01-01T00:00:00\n"
-                                           "at = 23:59:00\n"};
+    static constexpr auto text = std::string_view{"version = 1\n"
+                                                  "stamp = 6100-01-01T00:00:00Z\n"
+                                                  "local = 2026-01-01T00:00:00\n"
+                                                  "at = 23:59:00\n"};
 
     THEN("it is refused rather than wrapped into a wrong year")
     {
       const auto failure = toml_time_test::failure_of<arude::config::exception_t>(
-        [&text] -> void { std::ignore = arude::config::from_toml<toml_time_test::narrow_times>(text); });
+        [] -> void { std::ignore = arude::config::from_toml<toml_time_test::narrow_times>(text); });
 
       REQUIRE(failure.data() == arude::config::config_error::invalid_payload);
       REQUIRE(failure.str().contains("6100-01-01T00:00:00+00:00 is outside the range of minutes."));
@@ -1522,7 +1522,7 @@ SCENARIO("a period spelled unreduced is the period it reduces to", "[config][tom
 {
   GIVEN("a time point in tenths of a second, spelled std::ratio<10, 100>")
   {
-    constexpr auto text = std::string_view{"version = 1\nat = 2026-01-01T00:00:00.5Z\n"};
+    static constexpr auto text = std::string_view{"version = 1\nat = 2026-01-01T00:00:00.5Z\n"};
 
     WHEN("it is read, written and read back")
     {

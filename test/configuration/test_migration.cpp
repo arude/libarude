@@ -31,7 +31,7 @@ namespace migration_test
 ///
 [[nodiscard]] constexpr auto make_v1() -> test_helpers::config_test_v1
 {
-  constexpr auto secret = std::array{std::byte{0x01}, std::byte{0x02}, std::byte{0x03}};
+  static constexpr auto secret = std::array{std::byte{0x01}, std::byte{0x02}, std::byte{0x03}};
 
   return test_helpers::config_test_v1{.name = "example", .retries = 7, .secret = arude::config::binary{secret}};
 }

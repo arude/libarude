@@ -60,12 +60,12 @@ namespace
 /// lasts at least one timer tick, about 15.6 ms by default, however short
 /// the pause asked for.
 ///
-constexpr auto transient_budget = std::chrono::milliseconds{100};
+inline constexpr auto transient_budget = std::chrono::milliseconds{100};
 
 ///
 /// \see transient_budget
 ///
-constexpr auto transient_pause = std::chrono::milliseconds{1};
+inline constexpr auto transient_pause = std::chrono::milliseconds{1};
 
 ///
 /// Owns a Win32 file handle, closing it when it goes away, so no raw
@@ -169,17 +169,17 @@ struct rename_info
 ///
 /// FileRenameInfoEx of FILE_INFO_BY_HANDLE_CLASS.
 ///
-constexpr auto file_rename_info_ex = static_cast<FILE_INFO_BY_HANDLE_CLASS>(22);
+inline constexpr auto file_rename_info_ex = static_cast<FILE_INFO_BY_HANDLE_CLASS>(22);
 
 ///
 /// FILE_RENAME_FLAG_REPLACE_IF_EXISTS.
 ///
-constexpr auto rename_replace_if_exists = DWORD{0x1};
+inline constexpr auto rename_replace_if_exists = DWORD{0x1};
 
 ///
 /// FILE_RENAME_FLAG_POSIX_SEMANTICS.
 ///
-constexpr auto rename_posix_semantics = DWORD{0x2};
+inline constexpr auto rename_posix_semantics = DWORD{0x2};
 
 ///
 /// Renames the file behind \p handle over \p target, replacing whatever was
