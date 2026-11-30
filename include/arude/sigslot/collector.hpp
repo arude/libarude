@@ -1,0 +1,161 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+/// The collectors: what an emission does with what its slots return.
+///
+/// A collector is a default-constructible callable taking the emission's
+/// results as a single-pass input range. Each step through the range calls the
+/// next slot, so the collector decides how many slots run: one that stops early
+/// leaves the rest uncalled. Whatever it returns is what emitting the signal
+/// returns. A fresh collector is constructed for every emission.
+///
+/// The elements are the slots' return values, or void_result for a void signal.
+/// The collectors below that need values refuse a void signal, so a signal
+/// combining the two fails to compile where it is declared.
+///
+/// A collector of one's own is written the same way:
+///
+/// \code{.cpp}
+/// struct count final
+/// {
+///   auto operator()(std::ranges::input_range auto& results) const -> std::size_t
+///   {
+///     return static_cast<std::size_t>(std::ranges::distance(results));
+///   }
+/// };
+/// \endcode
+///
+#pragma once
+
+#include "arude/sigslot/void_result.hpp"
+
+#include <algorithm>
+#include <concepts>
+#include <ranges>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace arude::sigslot
+{
+
+///
+/// Whether C can collect the results in Range.
+///
+/// \tparam C The collector.
+/// \tparam Range The results of one emission.
+///
+template<typename C, typename Range>
+concept collector_c = std::default_initializable<C> && std::ranges::input_range<Range> && std::invocable<C&, Range&>;
+
+///
+/// Calls every slot and ignores what they return. Valid for any signal; the
+/// default for a void one.
+///
+struct discard final
+{
+  ///
+  /// \param results The emission's results, run to the end.
+  /// \throws Whatever a slot throws.
+  ///
+  auto operator()(std::ranges::input_range auto& results) const -> void;
+};
+
+///
+/// Calls every slot and returns what they returned, in call order. The default
+/// for a non-void signal. Refuses a void signal.
+///
+/// The vector is empty when no slot ran. It is allocated as soon as one did,
+/// so a signal emitted often whose results are not wanted is better off with
+/// discard.
+///
+struct to_vector final
+{
+  ///
+  /// \tparam Range The emission's results.
+  /// \param results The emission's results, run to the end.
+  /// \return One element per slot that ran, in call order.
+  /// \throws Whatever a slot throws, and std::bad_alloc.
+  ///
+  template<std::ranges::input_range Range>
+    requires(!std::same_as<std::ranges::range_value_t<Range>, void_result>)
+  auto operator()(Range& results) const -> std::vector<std::ranges::range_value_t<Range>>;
+};
+
+namespace detail
+{
+
+///
+/// The collector a signal gets when none is named: discard for a void signal,
+/// to_vector otherwise.
+///
+struct default_collector final
+{
+  ///
+  /// \tparam Range The emission's results.
+  /// \param results The emission's results, run to the end.
+  /// \return Nothing for a void signal; otherwise one element per slot that
+  ///         ran, in call order.
+  /// \throws Whatever a slot throws, and std::bad_alloc.
+  ///
+  template<std::ranges::input_range Range>
+  auto operator()(Range& results) const -> std::conditional_t<
+    std::same_as<std::ranges::range_value_t<Range>, void_result>,
+    void,
+    std::vector<std::ranges::range_value_t<Range>>>;
+};
+
+} // namespace detail
+
+///
+/// The collector a signal gets when none is named: a void signal calls every
+/// slot and returns nothing, and any other returns a std::vector of what every
+/// slot returned, as to_vector does.
+///
+using default_collector_policy_t = detail::default_collector;
+
+///
+///
+auto discard::operator()(std::ranges::input_range auto& results) const -> void
+{
+  std::ranges::for_each(results, [](const auto&) -> void {});
+}
+
+///
+///
+template<std::ranges::input_range Range>
+  requires(!std::same_as<std::ranges::range_value_t<Range>, void_result>)
+auto to_vector::operator()(Range& results) const -> std::vector<std::ranges::range_value_t<Range>>
+{
+  auto collected = std::vector<std::ranges::range_value_t<Range>>{};
+  for(auto& result : results)
+  {
+    collected.push_back(std::move(result));
+  }
+  return collected;
+}
+
+///
+///
+template<std::ranges::input_range Range>
+auto detail::default_collector::operator()(Range& results) const -> std::conditional_t<
+  std::same_as<std::ranges::range_value_t<Range>, void_result>,
+  void,
+  std::vector<std::ranges::range_value_t<Range>>>
+{
+  if constexpr(std::same_as<std::ranges::range_value_t<Range>, void_result>)
+  {
+    discard{}(results);
+  }
+  else
+  {
+    return to_vector{}(results);
+  }
+}
+
+} // namespace arude::sigslot

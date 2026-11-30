@@ -14,6 +14,11 @@
 namespace arude::sigslot::detail
 {
 
+// The static analyser cannot see a node's reference count, so it takes any
+// release_ref() for the last one and reports every later use of the node as a
+// use after free. Sanitizer runs are what hold the counting correct.
+// NOLINTBEGIN(clang-analyzer-cplusplus.NewDelete)
+
 ///
 /// One counted reference to a node.
 /// The node counts its own references, through add_ref() and release_ref(), so
@@ -81,9 +86,6 @@ public: // Operators
   ///
   /// \return The node, which must not be null.
   ///
-  // The analyser cannot see the node's reference count, so it takes any
-  // release_ref() for the last one and reports every later use as freed.
-  // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDelete)
   auto operator->() const noexcept -> T* { return node_; }
 
   ///
@@ -194,5 +196,7 @@ auto node_ptr<T>::reset() noexcept -> void
     node->release_ref();
   }
 }
+
+// NOLINTEND(clang-analyzer-cplusplus.NewDelete)
 
 } // namespace arude::sigslot::detail
