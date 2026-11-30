@@ -239,6 +239,12 @@ target_compile_options(${PROJECT_NAME} PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>
 # and take different definitions of spdlog::make_unique.
 target_compile_options(${PROJECT_NAME} PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>")
 
+# The ARUDE_LOG macros in arude/log.hpp use __VA_OPT__, which MSVC's
+# traditional preprocessor does not know: without this flag every use of them
+# is a syntax error. PUBLIC because the macros expand in the consumer's code,
+# not in ours.
+target_compile_options(${PROJECT_NAME} PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:preprocessor>")
+
 # --coverage is understood by both GCC and Clang and emits gcov-format data.
 # PUBLIC so the test executable is instrumented and linked the same way.
 #
