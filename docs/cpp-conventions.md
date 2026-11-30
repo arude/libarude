@@ -39,10 +39,25 @@ cleaner interface, take the interface.
 - Include from the include root — `"libarude/detail/buffer.hpp"`, never
   `"../../buffer.hpp"`. This holds in a `.cpp` including its own header.
 - `""` within libarude, `<>` for third-party and standard headers.
-- Forward-declare to cut header dependencies.
+- Forward-declare to cut header dependencies. Forward declarations get a
+  namespace block of their own, apart from the definitions that follow, with a
+  comment saying why they are there:
+
+  ```cpp
+  namespace arude
+  {
+
+  // Only taken by reference here; the full type is in arude/log_config.hpp.
+  struct log_config;
+
+  } // namespace arude
+  ```
+
 - Order: licence block, `#pragma once`, project includes, third-party includes,
   standard includes, forward declarations, then the `arude` namespace.
   `.clang-format` sorts within each group; keeping the groups apart is yours.
+- A file that holds more than one class says what it contains in the comment
+  after the licence block, so the reader does not have to scan for it.
 - Every `#include` comes before every `import`. GCC rejects the other order
   outright, so this is a portability rule rather than a matter of taste:
 
@@ -59,6 +74,8 @@ cleaner interface, take the interface.
 - `final` unless designed to be derived from.
 - Data members `private`, exposed through accessors as needed.
 - Prefer composition. Inheritance only for a genuine "is-a", and only public.
+- Multiple inheritance needs a strong justification, written down where it is
+  used.
 - To let a base vary one step of an algorithm, use the template method pattern.
 - Inject collaborators through the constructor, not globals or singletons.
 - One responsibility per class.
@@ -79,8 +96,9 @@ cleaner interface, take the interface.
 
 Declaration order, omitting empty sections: friend declarations before any
 access specifier, then `public:`, `protected:`, `private:` — repeated if
-grouping helps — and within each: constants, aliases and enums, constructors
-and destructor, methods, data members.
+grouping helps — and within each: aliases and enums, constants, constructors
+and destructor, methods, data members. Aliases come first because a constant
+is often of an alias's type.
 
 Definitions go after the class, never inside it, so the body reads as an
 interface. The exception is a body that is empty or nothing but `return {};`,
@@ -115,6 +133,8 @@ inline auto counter::value() const -> std::size_t
 - Small and single-purpose; around 80 lines is the point to reconsider.
 - Trailing return type throughout: `auto parse(std::string_view t) -> bool`.
 - Parameter names match between declaration and definition.
+- Take what must exist by `const&` (or `&` to modify), not by pointer. A
+  pointer parameter says null is a meaningful argument; use one only then.
 - Unused parameters keep their name and gain `[[maybe_unused]]`.
 - `[[nodiscard]]` wherever discarding the result is a bug.
 - `constexpr` where the function could be evaluated at compile time.
@@ -171,13 +191,35 @@ inline auto counter::value() const -> std::size_t
   accessor function if unavoidable.
 - Handle self-assignment; leave moved-from objects valid.
 
+## Signals
+
+- Prefer a signal to a direct call where the sender has no business knowing who
+  reacts. A direct call is fine inside one component; a signal is for crossing
+  between components.
+- Name signals `on_*`, after what happened: `on_state_changed`,
+  `on_instance_created`. Keep the rest short and descriptive.
+- Every connection is released when the object holding it is torn down, before
+  anything its callback captured goes away. Keep connections in a member that
+  disconnects on destruction rather than disconnecting by hand, so no callback
+  outlives what it refers to.
+- To stop a signal reaching its slots for a while — during a bulk update, or
+  while undoing a change the slots would react to — block it with a scoped
+  blocker, never by disconnecting and reconnecting. The block then ends with
+  the scope, exceptions included.
+
 ## Modern C++
 
-- `auto` where the type is evident from the initialiser or simply noise;
-  `decltype(auto)` for forwarding a return type. Spell the type out when it is
-  the point of the line.
+- Almost always `auto` (AAA): declare variables with `auto`, and where the type
+  is the point of the line, put it on the right rather than dropping `auto` —
+  `auto count = std::size_t{0};`, `auto name = std::string{"default"};`. The
+  variable is then always initialised and never silently converted. The
+  exceptions are the few types that cannot be written that way, and
+  `decltype(auto)` for forwarding a return type. `modernize-use-auto` enforces
+  part of this.
 - Range-based `for` over index loops; `std::ranges` algorithms over hand-rolled
   loops and iterator pairs.
+- In generic code, `std::ranges::begin(r)` / `std::ranges::end(r)` rather than
+  `r.begin()`, so arrays and types with only non-member `begin` work too.
 - Structured bindings: `auto [ok, value] = parse(text);`
 - Lambdas rather than `std::bind`; capture explicitly and mind the lifetime of
   anything captured by reference.
@@ -200,6 +242,9 @@ inline auto counter::value() const -> std::size_t
 ## Types and casts
 
 - `const` wherever it holds.
+- `enum class` by default; a plain `enum` only where implicit conversion to the
+  underlying type is the point, and then say so. `cppcoreguidelines-use-enum-class`
+  enforces this.
 - Never a C-style cast. `static_cast` for value conversions and upcasts;
   `dynamic_cast` rarely, as needing it suggests a design problem;
   `reinterpret_cast` only with a clear account of the aliasing rules.
@@ -238,6 +283,17 @@ inline auto counter::value() const -> std::size_t
 - Platform and compiler checks use `_MSC_VER`, `__GNUC__`, `__linux__`,
   `_WIN32`.
 - A template or a constant is almost always better than a conditional block.
+
+## Dependencies, reuse, and tests
+
+- Never edit code fetched by CPM — the copies under the build tree's `_deps/` —
+  or `cmake/CPM.cmake`. Edits there are lost on the next fetch or silently pin
+  a modified copy. If a change to a dependency seems unavoidable, ask first;
+  once agreed, it goes in as a patch under `cmake/patches/`, applied through
+  `CPMAddPackage(... PATCHES ...)`, with a comment saying why.
+- Before writing a helper, check whether libarude already has one. A second
+  implementation of the same thing is worse than either alone.
+- Tests live in `test/`.
 
 ## Comments and documentation
 
