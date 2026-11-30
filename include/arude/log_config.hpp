@@ -74,6 +74,12 @@ struct log_record
 /// Everything log_session::start() needs to create the sinks and the
 /// asynchronous queue.
 ///
+/// A default-constructed configuration is the default one: a console sink on
+/// stderr at the default level and pattern, and nothing else. That suits a
+/// command-line program, whose stdout stays free for its output; an
+/// application that wants more adds sinks, and one that wants no console
+/// resets console.
+///
 /// Every sink is optional; a sink that is absent is not created. The file sinks
 /// are a vector, so an application can write several files. The Windows-only
 /// and POSIX-only sinks are present in the struct on every platform, so one
@@ -125,9 +131,10 @@ struct log_config
     std::optional<std::string> pattern;
 
     ///
-    /// Stream this sink writes to. Defaults to stdout.
+    /// Stream this sink writes to. Defaults to stderr, where diagnostics go, so
+    /// a program's output on stdout is not interleaved with its log.
     ///
-    console_stream stream = console_stream::std_out;
+    console_stream stream = console_stream::std_err;
 
     ///
     /// Whether to colour the output. Defaults to true; a terminal that cannot
@@ -331,9 +338,11 @@ struct log_config
   std::size_t queue_size = 8192;
 
   ///
-  /// The console sink, if one is wanted.
+  /// The console sink, if one is wanted. Present by default, so the default
+  /// configuration logs to stderr. A TOML table that omits it reads as absent,
+  /// as any missing std::optional does.
   ///
-  std::optional<console_sink> console;
+  std::optional<console_sink> console = console_sink{};
 
   ///
   /// The file sinks, in the order they are created. Empty by default.
