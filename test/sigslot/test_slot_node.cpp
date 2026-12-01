@@ -10,9 +10,12 @@
 /// signal, so that a failure here names the node and not whatever sits on it.
 ///
 
+#include "arude/sigslot/collector.hpp"
 #include "arude/sigslot/detail/node_ptr.hpp"
+#include "arude/sigslot/detail/result_range.hpp"
 #include "arude/sigslot/detail/slot_node.hpp"
 #include "arude/sigslot/detail/slot_node_base.hpp"
+#include "arude/sigslot/sig.hpp"
 #include "arude/sigslot/thread_policy.hpp"
 #include "arude/sigslot/void_result.hpp"
 
@@ -23,7 +26,10 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace sigslot_slot_node_test
 {
@@ -350,4 +356,20 @@ TEMPLATE_TEST_CASE(
   CHECK_FALSE(result.has_value());
   CHECK_FALSE(node->connected());
   CHECK(calls == 1);
+}
+
+TEST_CASE("sigslot sig with a policy of one's own", "[sigslot][thread_policy]")
+{
+  auto signal = arude::sigslot::sig<int(int), arude::sigslot::to_vector, custom_policy>{};
+  const auto connection = signal.connect([](int value) -> int { return value * 2; });
+  CHECK(signal(4) == std::vector{8});
+  CHECK(connection.disconnect());
+  CHECK(signal.empty());
+}
+
+TEST_CASE("sigslot default-constructed result iterator is at the end", "[sigslot][slot_node]")
+{
+  using range_t = arude::sigslot::detail::result_range<arude::sigslot::single_thread, void()>;
+  const auto iterator = range_t::iterator{};
+  CHECK(iterator == std::default_sentinel);
 }

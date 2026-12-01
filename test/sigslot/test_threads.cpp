@@ -22,8 +22,10 @@
 
 #include <atomic>
 #include <cstddef>
+#include <latch>
 #include <memory>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace
@@ -129,6 +131,8 @@ TEST_CASE("sigslot threads copy connections while the signal goes", "[sigslot][t
         }
         for(auto iteration = 0; iteration < iterations / 10; ++iteration)
         {
+          // A copy on purpose: taking and dropping references is what races the signal going.
+          // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
           auto copy = connections[static_cast<std::size_t>(index)];
           std::ignore = copy.connected();
           copy.block();
@@ -189,5 +193,112 @@ TEST_CASE("sigslot threads disconnect_all while others emit and connect", "[sigs
     });
 
   signal.disconnect_all();
+  CHECK(signal.empty());
+}
+
+TEST_CASE("sigslot disconnect_all closes every slot before destroying any", "[sigslot][threads]")
+{
+  // The emitter waits inside the first slot while disconnect_all() runs on
+  // another thread and is held inside the second slot's capture destructor.
+  // The third slot must not run when the emitter resumes, although its own
+  // destructor has not run yet.
+  auto in_first = std::latch{1};
+  auto resume_emitter = std::latch{1};
+  auto in_destructor = std::latch{1};
+  auto resume_destructor = std::latch{1};
+  auto third_calls = std::atomic<int>{0};
+
+  struct hold_on_destruction final
+  {
+    std::latch* entered;
+    std::latch* resume;
+
+    hold_on_destruction(std::latch& entered_latch, std::latch& resume_latch)
+      : entered{&entered_latch}
+      , resume{&resume_latch}
+    {
+    }
+
+    hold_on_destruction(const hold_on_destruction&) = delete;
+    hold_on_destruction(hold_on_destruction&&) = delete;
+    auto operator=(const hold_on_destruction&) -> hold_on_destruction& = delete;
+    auto operator=(hold_on_destruction&&) -> hold_on_destruction& = delete;
+
+    ~hold_on_destruction()
+    {
+      entered->count_down();
+      resume->wait();
+    }
+  };
+
+  auto signal = signal_t{};
+  std::ignore = signal.connect(
+    [&in_first, &resume_emitter] -> void
+    {
+      in_first.count_down();
+      resume_emitter.wait();
+    });
+  std::ignore = signal.connect(
+    [hold = std::make_unique<hold_on_destruction>(in_destructor, resume_destructor)] -> void { std::ignore = hold; });
+  std::ignore = signal.connect([&third_calls] -> void { third_calls.fetch_add(1); });
+
+  auto emitter = std::jthread{[&signal]() -> void { signal(); }};
+  in_first.wait();
+  auto disconnector = std::jthread{[&signal]() -> void { signal.disconnect_all(); }};
+  in_destructor.wait();
+
+  resume_emitter.count_down();
+  emitter.join();
+  resume_destructor.count_down();
+  disconnector.join();
+
+  CHECK(third_calls.load() == 0);
+}
+
+TEST_CASE("sigslot threads disconnecting copies of one connection: exactly one succeeds", "[sigslot][threads]")
+{
+  for(auto round = 0; round < 200; ++round)
+  {
+    auto signal = signal_t{};
+    const auto connection = signal.connect([] -> void {});
+    auto successes = std::atomic<int>{0};
+
+    run_threads(
+      [&connection, &successes]([[maybe_unused]] int index) -> void
+      {
+        // A copy per thread on purpose: each disconnects through its own handle.
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
+        const auto copy = connection;
+        if(copy.disconnect())
+        {
+          successes.fetch_add(1);
+        }
+      });
+
+    CHECK(successes.load() == 1);
+  }
+}
+
+TEST_CASE("sigslot threads ask size() and empty() while others connect and disconnect", "[sigslot][threads]")
+{
+  auto signal = signal_t{};
+
+  run_threads(
+    [&signal](int index) -> void
+    {
+      for(auto iteration = 0; iteration < iterations; ++iteration)
+      {
+        if(index % 2 == 0)
+        {
+          std::ignore = signal.size();
+          std::ignore = signal.empty();
+        }
+        else
+        {
+          signal.connect([] -> void {}).disconnect();
+        }
+      }
+    });
+
   CHECK(signal.empty());
 }

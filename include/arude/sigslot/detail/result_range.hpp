@@ -125,7 +125,8 @@ public: // Typedefs
 
     ///
     /// Calls the next slot that runs, if that has not happened yet.
-    /// \return Whether no slot was left to run.
+    /// \return Whether no slot was left to run; true for a default-constructed
+    ///         iterator.
     /// \throws Whatever that slot throws.
     ///
     auto operator==([[maybe_unused]] std::default_sentinel_t sentinel) const -> bool;
@@ -243,6 +244,10 @@ template<thread_policy_c Policy, typename R, typename... Args>
 auto result_range<Policy, R(Args...)>::iterator::operator==(
   [[maybe_unused]] const std::default_sentinel_t sentinel) const -> bool
 {
+  if(range_ == nullptr)
+  {
+    return true;
+  }
   range_->resolve();
   return !range_->current_.has_value();
 }

@@ -86,12 +86,12 @@ public: // Operators
   ///
   /// \return The node, which must not be null.
   ///
-  auto operator->() const noexcept -> T* { return node_; }
+  auto operator->() const noexcept -> T*;
 
   ///
   /// \return Whether a node is held.
   ///
-  explicit operator bool() const noexcept { return node_ != nullptr; }
+  explicit operator bool() const noexcept;
 
   ///
   /// Two node_ptr are equal when they refer to the same node.
@@ -103,7 +103,7 @@ public: // Methods
   ///
   /// \return The node, or nullptr.
   ///
-  [[nodiscard]] auto get() const noexcept -> T* { return node_; }
+  [[nodiscard]] auto get() const noexcept -> T*;
 
   ///
   /// Releases the reference held and holds none.
@@ -184,6 +184,30 @@ auto node_ptr<T>::operator=(node_ptr&& other) noexcept -> node_ptr&
     std::swap(node_, moved.node_);
   }
   return *this;
+}
+
+///
+///
+template<typename T>
+auto node_ptr<T>::operator->() const noexcept -> T*
+{
+  return node_;
+}
+
+///
+///
+template<typename T>
+node_ptr<T>::operator bool() const noexcept
+{
+  return node_ != nullptr;
+}
+
+///
+///
+template<typename T>
+auto node_ptr<T>::get() const noexcept -> T*
+{
+  return node_;
 }
 
 ///

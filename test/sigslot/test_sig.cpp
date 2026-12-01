@@ -14,6 +14,7 @@
 #include "arude/sigslot/connection.hpp"
 #include "arude/sigslot/sig.hpp"
 #include "arude/sigslot/thread_policy.hpp"
+#include "arude/sigslot/void_result.hpp"
 
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -22,9 +23,11 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -78,6 +81,78 @@ private:
   bool* destroyed_;
 };
 
+///
+/// A collector returning a reference into the results, which would dangle once
+/// the emission returned.
+///
+struct first_by_reference final
+{
+  auto operator()(std::ranges::input_range auto& results) const -> decltype(auto) { return *results.begin(); }
+};
+
+///
+/// Whether connect() accepts the callable as an lvalue.
+///
+template<typename F>
+concept connectable_lvalue_c =
+  requires(const arude::sigslot::sig<void()>& signal, F& callable) { signal.connect(callable); };
+
+///
+/// Connects to a signal from its destructor, which a capture may well do while
+/// the signal disconnects it.
+///
+template<typename Signal>
+class reconnects_on_destruction final
+{
+public:
+  reconnects_on_destruction(Signal& signal, arude::sigslot::connection& escaped, std::shared_ptr<int> resource)
+    : signal_{&signal}
+    , escaped_{&escaped}
+    , resource_{std::move(resource)}
+  {
+  }
+
+  reconnects_on_destruction(const reconnects_on_destruction&) = delete;
+  reconnects_on_destruction(reconnects_on_destruction&&) = delete;
+  auto operator=(const reconnects_on_destruction&) -> reconnects_on_destruction& = delete;
+  auto operator=(reconnects_on_destruction&&) -> reconnects_on_destruction& = delete;
+
+  ~reconnects_on_destruction()
+  {
+    *escaped_ = signal_->connect([resource = resource_] -> void { std::ignore = resource; });
+  }
+
+private:
+  Signal* signal_;
+  arude::sigslot::connection* escaped_;
+  std::shared_ptr<int> resource_;
+};
+
+///
+/// A callable whose copy throws, to show that a failed connect() leaves the
+/// signal as it was.
+///
+class throws_on_copy final
+{
+public:
+  throws_on_copy() = default;
+  throws_on_copy(const throws_on_copy& /*other*/) { throw std::runtime_error{"copy failed"}; }
+  throws_on_copy(throws_on_copy&&) noexcept = default;
+  ~throws_on_copy() = default;
+  auto operator=(const throws_on_copy&) -> throws_on_copy& = delete;
+  auto operator=(throws_on_copy&&) -> throws_on_copy& = delete;
+
+  auto operator()() const -> void {}
+};
+
+///
+/// A result a caller must not drop, returned to a void signal, which drops it.
+///
+struct [[nodiscard]] status final
+{
+  int code = 0;
+};
+
 } // namespace
 
 TEST_CASE("sigslot sig refuses what it cannot support", "[sigslot][sig]")
@@ -89,6 +164,136 @@ TEST_CASE("sigslot sig refuses what it cannot support", "[sigslot][sig]")
   STATIC_REQUIRE_FALSE(complete_c<arude::sigslot::sig<void(std::string&&)>>);
   STATIC_REQUIRE_FALSE(complete_c<arude::sigslot::sig<void(), arude::sigslot::to_vector>>);
   STATIC_REQUIRE_FALSE(complete_c<arude::sigslot::sig<void(), int>>);
+  STATIC_REQUIRE_FALSE(complete_c<arude::sigslot::sig<int(), first_by_reference>>);
+  STATIC_REQUIRE_FALSE(complete_c<arude::sigslot::sig<arude::sigslot::void_result()>>);
+  STATIC_REQUIRE_FALSE(complete_c<arude::sigslot::sig<std::nullopt_t()>>);
+  STATIC_REQUIRE_FALSE(complete_c<arude::sigslot::sig<std::in_place_t()>>);
+}
+
+TEMPLATE_TEST_CASE(
+  "sigslot sig is unchanged when connect throws",
+  "[sigslot][sig]",
+  arude::sigslot::single_thread,
+  arude::sigslot::multi_thread)
+{
+  auto calls = 0;
+  auto signal = sig_t<void(), TestType>{};
+  const auto existing = signal.connect([&calls] -> void { ++calls; });
+  const auto callable = throws_on_copy{};
+
+  CHECK_THROWS_AS(std::ignore = signal.connect(callable), std::runtime_error);
+  CHECK(signal.size() == 1);
+  signal();
+  CHECK(calls == 1);
+}
+
+TEMPLATE_TEST_CASE(
+  "sigslot sig return types", "[sigslot][sig]", arude::sigslot::single_thread, arude::sigslot::multi_thread)
+{
+  SECTION("Move-only, with each collector that keeps results")
+  {
+    auto collected = arude::sigslot::sig<std::unique_ptr<int>(), arude::sigslot::to_vector, TestType>{};
+    auto latest = arude::sigslot::sig<std::unique_ptr<int>(), arude::sigslot::last, TestType>{};
+    auto dropped = arude::sigslot::sig<std::unique_ptr<int>(), arude::sigslot::discard, TestType>{};
+    const auto make = [] -> std::unique_ptr<int> { return std::make_unique<int>(7); };
+    const auto first = collected.connect(make);
+    const auto second = latest.connect(make);
+    const auto third = dropped.connect(make);
+
+    const auto all = collected();
+    REQUIRE(all.size() == 1);
+    CHECK(*all.front() == 7);
+    CHECK(latest().transform([](const std::unique_ptr<int>& value) -> int { return *value; }) == 7);
+    dropped();
+  }
+
+  SECTION("A slot returning a type convertible to R")
+  {
+    auto signal = arude::sigslot::sig<long(), arude::sigslot::to_vector, TestType>{};
+    const auto connection = signal.connect([] -> int { return 3; });
+    CHECK(signal() == std::vector{3L});
+  }
+
+  SECTION("A void signal drops a [[nodiscard]] result")
+  {
+    auto calls = 0;
+    auto signal = sig_t<void(), TestType>{};
+    const auto connection = signal.connect(
+      [&calls] -> status
+      {
+        ++calls;
+        return {1};
+      });
+    signal();
+    CHECK(calls == 1);
+  }
+}
+
+TEMPLATE_TEST_CASE(
+  "sigslot sig reference parameters", "[sigslot][sig]", arude::sigslot::single_thread, arude::sigslot::multi_thread)
+{
+  SECTION("A non-const reference reaches the caller's object")
+  {
+    auto signal = sig_t<void(int&), TestType>{};
+    const auto first = signal.connect([](int& value) -> void { value += 1; });
+    const auto second = signal.connect([](int& value) -> void { value *= 10; });
+    auto value = 1;
+    signal(value);
+    CHECK(value == 20);
+  }
+
+  SECTION("A slot may change a by-value parameter for the slots after it")
+  {
+    auto seen = std::vector<int>{};
+    auto signal = sig_t<void(int), TestType>{};
+    const auto first = signal.connect([](int& value) -> void { value = 5; });
+    const auto second = signal.connect([&seen](int value) -> void { seen.push_back(value); });
+    signal(1);
+    CHECK(seen == std::vector{5});
+  }
+
+  SECTION("A const reference")
+  {
+    auto signal = arude::sigslot::sig<std::size_t(const std::string&), arude::sigslot::sum, TestType>{};
+    const auto first = signal.connect([](const std::string& text) -> std::size_t { return text.size(); });
+    const auto second = signal.connect([](const std::string& text) -> std::size_t { return text.size(); });
+    CHECK(signal("four") == 8);
+  }
+}
+
+TEST_CASE("sigslot sig refuses a move-only callable passed as an lvalue", "[sigslot][sig]")
+{
+  auto copyable = [] -> void {};
+  // The analyser loses the callable once it moves into the slot, which the
+  // signal's dtor frees; LeakSanitizer is what holds that.
+  // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
+  auto move_only = [value = std::make_unique<int>(0)] -> void { std::ignore = value; };
+
+  STATIC_REQUIRE(connectable_lvalue_c<decltype(copyable)>);
+  STATIC_REQUIRE_FALSE(connectable_lvalue_c<decltype(move_only)>);
+
+  auto signal = arude::sigslot::sig<void()>{};
+  const auto connection = signal.connect(std::move(move_only));
+  CHECK(connection.connected());
+}
+
+TEMPLATE_TEST_CASE(
+  "sigslot sig const connections still disconnect and block",
+  "[sigslot][sig]",
+  arude::sigslot::single_thread,
+  arude::sigslot::multi_thread)
+{
+  auto calls = 0;
+  auto signal = sig_t<void(), TestType>{};
+  const auto connection = signal.connect([&calls] -> void { ++calls; });
+
+  connection.block();
+  signal();
+  CHECK(connection.unblock());
+  signal();
+  CHECK(connection.disconnect());
+  signal();
+  CHECK(calls == 1);
 }
 
 TEST_CASE("sigslot sig default thread policy and collector", "[sigslot][sig]")
@@ -295,6 +500,67 @@ TEMPLATE_TEST_CASE(
   signal();
   CHECK(later_calls == 0);
   CHECK(later.connected());
+}
+
+TEMPLATE_TEST_CASE(
+  "sigslot sig skips a later slot disconnected during the emission",
+  "[sigslot][sig]",
+  arude::sigslot::single_thread,
+  arude::sigslot::multi_thread)
+{
+  auto later_calls = 0;
+  auto signal = sig_t<void(), TestType>{};
+  auto later = arude::sigslot::connection{};
+  const auto first = signal.connect([&later] -> void { later.disconnect(); });
+  later = signal.connect([&later_calls] -> void { ++later_calls; });
+
+  signal();
+  CHECK(later_calls == 0);
+  CHECK_FALSE(later.connected());
+}
+
+TEMPLATE_TEST_CASE(
+  "sigslot sig propagates a slot that disconnects itself and then throws",
+  "[sigslot][sig]",
+  arude::sigslot::single_thread,
+  arude::sigslot::multi_thread)
+{
+  auto destroyed = false;
+  auto signal = sig_t<void(), TestType>{};
+  const auto connection = signal.connect_extended(
+    [probe = destruction_probe{destroyed}](const arude::sigslot::connection& self) -> void
+    {
+      std::ignore = probe;
+      self.disconnect();
+      throw std::runtime_error{"slot failed"};
+    });
+
+  CHECK_THROWS_AS(signal(), std::runtime_error);
+  CHECK(destroyed);
+  CHECK(signal.empty());
+  CHECK_NOTHROW(signal());
+}
+
+TEMPLATE_TEST_CASE(
+  "sigslot sig disconnects a slot connected while it is destroyed",
+  "[sigslot][sig]",
+  arude::sigslot::single_thread,
+  arude::sigslot::multi_thread)
+{
+  using signal_t = sig_t<void(), TestType>;
+
+  auto escaped = arude::sigslot::connection{};
+  auto resource = std::make_shared<int>(0);
+  const auto observer = std::weak_ptr<int>{resource};
+  {
+    auto signal = signal_t{};
+    std::ignore = signal.connect(
+      [reconnect = std::make_unique<reconnects_on_destruction<signal_t>>(signal, escaped, std::move(resource))] -> void
+      { std::ignore = reconnect; });
+  }
+
+  CHECK_FALSE(escaped.connected());
+  CHECK(observer.expired());
 }
 
 TEMPLATE_TEST_CASE(

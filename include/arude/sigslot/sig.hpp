@@ -25,6 +25,7 @@
 #include <functional>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <ranges>
 #include <type_traits>
 #include <utility>
@@ -38,8 +39,11 @@ namespace detail
 
 ///
 /// Whether sig accepts a signature, a collector and a thread policy together:
-/// a void or movable object return type, no rvalue reference parameter, and a
-/// collector for the results.
+/// a void or movable object return type other than void_result, which stands
+/// for void, and other than the two tags std::optional cannot hold; no rvalue
+/// reference parameter; and a collector for the results
+/// that returns a value rather than a reference, since the results it would
+/// refer into are gone once the emission returns.
 ///
 /// \tparam Collector The collector.
 /// \tparam ThreadPolicy The thread policy.
@@ -47,10 +51,15 @@ namespace detail
 /// \tparam Args The parameter types.
 ///
 template<typename Collector, typename ThreadPolicy, typename R, typename... Args>
-concept sig_parameters_c = thread_policy_c<ThreadPolicy> &&
-                           (std::is_void_v<R> || (std::is_object_v<R> && std::move_constructible<R>)) &&
-                           (!std::is_rvalue_reference_v<Args> && ...) &&
-                           collector_c<Collector, result_range<ThreadPolicy, R(Args...)>>;
+concept sig_parameters_c =
+  thread_policy_c<ThreadPolicy> &&
+  (std::is_void_v<R> || (std::is_object_v<R> && std::move_constructible<R>)) &&
+  !std::same_as<std::remove_cv_t<R>, void_result> &&
+  !std::same_as<std::remove_cv_t<R>, std::nullopt_t> &&
+  !std::same_as<std::remove_cv_t<R>, std::in_place_t> &&
+  (!std::is_rvalue_reference_v<Args> && ...) &&
+  collector_c<Collector, result_range<ThreadPolicy, R(Args...)>> &&
+  !std::is_reference_v<std::invoke_result_t<Collector&, result_range<ThreadPolicy, R(Args...)>&>>;
 
 } // namespace detail
 
@@ -108,7 +117,8 @@ class sig;
 /// returns nothing for a void signal and a std::vector of every slot's result
 /// otherwise; arude/sigslot/collector.hpp has the others. A reference return
 /// type is refused, since the results are kept between the call and the
-/// collector.
+/// collector, and so is a collector that returns a reference. void_result is
+/// refused as a return type, since it is what a void signal yields.
 ///
 /// **Exceptions.** A slot that throws ends the emission: the exception
 /// propagates from the emission, and the remaining slots are not called. The
@@ -157,8 +167,9 @@ public: // Structors
   sig(sig&& other) noexcept;
 
   ///
-  /// Dtor, disconnecting every slot. An emission still running in a slot of
-  /// this signal finishes on its snapshot, and skips every slot not yet called.
+  /// Dtor, disconnecting every slot, including any a callable's destructor
+  /// connects while that happens. An emission still running in a slot of this
+  /// signal finishes on its snapshot, and skips every slot not yet called.
   ///
   ~sig();
 
@@ -252,8 +263,10 @@ public: // Methods
   [[nodiscard]] auto connect_extended(F&& callable, const Options&... options) const -> connection;
 
   ///
-  /// Disconnects every slot. An emission in progress skips every slot it has
-  /// not called yet.
+  /// Disconnects every slot. Every slot is closed before any callable is
+  /// destroyed, so an emission in progress skips every slot it has not called
+  /// yet, even while those destructors run. A slot connected after this begins
+  /// is a new connection and stays connected.
   ///
   auto disconnect_all() noexcept -> void;
 
@@ -328,7 +341,7 @@ private: // Variables
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
 sig<R(Args...), Collector, ThreadPolicy>::sig(sig&& other) noexcept
-  : slots_{other.take()}
+  : slots_{std::exchange(other.slots_, {})} // No lock: nothing else may be using other.
 {
 }
 
@@ -338,7 +351,14 @@ template<typename R, typename... Args, typename Collector, thread_policy_c Threa
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
 sig<R(Args...), Collector, ThreadPolicy>::~sig()
 {
-  disconnect_all();
+  // No lock: nothing else may be using a signal being destroyed. Again until
+  // nothing is left, because a callable's destructor may connect a new slot to
+  // this very signal, which would otherwise outlive it connected and keep its
+  // captures for good.
+  while(auto list = std::exchange(slots_, {}))
+  {
+    disconnect_each(list);
+  }
 }
 
 ///
@@ -523,9 +543,16 @@ auto sig<R(Args...), Collector, ThreadPolicy>::disconnect_each(const list_ptr_t&
 {
   if(list)
   {
+    // Every slot is closed before any is released, because releasing runs
+    // destructors of the user's, and an emission on another thread must not
+    // reach a later slot of this signal while one of them runs.
     for(const auto& entry : list->entries())
     {
-      entry.node->disconnect();
+      entry.node->close();
+    }
+    for(const auto& entry : list->entries())
+    {
+      entry.node->release();
     }
   }
 }

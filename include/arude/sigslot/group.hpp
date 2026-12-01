@@ -57,7 +57,7 @@ public: // Methods
   ///
   /// \return The group's number.
   ///
-  [[nodiscard]] constexpr auto value() const noexcept -> std::int32_t { return value_; }
+  [[nodiscard]] constexpr auto value() const noexcept -> std::int32_t;
 
 private: // Variables
   std::int32_t value_ = 0;
@@ -94,6 +94,13 @@ inline constexpr auto at_front = placement::front;
 constexpr group::group(const std::int32_t value) noexcept
   : value_{value}
 {
+}
+
+///
+///
+constexpr auto group::value() const noexcept -> std::int32_t
+{
+  return value_;
 }
 
 } // namespace arude::sigslot

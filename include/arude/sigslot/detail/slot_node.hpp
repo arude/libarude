@@ -69,9 +69,10 @@ template<typename F, slot_kind Kind, typename Object, typename R, typename... Ar
 consteval auto is_slot_callable() -> bool;
 
 ///
-/// Whether F can be a slot of a signal R(Args...): called with Args&..., after
-/// a connection& for an extended slot, and after the object for a member
-/// function, which is called on the first tracked object.
+/// Whether F can be a slot of a signal R(Args...): stored by value from what
+/// was passed, and called with Args&..., after a connection& for an extended
+/// slot, and after the object for a member function, which is called on the
+/// first tracked object, which must not be an array.
 ///
 /// \tparam F The callable's type.
 /// \tparam Kind How it is called.
@@ -198,9 +199,17 @@ template<typename F, slot_kind Kind, typename Object, typename R, typename... Ar
 consteval auto is_slot_callable() -> bool
 {
   using callable_t = std::decay_t<F>&;
-  if constexpr(std::is_member_function_pointer_v<std::decay_t<F>>)
+  if constexpr(!std::constructible_from<std::decay_t<F>, F>)
   {
-    if constexpr(std::is_void_v<Object>)
+    // The callable is stored by value, so an lvalue of a move-only one has to
+    // be refused here rather than inside the node.
+    return false;
+  }
+  else if constexpr(std::is_member_function_pointer_v<std::decay_t<F>>)
+  {
+    // An array has no member function to call; a std::shared_ptr<T[]> can
+    // still be tracked, just not be the object of one.
+    if constexpr(std::is_void_v<Object> || std::is_array_v<Object>)
     {
       return false;
     }
@@ -241,7 +250,10 @@ auto slot_node<Policy, R(Args...), Kind, F, Tracked...>::invoke(result_t& result
   // Held until the call returns, which is what keeps a tracked object alive
   // while its slot runs.
   const auto locked = std::apply([](const auto&... weak) -> auto { return std::tuple{weak.lock()...}; }, tracked_);
-  const auto expired = std::apply([](const auto&... strong) -> bool { return ((strong == nullptr) || ...); }, locked);
+  // Expired means owning nothing, not pointing at nothing: an aliasing
+  // std::shared_ptr that stores null still keeps its owner alive.
+  const auto expired =
+    std::apply([](const auto&... strong) -> bool { return ((strong.use_count() == 0) || ...); }, locked);
   if(expired)
   {
     this->disconnect();
@@ -255,7 +267,16 @@ auto slot_node<Policy, R(Args...), Kind, F, Tracked...>::invoke(result_t& result
   {
     if constexpr(std::is_void_v<R>)
     {
-      std::invoke(*callable_, prefix..., args...);
+      // A void signal ignores what its slots return, even a [[nodiscard]] type.
+      using returned_t = std::invoke_result_t<F&, decltype(prefix)..., Args&...>;
+      if constexpr(std::is_void_v<returned_t>)
+      {
+        std::invoke(*callable_, prefix..., args...);
+      }
+      else
+      {
+        std::ignore = std::invoke(*callable_, prefix..., args...);
+      }
       result.emplace();
     }
     else
@@ -265,6 +286,16 @@ auto slot_node<Policy, R(Args...), Kind, F, Tracked...>::invoke(result_t& result
     return true;
   };
   // NOLINTEND(bugprone-unchecked-optional-access)
+
+  if constexpr(std::is_member_function_pointer_v<F>)
+  {
+    // A live object stored as null has no member function to call. The slot
+    // is skipped rather than disconnected, since the owner is still alive.
+    if(std::get<0>(locked) == nullptr)
+    {
+      return false;
+    }
+  }
 
   if constexpr(Kind == slot_kind::extended)
   {

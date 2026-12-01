@@ -99,6 +99,11 @@ public: // Operators
   auto operator=(slot_node_base&&) -> slot_node_base& = delete;
 
 public: // Methods
+  // Every override below is valid for every instantiation, so whether a
+  // compiler instantiates them with the vtable or only when called makes no
+  // difference.
+  // NOLINTBEGIN(portability-template-virtual-member-function)
+
   ///
   /// \see connection_node::add_ref
   ///
@@ -113,6 +118,24 @@ public: // Methods
   /// \see connection_node::disconnect
   ///
   auto disconnect() noexcept -> bool final;
+
+  ///
+  /// The first half of disconnect(): no call passes its check after this, but
+  /// the callable is left alone. A signal disconnecting all its slots closes
+  /// every one before releasing any, so that a callable's destructor cannot
+  /// run while a later slot of the same signal can still be called.
+  ///
+  /// \return true for the one call that closed the slot, by this or by
+  ///         disconnect(); false if it already was.
+  ///
+  auto close() noexcept -> bool;
+
+  ///
+  /// The second half of disconnect(): releases the live count the connection
+  /// held, destroying the callable unless a call is still running. Does
+  /// nothing unless the slot is closed, and nothing the second time.
+  ///
+  auto release() noexcept -> void;
 
   ///
   /// \see connection_node::connected
@@ -133,6 +156,8 @@ public: // Methods
   /// \see connection_node::blocked
   ///
   [[nodiscard]] auto blocked() const noexcept -> bool final;
+
+  // NOLINTEND(portability-template-virtual-member-function)
 
   ///
   /// Calls the slot, unless it is disconnected, blocked, or tracks an object
@@ -181,6 +206,7 @@ private: // Variables
   typename Policy::counter_t refs_{1};
   typename Policy::counter_t live_{1};
   typename Policy::counter_t connected_{1};
+  typename Policy::counter_t connection_live_{1};
   typename Policy::counter_t blocks_{0};
 };
 
@@ -210,12 +236,30 @@ auto slot_node_base<Policy, R(Args...)>::release_ref() noexcept -> void
 template<thread_policy_c Policy, typename R, typename... Args>
 auto slot_node_base<Policy, R(Args...)>::disconnect() noexcept -> bool
 {
-  if(Policy::exchange(connected_, 0) == 0)
+  const auto closed = close();
+  release();
+  return closed;
+}
+
+///
+///
+template<thread_policy_c Policy, typename R, typename... Args>
+auto slot_node_base<Policy, R(Args...)>::close() noexcept -> bool
+{
+  return Policy::exchange(connected_, 0) != 0;
+}
+
+///
+///
+template<thread_policy_c Policy, typename R, typename... Args>
+auto slot_node_base<Policy, R(Args...)>::release() noexcept -> void
+{
+  // Whoever closed the slot, the live count it held is released once, and only
+  // after it is closed, so no call can pass its check with the callable gone.
+  if(!connected() && Policy::exchange(connection_live_, 0) != 0)
   {
-    return false;
+    release_live();
   }
-  release_live();
-  return true;
 }
 
 ///

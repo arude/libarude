@@ -445,9 +445,6 @@ SCENARIO("a throw from a header consumer is caught by an importer", "[module]")
   }
 }
 
-// Guarded the way src/arude.cppm guards the export list itself: with the
-// configuration support declined there is nothing here to reach. The macro
-// arrives from the library target, so this file still includes no arude header.
 // Every name in arude::sigslot, through the module only. The signal is
 // instantiated here with a signature, a slot and a tracked type the module has
 // never seen, so what came across has to be the templates and not a few
@@ -510,6 +507,9 @@ SCENARIO("the module exports the signals and slots", "[module][sigslot]")
   }
 }
 
+// Guarded the way src/arude.cppm guards the export list itself: with the
+// configuration support declined there is nothing here to reach. The macro
+// arrives from the library target, so this file still includes no arude header.
 #if !(defined ARUDE_NO_CONFIG)
 
 namespace module_test

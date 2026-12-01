@@ -113,13 +113,51 @@ concept connect_options_c = ((position_option_c<Options> || tracked_option_c<Opt
                             option_count<placement, Options...> <= 1;
 
 ///
-/// The type the first tracked object among Options points to, wrapped in a
-/// std::type_identity; void if none is tracked.
+/// What the first tracked object among Options points to, as type; void if
+/// none is tracked. Declared for the specialisations below.
 ///
 /// \tparam Options The options given.
 ///
 template<typename... Options>
-consteval auto first_tracked_identity() -> auto;
+struct first_tracked final
+{
+  ///
+  /// None is tracked.
+  ///
+  using type_t = void;
+};
+
+///
+/// The first option is tracked, so it is the one.
+///
+/// \tparam First The first option.
+/// \tparam Rest The others.
+///
+template<typename First, typename... Rest>
+  requires tracked_option_c<First>
+struct first_tracked<First, Rest...> final
+{
+  ///
+  /// What it points to.
+  ///
+  using type_t = typename tracked_traits<std::remove_cvref_t<First>>::element_t;
+};
+
+///
+/// The first option is not tracked, so the answer is among the others.
+///
+/// \tparam First The first option.
+/// \tparam Rest The others.
+///
+template<typename First, typename... Rest>
+  requires(!tracked_option_c<First>)
+struct first_tracked<First, Rest...> final
+{
+  ///
+  /// What the first tracked one among the others points to, or void.
+  ///
+  using type_t = typename first_tracked<Rest...>::type_t;
+};
 
 ///
 /// What the first tracked object among Options points to, or void. A member
@@ -128,7 +166,7 @@ consteval auto first_tracked_identity() -> auto;
 /// \tparam Options The options given.
 ///
 template<typename... Options>
-using first_tracked_t = typename decltype(first_tracked_identity<Options...>())::type;
+using first_tracked_t = typename first_tracked<Options...>::type_t;
 
 ///
 /// \param options The options given to connect().
@@ -161,46 +199,30 @@ struct slot_position final
 
 ///
 ///
-template<typename... Options>
-consteval auto first_tracked_identity() -> auto
+auto tracked_of(const auto&... options) -> auto
 {
-  if constexpr(sizeof...(Options) == 0)
+  // Without options the helper below would go unused, which GCC warns about
+  // at every connect() that names none: the common case.
+  if constexpr(sizeof...(options) == 0)
   {
-    return std::type_identity<void>{};
+    return std::tuple<>{};
   }
   else
   {
-    return []<typename First, typename... Rest>(std::type_identity<First>, std::type_identity<Rest>...) -> auto
+    const auto one = []<typename Option>(const Option& option) -> auto
     {
-      if constexpr(tracked_option_c<First>)
+      if constexpr(tracked_option_c<Option>)
       {
-        return std::type_identity<typename tracked_traits<std::remove_cvref_t<First>>::element_t>{};
+        using element_t = tracked_traits<std::remove_cvref_t<Option>>::element_t;
+        return std::tuple<std::weak_ptr<element_t>>{option};
       }
       else
       {
-        return first_tracked_identity<Rest...>();
+        return std::tuple<>{};
       }
-    }(std::type_identity<Options>{}...);
+    };
+    return std::tuple_cat(one(options)...);
   }
-}
-
-///
-///
-auto tracked_of(const auto&... options) -> auto
-{
-  const auto one = []<typename Option>(const Option& option) -> auto
-  {
-    if constexpr(tracked_option_c<Option>)
-    {
-      using element_t = tracked_traits<std::remove_cvref_t<Option>>::element_t;
-      return std::tuple<std::weak_ptr<element_t>>{option};
-    }
-    else
-    {
-      return std::tuple<>{};
-    }
-  };
-  return std::tuple_cat(one(options)...);
 }
 
 ///
@@ -208,18 +230,22 @@ auto tracked_of(const auto&... options) -> auto
 constexpr auto position_of(const auto&... options) -> slot_position
 {
   auto position = slot_position{};
-  const auto apply = [&position](const auto& option) -> void
+  if constexpr(sizeof...(options) != 0)
   {
-    if constexpr(std::same_as<std::remove_cvref_t<decltype(option)>, group>)
+    // Inside the branch for the same reason as in tracked_of().
+    const auto apply = [&position](const auto& option) -> void
     {
-      position.group = option.value();
-    }
-    else if constexpr(std::same_as<std::remove_cvref_t<decltype(option)>, placement>)
-    {
-      position.where = option;
-    }
-  };
-  (apply(options), ...);
+      if constexpr(std::same_as<std::remove_cvref_t<decltype(option)>, group>)
+      {
+        position.group = option.value();
+      }
+      else if constexpr(std::same_as<std::remove_cvref_t<decltype(option)>, placement>)
+      {
+        position.where = option;
+      }
+    };
+    (apply(options), ...);
+  }
   return position;
 }
 
