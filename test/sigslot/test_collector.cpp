@@ -121,7 +121,9 @@ class bool_fixture final
 public:
   explicit bool_fixture(const std::vector<bool>& answers)
   {
-    for(const auto answer : answers)
+    // A bool, not auto: libc++'s std::vector<bool> yields a proxy referring
+    // into answers, which the slot would outlive.
+    for(const bool answer : answers)
     {
       connections_.push_back(signal_.connect(
         [this, answer] -> bool
