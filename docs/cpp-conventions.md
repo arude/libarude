@@ -35,6 +35,8 @@ cleaner interface, take the interface.
 - `#pragma once` on the first line after the licence block.
 - Never `using namespace` at namespace scope in a header.
 - Include what you use; do not lean on transitive includes.
+  `misc-include-cleaner` enforces this. An umbrella header marks what it
+  re-exports with `// IWYU pragma: begin_exports` / `end_exports`.
 - Include from the include root — `"libarude/detail/buffer.hpp"`, never
   `"../../buffer.hpp"`. This holds in a `.cpp` including its own header.
 - `""` within libarude, `<>` for third-party and standard headers.

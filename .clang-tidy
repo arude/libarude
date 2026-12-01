@@ -35,6 +35,10 @@
 # - fuchsia-multiple-inheritance: multiple inheritance needs a justification
 #   written down where it is used, which is the NOLINT and its comment. Pure
 #   interfaces are not reported.
+#
+# misc-include-cleaner, one of the misc family, is what enforces "include what
+# you use". It reads the main file of each translation unit only, so a header
+# is checked through the sources that include it, not on its own.
 
 Checks: >
   bugprone-*,
@@ -56,7 +60,6 @@ Checks: >
   -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
   -cppcoreguidelines-pro-bounds-constant-array-index,
   -cppcoreguidelines-pro-bounds-pointer-arithmetic,
-  -misc-include-cleaner,
   -misc-non-private-member-variables-in-classes,
   -portability-avoid-pragma-once,
   -readability-identifier-length,
@@ -92,6 +95,14 @@ CheckOptions:
   # wrote three log statements. Code outside macros still counts.
   - key: readability-function-cognitive-complexity.IgnoreMacros
     value: true
+
+  # The third-party libraries are included through their documented umbrella
+  # headers, which is their interface; the check would otherwise ask for their
+  # internal headers instead. bits/ is libstdc++'s internals, where the check's
+  # standard library map is incomplete, std::chrono::days among them. Our own
+  # umbrella headers say what they export with IWYU pragmas instead.
+  - key: misc-include-cleaner.IgnoreHeaders
+    value: 'bits/.*;benchmark/.*;catch2/.*;openssl/.*;rfl/.*;rfl\.hpp;spdlog/.*;toml\+\+/.*'
 
   # snake_case throughout, per docs/cpp-conventions.md.
   - key: readability-identifier-naming.NamespaceCase
