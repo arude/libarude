@@ -37,10 +37,11 @@ namespace
 
 ///
 /// A signal of the given signature, with the default collector and the
-/// policy under test.
+/// policy under test. Not named sig_t: macOS declares a global sig_t in
+/// <signal.h>, which makes that name ambiguous here.
 ///
 template<typename Signature, typename Policy>
-using sig_t = arude::sigslot::sig<Signature, arude::sigslot::default_collector_policy_t, Policy>;
+using policy_sig_t = arude::sigslot::sig<Signature, arude::sigslot::default_collector_policy_t, Policy>;
 
 ///
 /// Whether a type is complete, which a sig whose parameters are refused is not.
@@ -259,7 +260,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::multi_thread)
 {
   auto calls = 0;
-  auto signal = sig_t<void(), TestType>{};
+  auto signal = policy_sig_t<void(), TestType>{};
   const auto existing = signal.connect([&calls] -> void { ++calls; });
   const auto callable = throws_on_copy{};
 
@@ -299,7 +300,7 @@ TEMPLATE_TEST_CASE(
   SECTION("A void signal drops a [[nodiscard]] result")
   {
     auto calls = 0;
-    auto signal = sig_t<void(), TestType>{};
+    auto signal = policy_sig_t<void(), TestType>{};
     const auto connection = signal.connect(
       [&calls] -> status
       {
@@ -316,7 +317,7 @@ TEMPLATE_TEST_CASE(
 {
   SECTION("A non-const reference reaches the caller's object")
   {
-    auto signal = sig_t<void(int&), TestType>{};
+    auto signal = policy_sig_t<void(int&), TestType>{};
     const auto first = signal.connect([](int& value) -> void { value += 1; });
     const auto second = signal.connect([](int& value) -> void { value *= 10; });
     auto value = 1;
@@ -327,7 +328,7 @@ TEMPLATE_TEST_CASE(
   SECTION("A slot may change a by-value parameter for the slots after it")
   {
     auto seen = std::vector<int>{};
-    auto signal = sig_t<void(int), TestType>{};
+    auto signal = policy_sig_t<void(int), TestType>{};
     const auto first = signal.connect([](int& value) -> void { value = 5; });
     const auto second = signal.connect([&seen](int value) -> void { seen.push_back(value); });
     signal(1);
@@ -366,7 +367,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::multi_thread)
 {
   auto calls = 0;
-  auto signal = sig_t<void(), TestType>{};
+  auto signal = policy_sig_t<void(), TestType>{};
   const auto connection = signal.connect([&calls] -> void { ++calls; });
 
   connection.block();
@@ -402,7 +403,7 @@ TEMPLATE_TEST_CASE(
 {
   SECTION("Void")
   {
-    auto signal = sig_t<void(int), TestType>{};
+    auto signal = policy_sig_t<void(int), TestType>{};
     auto seen = std::vector<int>{};
     const auto& subscriber = signal;
     const auto first = subscriber.connect([&seen](int value) -> void { seen.push_back(value); });
@@ -414,7 +415,7 @@ TEMPLATE_TEST_CASE(
 
   SECTION("Non-void returns every result")
   {
-    auto signal = sig_t<int(int), TestType>{};
+    auto signal = policy_sig_t<int(int), TestType>{};
     CHECK(signal(1).empty());
 
     const auto first = signal.connect([](int value) -> int { return value + 1; });
@@ -424,7 +425,7 @@ TEMPLATE_TEST_CASE(
 
   SECTION("A move-only callable")
   {
-    auto signal = sig_t<int(), TestType>{};
+    auto signal = policy_sig_t<int(), TestType>{};
     const auto connection = signal.connect([value = std::make_unique<int>(7)] -> int { return *value; });
     CHECK(signal() == std::vector{7});
   }
@@ -436,7 +437,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::single_thread,
   arude::sigslot::multi_thread)
 {
-  auto signal = sig_t<std::size_t(std::string), TestType>{};
+  auto signal = policy_sig_t<std::size_t(std::string), TestType>{};
   const auto first = signal.connect(
     [](std::string text) -> std::size_t
     {
@@ -455,7 +456,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::multi_thread)
 {
   auto calls = 0;
-  auto original = std::make_unique<sig_t<void(), TestType>>();
+  auto original = std::make_unique<policy_sig_t<void(), TestType>>();
   auto connection = original->connect([&calls] -> void { ++calls; });
 
   auto moved = std::move(*original);
@@ -475,7 +476,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::multi_thread)
 {
   auto calls = 0;
-  auto signal = sig_t<void(), TestType>{};
+  auto signal = policy_sig_t<void(), TestType>{};
   auto connection = signal.connect([&calls] -> void { ++calls; });
 
   connection.block();
@@ -495,7 +496,7 @@ TEMPLATE_TEST_CASE(
 {
   auto outer_calls = 0;
   auto inner_calls = 0;
-  auto signal = sig_t<void(), TestType>{};
+  auto signal = policy_sig_t<void(), TestType>{};
   auto inner = arude::sigslot::connection{};
   const auto outer = signal.connect(
     [&]() -> void
@@ -523,7 +524,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::multi_thread)
 {
   auto later_calls = 0;
-  auto signal = sig_t<void(int), TestType>{};
+  auto signal = policy_sig_t<void(int), TestType>{};
   auto self = arude::sigslot::connection{};
   self = signal.connect(
     [&](int depth) -> void
@@ -546,7 +547,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::single_thread,
   arude::sigslot::multi_thread)
 {
-  auto signal = sig_t<void(), TestType>{};
+  auto signal = policy_sig_t<void(), TestType>{};
   CHECK(signal.empty());
   CHECK(signal.size() == 0);
 
@@ -574,7 +575,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::multi_thread)
 {
   auto later_calls = 0;
-  auto signal = sig_t<void(), TestType>{};
+  auto signal = policy_sig_t<void(), TestType>{};
   auto later = arude::sigslot::connection{};
   const auto first = signal.connect([&later] -> void { later.block(); });
   later = signal.connect([&later_calls] -> void { ++later_calls; });
@@ -591,7 +592,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::multi_thread)
 {
   auto later_calls = 0;
-  auto signal = sig_t<void(), TestType>{};
+  auto signal = policy_sig_t<void(), TestType>{};
   auto later = arude::sigslot::connection{};
   const auto first = signal.connect([&later] -> void { later.disconnect(); });
   later = signal.connect([&later_calls] -> void { ++later_calls; });
@@ -608,7 +609,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::multi_thread)
 {
   auto destroyed = false;
-  auto signal = sig_t<void(), TestType>{};
+  auto signal = policy_sig_t<void(), TestType>{};
   const auto connection = signal.connect_extended(
     [probe = destruction_probe{destroyed}](const arude::sigslot::connection& self) -> void
     {
@@ -629,7 +630,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::single_thread,
   arude::sigslot::multi_thread)
 {
-  using signal_t = sig_t<void(), TestType>;
+  using signal_t = policy_sig_t<void(), TestType>;
 
   auto escaped = arude::sigslot::connection{};
   auto resource = std::make_shared<int>(0);
@@ -652,7 +653,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::multi_thread)
 {
   auto later_calls = 0;
-  auto signal = std::make_unique<sig_t<void(), TestType>>();
+  auto signal = std::make_unique<policy_sig_t<void(), TestType>>();
   const auto first = signal->connect([&signal] -> void { signal.reset(); });
   const auto later = signal->connect([&later_calls] -> void { ++later_calls; });
 
@@ -672,7 +673,7 @@ TEMPLATE_TEST_CASE(
   arude::sigslot::multi_thread)
 {
   auto later_calls = 0;
-  auto signal = sig_t<void(), TestType>{};
+  auto signal = policy_sig_t<void(), TestType>{};
   const auto first = signal.connect([] -> void { throw std::runtime_error{"slot failed"}; });
   const auto later = signal.connect([&later_calls] -> void { ++later_calls; });
 
@@ -691,7 +692,7 @@ TEMPLATE_TEST_CASE(
   auto destroyed = false;
   auto connection = arude::sigslot::connection{};
   {
-    auto signal = sig_t<void(), TestType>{};
+    auto signal = policy_sig_t<void(), TestType>{};
     connection = signal.connect([probe = destruction_probe{destroyed}] -> void { std::ignore = probe; });
     CHECK_FALSE(destroyed);
   }
@@ -704,7 +705,7 @@ TEMPLATE_TEST_CASE(
 TEMPLATE_TEST_CASE("sigslot sig moves", "[sigslot][sig]", arude::sigslot::single_thread, arude::sigslot::multi_thread)
 {
   auto calls = 0;
-  auto source = sig_t<void(), TestType>{};
+  auto source = policy_sig_t<void(), TestType>{};
   const auto connection = source.connect([&calls] -> void { ++calls; });
 
   SECTION("Self-move keeps the slots")
@@ -736,7 +737,7 @@ TEMPLATE_TEST_CASE("sigslot sig moves", "[sigslot][sig]", arude::sigslot::single
   SECTION("Move assignment disconnects the target's slots")
   {
     auto destroyed = false;
-    auto target = sig_t<void(), TestType>{};
+    auto target = policy_sig_t<void(), TestType>{};
     const auto old = target.connect([probe = destruction_probe{destroyed}] -> void { std::ignore = probe; });
 
     target = std::move(source);
