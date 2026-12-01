@@ -153,6 +153,88 @@ struct [[nodiscard]] status final
   int code = 0;
 };
 
+///
+/// How many counted_counter objects have been destroyed. A slot's counters go
+/// with its node, so this rises exactly when a signal frees what is left of a
+/// disconnected slot.
+///
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+auto counters_destroyed = std::size_t{0};
+
+///
+/// A single-threaded counter that records its own destruction.
+///
+class counted_counter final
+{
+public:
+  explicit counted_counter(const std::size_t value)
+    : value_{value}
+  {
+  }
+
+  counted_counter(const counted_counter&) = delete;
+  counted_counter(counted_counter&&) = delete;
+
+  ~counted_counter() { ++counters_destroyed; }
+
+  auto operator=(const counted_counter&) -> counted_counter& = delete;
+  auto operator=(counted_counter&&) -> counted_counter& = delete;
+
+  [[nodiscard]] auto value() const -> std::size_t { return value_; }
+
+  auto value(const std::size_t value) -> void { value_ = value; }
+
+private:
+  std::size_t value_;
+};
+
+///
+/// A single-threaded policy whose counters record their destruction, so a test
+/// can see when a slot's node is freed.
+///
+struct counting_policy final
+{
+  using counter_t = counted_counter;
+  using mutex_t = arude::sigslot::single_thread::mutex_t;
+
+  static auto load(const counter_t& counter) -> std::size_t { return counter.value(); }
+
+  static auto exchange(counter_t& counter, const std::size_t value) -> std::size_t
+  {
+    const auto previous = counter.value();
+    counter.value(value);
+    return previous;
+  }
+
+  static auto increment(counter_t& counter) -> void { counter.value(counter.value() + 1); }
+
+  static auto decrement(counter_t& counter) -> std::size_t
+  {
+    counter.value(counter.value() - 1);
+    return counter.value();
+  }
+
+  static auto increment_if_nonzero(counter_t& counter) -> bool
+  {
+    if(counter.value() == 0)
+    {
+      return false;
+    }
+    increment(counter);
+    return true;
+  }
+
+  static auto decrement_if_nonzero(counter_t& counter) -> bool
+  {
+    if(counter.value() == 0)
+    {
+      return false;
+    }
+    std::ignore = decrement(counter);
+    return true;
+  }
+};
+
 } // namespace
 
 TEST_CASE("sigslot sig refuses what it cannot support", "[sigslot][sig]")
@@ -698,4 +780,52 @@ TEST_CASE("sigslot sig shared between threads", "[sigslot][sig][threads]")
   // so at least that many calls happened; the exact count depends on overlap.
   CHECK(calls.load() >= static_cast<std::size_t>(thread_count * iterations));
   CHECK(signal.empty());
+}
+
+TEST_CASE("sigslot sig frees disconnected slots when an emission starts", "[sigslot][sig]")
+{
+  auto signal = arude::sigslot::sig<void(), arude::sigslot::discard, counting_policy>{};
+  auto kept_calls = 0;
+  const auto kept = signal.connect([&kept_calls] -> void { ++kept_calls; });
+  signal.connect([] -> void {}).disconnect();
+
+  // The connection handle is gone and the callable destroyed, but the list
+  // still refers to the node until something prunes it.
+  const auto before = counters_destroyed;
+  CHECK(signal.size() == 1);
+  CHECK(counters_destroyed == before);
+
+  // No connect() in between: the emission itself drops the dead slot.
+  signal();
+  CHECK(counters_destroyed > before);
+  CHECK(kept_calls == 1);
+  CHECK(kept.connected());
+}
+
+TEST_CASE("sigslot sig leaves a list another emission holds as it is", "[sigslot][sig]")
+{
+  auto signal = arude::sigslot::sig<void(), arude::sigslot::discard, counting_policy>{};
+  auto inner_destroyed = std::size_t{0};
+  auto disconnect_next = true;
+  auto victim = signal.connect([] -> void {});
+  const auto outer = signal.connect(
+    [&disconnect_next, &victim, &signal, &inner_destroyed] -> void
+    {
+      if(std::exchange(disconnect_next, false))
+      {
+        victim.disconnect();
+        victim = {};
+        const auto before = counters_destroyed;
+        signal(); // The outer emission still holds the list, so nothing is freed.
+        inner_destroyed = counters_destroyed - before;
+      }
+    });
+
+  signal();
+  CHECK(inner_destroyed == 0);
+
+  const auto before = counters_destroyed;
+  signal();
+  CHECK(counters_destroyed > before);
+  CHECK(outer.connected());
 }

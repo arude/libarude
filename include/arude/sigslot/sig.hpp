@@ -103,9 +103,10 @@ class sig;
 /// not come yet.
 ///
 /// **Disconnecting.** Disconnecting a slot destroys its callable at once, or
-/// when its last running call returns. What is left of the slot, a few words
-/// of bookkeeping, stays in the list until the next connect() or
-/// disconnect_all(), and size() and emission skip it.
+/// when its last running call returns. What is left of the slot, its
+/// bookkeeping, stays in the list until the next connect(), disconnect_all(),
+/// or emission that starts while no other is under way, and size() and
+/// emission skip it until then.
 ///
 /// **Arguments.** Each slot receives the emission's arguments as lvalues, so a
 /// slot taking a parameter by value gets its own copy and every slot sees the
@@ -311,6 +312,13 @@ private: // Methods
   auto insert(node_ptr_t node, detail::slot_position position) const -> list_ptr_t;
 
   ///
+  /// \param entry An entry of the slot list.
+  /// \return Whether its slot is disconnected, and so may be dropped from the
+  ///         list.
+  ///
+  static auto disconnected(const typename list_t::entry& entry) -> bool;
+
+  ///
   /// Takes the slot list out of this signal, under its lock.
   /// \return The list, or null if there was none.
   ///
@@ -328,6 +336,15 @@ private: // Methods
   /// \return A reference to the current slot list, taken under the lock.
   ///
   auto snapshot() const -> list_ptr_t;
+
+  ///
+  /// Like snapshot(), but first drops disconnected slots from the list if
+  /// nobody besides this signal refers to it. Emitting calls this because it
+  /// is the last point at which the emission knows this signal still exists.
+  ///
+  /// \return A reference to the current slot list, taken under the lock.
+  ///
+  auto pruned_snapshot() -> list_ptr_t;
 
 private: // Variables
   // Mutable, because connect() is const: connecting changes which slots the
@@ -388,9 +405,9 @@ template<typename R, typename... Args, typename Collector, thread_policy_c Threa
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
 auto sig<R(Args...), Collector, ThreadPolicy>::operator()(Args... args) -> result_t
 {
-  // Nothing below touches this signal again, so a slot may destroy it: the
-  // range owns its snapshot and the collector is a local.
-  auto results = detail::result_range<ThreadPolicy, R(Args...)>{snapshot(), args...};
+  // Nothing after taking the snapshot touches this signal again, so a slot may
+  // destroy it: the range owns its snapshot and the collector is a local.
+  auto results = detail::result_range<ThreadPolicy, R(Args...)>{pruned_snapshot(), args...};
   auto collector = Collector{};
   return std::invoke(collector, results);
 }
@@ -495,8 +512,6 @@ template<typename R, typename... Args, typename Collector, thread_policy_c Threa
 auto sig<R(Args...), Collector, ThreadPolicy>::insert(node_ptr_t node, const detail::slot_position position) const
   -> list_ptr_t
 {
-  const auto dead = [](const typename list_t::entry& entry) -> bool { return !entry.node->connected(); };
-
   // The list is sorted by group, so the slot goes before the first entry that
   // does not belong ahead of it: a later group, or for at_front the same one.
   const auto ahead = [position](const typename list_t::entry& entry) -> bool
@@ -507,7 +522,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::insert(node_ptr_t node, const det
     // Nobody else can see the list, so it is changed where it is. Erasing
     // cannot throw, and a throwing insert leaves the list as it was.
     auto& entries = slots_->entries();
-    std::erase_if(entries, dead);
+    std::erase_if(entries, disconnected);
     entries.insert(std::ranges::find_if_not(entries, ahead), {std::move(node), position.group});
     return {};
   }
@@ -516,10 +531,19 @@ auto sig<R(Args...), Collector, ThreadPolicy>::insert(node_ptr_t node, const det
   if(slots_)
   {
     entries.reserve(slots_->entries().size() + 1);
-    std::ranges::copy_if(slots_->entries(), std::back_inserter(entries), std::not_fn(dead));
+    std::ranges::copy_if(slots_->entries(), std::back_inserter(entries), std::not_fn(disconnected));
   }
   entries.insert(std::ranges::find_if_not(entries, ahead), {std::move(node), position.group});
   return std::exchange(slots_, list_t::make(std::move(entries)));
+}
+
+///
+///
+template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
+  requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
+auto sig<R(Args...), Collector, ThreadPolicy>::disconnected(const typename list_t::entry& entry) -> bool
+{
+  return !entry.node->connected();
 }
 
 ///
@@ -564,6 +588,25 @@ template<typename R, typename... Args, typename Collector, thread_policy_c Threa
 auto sig<R(Args...), Collector, ThreadPolicy>::snapshot() const -> list_ptr_t
 {
   const auto lock = std::scoped_lock{mutex_};
+  return slots_;
+}
+
+///
+///
+template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
+  requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
+auto sig<R(Args...), Collector, ThreadPolicy>::pruned_snapshot() -> list_ptr_t
+{
+  const auto lock = std::scoped_lock{mutex_};
+
+  // Only a list nobody else refers to may change in place; a shared one is
+  // left to a later emission or connect(). Dropping an entry runs no code of
+  // the user's: whoever disconnected the slot destroys its callable, so what
+  // goes here is bookkeeping alone, and the lock is not held over user code.
+  if(slots_ && slots_->unique())
+  {
+    std::erase_if(slots_->entries(), disconnected);
+  }
   return slots_;
 }
 
