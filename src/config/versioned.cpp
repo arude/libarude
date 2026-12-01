@@ -8,10 +8,11 @@
 ///
 
 #include "arude/config/versioned.hpp"
+#include "arude/config/common.hpp"
+#include "arude/config/migration.hpp"
 
 #include <toml++/toml.hpp>
 
-#include <cstdint>
 #include <format>
 #include <string>
 #include <string_view>

@@ -8,11 +8,14 @@
 ///
 
 #include "arude/config/toml.hpp"
+#include "arude/config/common.hpp"
+#include "arude/config/migration.hpp"
 #include "arude/config/toml_reader.hpp"
 
 #include <toml++/toml.hpp>
 
 #include <format>
+#include <source_location>
 #include <sstream>
 #include <string>
 #include <string_view>

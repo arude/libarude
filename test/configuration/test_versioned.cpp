@@ -12,10 +12,10 @@
 
 #include "arude/config.hpp"
 #include "arude/config/toml.hpp"
-#include "test/helpers/config_test_v1.hpp"
 #include "test/helpers/config_test_v2.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <concepts>
 #include <cstdint>
 #include <map>
 #include <optional>

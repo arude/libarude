@@ -16,7 +16,6 @@
 
 #include "arude/config.hpp"
 #include "test/configuration/helpers/memory_transport.hpp"
-#include "test/helpers/temp_file.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <toml++/toml.hpp>
@@ -26,6 +25,7 @@
 #include <cstdint>
 #include <format>
 #include <optional>
+#include <ratio>
 #include <stdexcept>
 #include <string>
 #include <string_view>
