@@ -14,13 +14,14 @@
 #include "test/configuration/helpers/memory_transport.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <concepts>
 #include <cstdint>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace config_member_test

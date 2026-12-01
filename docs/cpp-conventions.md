@@ -35,6 +35,8 @@ cleaner interface, take the interface.
 - `#pragma once` on the first line after the licence block.
 - Never `using namespace` at namespace scope in a header.
 - Include what you use; do not lean on transitive includes.
+  `misc-include-cleaner` enforces this. An umbrella header marks what it
+  re-exports with `// IWYU pragma: begin_exports` / `end_exports`.
 - Include from the include root — `"libarude/detail/buffer.hpp"`, never
   `"../../buffer.hpp"`. This holds in a `.cpp` including its own header.
 - `""` within libarude, `<>` for third-party and standard headers.
@@ -74,7 +76,7 @@ cleaner interface, take the interface.
 - Data members `private`, exposed through accessors as needed.
 - Prefer composition. Inheritance only for a genuine "is-a", and only public.
 - Multiple inheritance needs a strong justification, written down where it is
-  used.
+  used: the `NOLINT(fuchsia-multiple-inheritance)` and its comment.
 - To let a base vary one step of an algorithm, use the template method pattern.
 - Inject collaborators through the constructor, not globals or singletons.
 - One responsibility per class.
@@ -84,7 +86,7 @@ cleaner interface, take the interface.
 - No empty default constructor — use default member initialisers and let the
   compiler generate it.
 - `explicit` on single-argument constructors, except copy/move and transparent
-  wrappers.
+  wrappers, which take a `NOLINT(google-explicit-constructor)` saying so.
 - A base class with virtual functions has a destructor that is either `public`
   and `virtual`, where objects are deleted through the base, or `protected` and
   non-virtual, where they must not be. Never `protected` and `virtual`: the

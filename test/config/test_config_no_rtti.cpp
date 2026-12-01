@@ -14,18 +14,12 @@
 
 #include "arude/config.hpp"
 #include "test/configuration/helpers/memory_transport.hpp"
-#include "test/helpers/config_test_v1.hpp"
 #include "test/helpers/config_test_v2.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstddef>
-#include <optional>
 #include <span>
 #include <string>
-#include <string_view>
-#include <tuple>
-#include <vector>
 
 #if (defined __cpp_rtti) || (defined __GXX_RTTI) || (defined _CPP_RTTI)
   #error "test_config_no_rtti.cpp must be built without RTTI; CMakeLists.txt passes -fno-rtti or /GR-."

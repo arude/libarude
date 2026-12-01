@@ -8,9 +8,12 @@
 ///
 
 #include "arude/config/toml_reader.hpp"
+#include "arude/config/common.hpp"
+#include "arude/config/load_policy.hpp"
 
 #include <toml++/toml.hpp>
 
+#include <cstdint>
 #include <expected>
 #include <optional>
 #include <string>

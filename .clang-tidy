@@ -22,12 +22,33 @@
 # #if (defined XXX) to #ifdef, and #elif (defined XXX) to #elifdef, which is
 # the opposite of what the conventions ask for. The long form is required
 # because it composes with && and || without having to be rewritten first.
+#
+# The checks named one by one, outside the families above, each enforce a rule
+# of docs/cpp-conventions.md:
+#
+# - google-explicit-constructor: explicit on single-argument ctors.
+# - google-build-using-namespace: no using namespace at namespace scope in a
+#   header. It reports a using-directive anywhere, which is stricter than the
+#   rule, but the literals namespaces stay allowed and nothing else needs one.
+# - google-global-names-in-headers: the same for a using-declaration at global
+#   scope in a header.
+# - fuchsia-multiple-inheritance: multiple inheritance needs a justification
+#   written down where it is used, which is the NOLINT and its comment. Pure
+#   interfaces are not reported.
+#
+# misc-include-cleaner, one of the misc family, is what enforces "include what
+# you use". It reads the main file of each translation unit only, so a header
+# is checked through the sources that include it, not on its own.
 
 Checks: >
   bugprone-*,
   clang-analyzer-*,
   concurrency-*,
   cppcoreguidelines-*,
+  fuchsia-multiple-inheritance,
+  google-build-using-namespace,
+  google-explicit-constructor,
+  google-global-names-in-headers,
   misc-*,
   modernize-*,
   performance-*,
@@ -39,7 +60,6 @@ Checks: >
   -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
   -cppcoreguidelines-pro-bounds-constant-array-index,
   -cppcoreguidelines-pro-bounds-pointer-arithmetic,
-  -misc-include-cleaner,
   -misc-non-private-member-variables-in-classes,
   -portability-avoid-pragma-once,
   -readability-identifier-length,
@@ -75,6 +95,14 @@ CheckOptions:
   # wrote three log statements. Code outside macros still counts.
   - key: readability-function-cognitive-complexity.IgnoreMacros
     value: true
+
+  # The third-party libraries are included through their documented umbrella
+  # headers, which is their interface; the check would otherwise ask for their
+  # internal headers instead. bits/ is libstdc++'s internals, where the check's
+  # standard library map is incomplete, std::chrono::days among them. Our own
+  # umbrella headers say what they export with IWYU pragmas instead.
+  - key: misc-include-cleaner.IgnoreHeaders
+    value: 'bits/.*;benchmark/.*;catch2/.*;openssl/.*;rfl/.*;rfl\.hpp;spdlog/.*;toml\+\+/.*'
 
   # snake_case throughout, per docs/cpp-conventions.md.
   - key: readability-identifier-naming.NamespaceCase
@@ -141,3 +169,11 @@ CheckOptions:
     value: CamelCase
   - key: readability-identifier-naming.ValueTemplateParameterCase
     value: CamelCase
+  - key: readability-identifier-naming.TemplateTemplateParameterCase
+    value: CamelCase
+
+  # Almost always auto. By default the check leaves a declaration alone when
+  # the type it would replace is short, as in int* p = new int; the convention
+  # makes no such exception.
+  - key: modernize-use-auto.MinTypeNameLength
+    value: 0

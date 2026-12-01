@@ -16,6 +16,7 @@
 
 #include <exception>
 #include <format>
+#include <string>
 #include <string_view>
 #include <type_traits>
 

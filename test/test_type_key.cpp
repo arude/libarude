@@ -22,7 +22,7 @@
 
 #include <type_traits>
 #include <typeindex>
-#include <typeinfo>
+#include <typeinfo> // IWYU pragma: keep, typeid needs it and the check does not know.
 
 #if !(defined ARUDE_TYPE_KEY_RTTI)
   #error "The main test binary is expected to have RTTI; the branch without it is test_type_key_no_rtti.cpp's."

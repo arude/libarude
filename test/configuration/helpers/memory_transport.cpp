@@ -8,7 +8,14 @@
 ///
 
 #include "test/configuration/helpers/memory_transport.hpp"
+#include "arude/config/common.hpp"
 
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>

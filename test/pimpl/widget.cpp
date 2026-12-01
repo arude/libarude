@@ -14,6 +14,7 @@
 
 #include "arude/exception.hpp"
 #include "arude/noncopyable.hpp"
+#include "arude/pimpl_owner.hpp"
 
 #include <bit>
 #include <cstddef>

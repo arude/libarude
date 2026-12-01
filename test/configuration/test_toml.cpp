@@ -14,6 +14,7 @@
 
 #include "arude/config.hpp"
 #include "arude/exception.hpp"
+#include "arude/type_name.hpp"
 #include "test/helpers/config_test_v1.hpp"
 #include "test/helpers/config_test_v2.hpp"
 #include "test/helpers/temp_file.hpp"
@@ -28,6 +29,7 @@
 #include <toml++/toml.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>

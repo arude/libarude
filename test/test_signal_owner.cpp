@@ -199,6 +199,8 @@ private: // Variables
 /// An owner that inherits something else first, so its bundle is not where a
 /// pointer to the whole object points.
 ///
+// Two bases on purpose: the second at a non-zero offset is what is under test.
+// NOLINTNEXTLINE(fuchsia-multiple-inheritance)
 class padded_widget final
   : public preamble
   , public arude::signal_owner<widget_sigs>
@@ -217,6 +219,8 @@ class private_widget final : private arude::signal_owner<widget_sigs>
 /// Nothing here is nonsense in itself — it announces two unrelated things — but
 /// a relay cannot be bound to it, since there is no one pointer to take.
 ///
+// Two bases on purpose: the ambiguity they make is what is under test.
+// NOLINTNEXTLINE(fuchsia-multiple-inheritance)
 class twin_widget final
   : public arude::signal_owner<widget_sigs>
   , public arude::signal_owner<gadget_sigs>
