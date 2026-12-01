@@ -102,6 +102,13 @@ namespace arude::config::detail
 // MSVC has no attribute that keeps an unread variable, so there the check is
 // detect_mismatch instead, which the linker compares across every object file
 // it links and reports by name. The symbol is declared regardless and unused.
+//
+// Elsewhere the two references are named after their setting rather than
+// sharing one name. An inline variable is a COMDAT, and with one name the
+// linker keeps whichever translation unit's copy it meets first and discards
+// the rest, reference and all: a mismatch would then link or not depending on
+// the order of the objects on the command line. One name with two
+// initialisers would also break the one-definition rule.
 
 #if (defined ARUDE_EXCEPTION_RUNTIME_ERROR_BASE)
 
@@ -118,7 +125,7 @@ extern const int library_built_with_exception_runtime_error_base;
 /// Refers to the library's definition, so a library built otherwise fails to link.
 /// Emitted although nothing reads it, which is what makes the reference.
 ///
-[[maybe_unused, gnu::used, gnu::retain]] inline constexpr const int* exception_base_check =
+[[maybe_unused, gnu::used, gnu::retain]] inline constexpr const int* exception_base_check_with =
   &library_built_with_exception_runtime_error_base;
 
   #endif // #if (defined _MSC_VER)
@@ -138,7 +145,7 @@ extern const int library_built_without_exception_runtime_error_base;
 /// Refers to the library's definition, so a library built otherwise fails to link.
 /// Emitted although nothing reads it, which is what makes the reference.
 ///
-[[maybe_unused, gnu::used, gnu::retain]] inline constexpr const int* exception_base_check =
+[[maybe_unused, gnu::used, gnu::retain]] inline constexpr const int* exception_base_check_without =
   &library_built_without_exception_runtime_error_base;
 
   #endif // #if (defined _MSC_VER)
