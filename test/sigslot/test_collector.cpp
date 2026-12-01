@@ -61,6 +61,15 @@ struct first final
 };
 
 ///
+/// A result that can be moved but not assigned, which is all a signal asks of
+/// one.
+///
+struct fixed final
+{
+  const int value; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members): unassignable is the point.
+};
+
+///
 /// A bool signal whose slots return the given values in order and count their
 /// calls, so a test can see where a collector stopped.
 ///
@@ -116,6 +125,19 @@ TEMPLATE_TEST_CASE(
   const auto first_slot = signal.connect([] -> std::string { return "first"; });
   const auto second_slot = signal.connect([] -> std::string { return "second"; });
   CHECK(signal() == "second");
+}
+
+TEST_CASE("sigslot collectors take a result that cannot be assigned", "[sigslot][collector]")
+{
+  auto last = arude::sigslot::sig<fixed(), arude::sigslot::last>{};
+  auto all = arude::sigslot::sig<fixed()>{};
+  const auto first_slot = last.connect([] -> fixed { return {1}; });
+  const auto second_slot = last.connect([] -> fixed { return {2}; });
+  const auto all_slot = all.connect([] -> fixed { return {3}; });
+
+  const auto result = last();
+  CHECK(result.transform([](const fixed& answer) -> int { return answer.value; }) == 2);
+  CHECK(all().front().value == 3);
 }
 
 TEMPLATE_TEST_CASE(

@@ -254,7 +254,7 @@ auto last::operator()(Range& results) const -> std::optional<std::ranges::range_
   auto latest = std::optional<std::ranges::range_value_t<Range>>{};
   for(auto& result : results)
   {
-    latest = std::move(result);
+    latest.emplace(std::move(result));
   }
   return latest;
 }
