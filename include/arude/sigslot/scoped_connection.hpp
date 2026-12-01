@@ -34,6 +34,17 @@ namespace arude::sigslot
 /// };
 /// \endcode
 ///
+/// \warning That is only safe where the signal is emitted on the thread that
+/// destroys the view. Disconnecting does not wait for a call already running on
+/// another thread, so such a call can still be inside redraw() while the view
+/// is destroyed. For a receiver shared between threads, track it instead, which
+/// keeps it alive until every call has returned:
+///
+/// \code{.cpp}
+/// auto receiver = std::make_shared<renderer>(); // renderer::redraw(int) is public.
+/// std::ignore = source.sigs().changed.connect(&renderer::redraw, receiver);
+/// \endcode
+///
 /// Move-only, so exactly one object is responsible for disconnecting. It may
 /// outlive the signal; disconnecting then does nothing.
 ///
@@ -86,7 +97,7 @@ public: // Methods
   ///
   /// \return The connection held, for blocking it or asking about it.
   ///
-  [[nodiscard]] auto get() const noexcept -> const connection& { return held_; }
+  [[nodiscard]] auto get() const noexcept -> const connection&;
 
   ///
   /// Disconnects now rather than at the end of the scope.
@@ -135,6 +146,13 @@ inline auto scoped_connection::operator=(scoped_connection&& other) noexcept -> 
     held_ = other.release();
   }
   return *this;
+}
+
+///
+///
+inline auto scoped_connection::get() const noexcept -> const connection&
+{
+  return held_;
 }
 
 ///

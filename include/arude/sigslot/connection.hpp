@@ -27,8 +27,9 @@ namespace arude::sigslot
 /// One connection type serves every signal, whatever its signature or thread
 /// policy, so connections to different signals can be kept together.
 ///
-/// A connection is a shared handle. Copies refer to the same slot, and
-/// disconnecting through one disconnects it for all. Dropping the last copy
+/// A connection is a shared handle, like std::shared_ptr. Copies refer to the
+/// same slot, and disconnecting through one disconnects it for all. The
+/// operations are const, because they change the slot and not the handle. Dropping the last copy
 /// does not disconnect anything; arude::sigslot::scoped_connection does that.
 ///
 /// \note On a multi_thread signal, every operation may be called from any
@@ -62,15 +63,18 @@ public: // Operators
 
 public: // Methods
   ///
-  /// Disconnects the slot. A call already in progress finishes, but none starts
-  /// after this has returned, and the slot's callable is destroyed once no
-  /// call is running any more.
+  /// Disconnects the slot. No call passes its check once this has returned.
+  /// A call that passed it before, on another thread, still runs, possibly
+  /// after this returns: disconnecting does not wait for it. The slot's
+  /// callable is destroyed once no call is running any more. An object the
+  /// slot uses has to outlive such a call, which tracking it guarantees.
   ///
   /// \return true for the one call that disconnected the slot, through this or
   ///         any other copy; false if it was already disconnected, or this
   ///         connection refers to no slot.
   ///
-  auto disconnect() noexcept -> bool;
+  // NOLINTNEXTLINE(modernize-use-nodiscard): disconnecting for its own sake is the usual use.
+  auto disconnect() const noexcept -> bool;
 
   ///
   /// \return Whether the slot is still connected. A blocked slot is.
@@ -81,13 +85,14 @@ public: // Methods
   /// Adds a block. The slot is skipped by every emission while it has at least
   /// one, so blocks nest: each needs its own unblock().
   ///
-  auto block() -> void;
+  auto block() const -> void;
 
   ///
   /// Removes a block.
   /// \return Whether there was one to remove.
   ///
-  auto unblock() noexcept -> bool;
+  // NOLINTNEXTLINE(modernize-use-nodiscard): unblocking for its own sake is the usual use.
+  auto unblock() const noexcept -> bool;
 
   ///
   /// \return Whether the slot has at least one block.
@@ -107,7 +112,7 @@ inline connection::connection(detail::node_ptr<detail::connection_node> node) no
 
 ///
 ///
-inline auto connection::disconnect() noexcept -> bool
+inline auto connection::disconnect() const noexcept -> bool
 {
   return node_ && node_->disconnect();
 }
@@ -121,7 +126,7 @@ inline auto connection::connected() const -> bool
 
 ///
 ///
-inline auto connection::block() -> void
+inline auto connection::block() const -> void
 {
   if(node_)
   {
@@ -131,7 +136,7 @@ inline auto connection::block() -> void
 
 ///
 ///
-inline auto connection::unblock() noexcept -> bool
+inline auto connection::unblock() const noexcept -> bool
 {
   return node_ && node_->unblock();
 }

@@ -134,10 +134,8 @@ TEMPLATE_TEST_CASE(
     other = original;
     CHECK(other == reference);
     CHECK(other_reference.connected());
-    auto cleanup = other_reference;
-    cleanup.disconnect();
+    other_reference.disconnect();
   }
 
-  auto cleanup = reference;
-  CHECK(cleanup.disconnect());
+  CHECK(reference.disconnect());
 }

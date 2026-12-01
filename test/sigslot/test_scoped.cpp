@@ -95,6 +95,16 @@ TEMPLATE_TEST_CASE(
     CHECK(released.disconnect());
   }
 
+  SECTION("Blocking through the connection it holds")
+  {
+    const auto scoped = arude::sigslot::scoped_connection{signal.connect([&calls] -> void { ++calls; })};
+    scoped.get().block();
+    signal();
+    CHECK(scoped.get().unblock());
+    signal();
+    CHECK(calls == 1);
+  }
+
   SECTION("Disconnecting early")
   {
     auto scoped = arude::sigslot::scoped_connection{signal.connect([&calls] -> void { ++calls; })};
