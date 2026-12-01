@@ -22,6 +22,11 @@ namespace arude::config::detail
 
 // The other half of the check in arude/config/common.hpp: exactly one of the
 // two is defined, the one matching the setting this library is built with.
+//
+// Typed rather than auto, an exception to the conventions: these define the
+// header's extern const int declarations, which cannot be auto without an
+// initializer, and GCC rejects a const auto definition of an extern const int
+// as a conflicting declaration.
 #if (defined ARUDE_EXCEPTION_RUNTIME_ERROR_BASE)
 const int library_built_with_exception_runtime_error_base = 0;
 #else

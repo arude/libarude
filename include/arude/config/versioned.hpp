@@ -199,14 +199,14 @@ template<typename... Held>
 struct holding
 {
   ///
-  /// \see held_types::present
-  ///
-  static constexpr auto present = true;
-
-  ///
   /// \see held_types::types_t
   ///
   using types_t = std::tuple<Held...>;
+
+  ///
+  /// \see held_types::present
+  ///
+  static constexpr auto present = true;
 };
 
 ///
@@ -227,14 +227,14 @@ template<typename T, int Priority = 0, typename Enable = void>
 struct wrapped_inner
 {
   ///
-  /// Whether T names an inner type at all.
-  ///
-  static constexpr auto present = false;
-
-  ///
   /// The inner type, meaningless unless present.
   ///
   using type_t = void;
+
+  ///
+  /// Whether T names an inner type at all.
+  ///
+  static constexpr auto present = false;
 };
 
 ///
@@ -244,14 +244,14 @@ template<typename T>
 struct wrapped_inner<T, 0, std::void_t<typename T::ReflectionType>>
 {
   ///
-  /// \see wrapped_inner::present
-  ///
-  static constexpr auto present = true;
-
-  ///
   /// \see wrapped_inner::type_t
   ///
   using type_t = typename T::ReflectionType;
+
+  ///
+  /// \see wrapped_inner::present
+  ///
+  static constexpr auto present = true;
 };
 
 ///
@@ -261,14 +261,14 @@ template<typename T>
 struct wrapped_inner<T, 1, std::void_t<typename T::Type>>
 {
   ///
-  /// \see wrapped_inner::present
-  ///
-  static constexpr auto present = true;
-
-  ///
   /// \see wrapped_inner::type_t
   ///
   using type_t = typename T::Type;
+
+  ///
+  /// \see wrapped_inner::present
+  ///
+  static constexpr auto present = true;
 };
 
 ///
@@ -278,14 +278,14 @@ template<typename T>
 struct wrapped_inner<T, 2, std::void_t<typename T::value_type>>
 {
   ///
-  /// \see wrapped_inner::present
-  ///
-  static constexpr auto present = true;
-
-  ///
   /// \see wrapped_inner::type_t
   ///
   using type_t = typename T::value_type;
+
+  ///
+  /// \see wrapped_inner::present
+  ///
+  static constexpr auto present = true;
 };
 
 ///
@@ -312,14 +312,14 @@ template<typename T, bool Present = wrapped_inner_of<T>::present>
 struct wrapped_held
 {
   ///
-  /// \see held_types::present
-  ///
-  static constexpr auto present = false;
-
-  ///
   /// \see held_types::types_t
   ///
   using types_t = std::tuple<>;
+
+  ///
+  /// \see held_types::present
+  ///
+  static constexpr auto present = false;
 };
 
 ///
@@ -329,14 +329,14 @@ template<typename T>
 struct wrapped_held<T, true>
 {
   ///
-  /// \see held_types::present
-  ///
-  static constexpr auto present = true;
-
-  ///
   /// \see held_types::types_t
   ///
   using types_t = std::tuple<typename wrapped_inner_of<T>::type_t>;
+
+  ///
+  /// \see held_types::present
+  ///
+  static constexpr auto present = true;
 };
 
 ///
@@ -671,6 +671,15 @@ struct untagged_variant_leaf : std::bool_constant<is_untagged_variant_v<T>>
 template<typename T>
 using reflected_fields_t = typename rfl::internal::remove_ptrs_nt<rfl::internal::ptr_named_tuple_t<T>>::NamedTupleType;
 
+} // namespace arude::config::detail
+
+namespace arude::config::detail
+{
+
+// The search below is mutually recursive: search reaches each of these three,
+// and each of them reaches search again, so they are declared ahead of all
+// four definitions. search_reflected's default argument is given
+// here, where its declaration first appears.
 template<template<typename> class Leaf, typename Held, std::size_t Depth>
 struct search_each;
 
@@ -683,6 +692,11 @@ struct search_reflected;
 
 template<template<typename> class Leaf, typename NamedTuple, std::size_t Depth>
 struct search_named_tuple;
+
+} // namespace arude::config::detail
+
+namespace arude::config::detail
+{
 
 /// A depth-bounded search over what a type holds, for a leaf predicate. It is
 /// the shared engine of the two traits below, and it is what keeps both cheap:
@@ -859,11 +873,12 @@ template<typename P>
 /// \tparam ProcessorsType The processors the read runs under.
 /// \param reader The reader, for the version key and the context.
 /// \param node The node holding the table. Retained by the read, and taken
-///             non-const as reflect-cpp takes it.
+///             non-const as reflect-cpp takes it. A reference: the node
+///             must exist, and only reflect-cpp's calls need its address.
 /// \return The value as T, or why the table is not one.
 ///
 template<configuration_c T, typename ProcessorsType>
-[[nodiscard]] auto read_versioned(const toml_reader& reader, toml::node* node) -> rfl::Result<T>;
+[[nodiscard]] auto read_versioned(const toml_reader& reader, toml::node& node) -> rfl::Result<T>;
 ///
 /// Reads a table as the older version its key names and migrates it to To.
 /// Walks To's previous_t chain until the version matches; each step keeps
@@ -874,12 +889,13 @@ template<configuration_c T, typename ProcessorsType>
 /// \tparam ProcessorsType The processors the read runs under.
 /// \param reader The reader, for the context.
 /// \param node The node holding the table. Retained by the read, and taken
-///             non-const as reflect-cpp takes it.
+///             non-const as reflect-cpp takes it. A reference: the node
+///             must exist, and only reflect-cpp's calls need its address.
 /// \param version The version the table declares, which one walk step matches.
 /// \return The value as To, or why the table is not one.
 ///
 template<configuration_c To, configuration_c Candidate, typename ProcessorsType>
-[[nodiscard]] auto read_older(const toml_reader& reader, toml::node* node, version_t version) -> rfl::Result<To>;
+[[nodiscard]] auto read_older(const toml_reader& reader, toml::node& node, version_t version) -> rfl::Result<To>;
 
 ///
 /// The message for a table whose version is newer than this build knows.
@@ -922,11 +938,12 @@ template<configuration_c To, configuration_c Candidate, typename ProcessorsType>
 ///
 ///
 template<configuration_c T, typename ProcessorsType>
-auto read_versioned(const toml_reader& reader, toml::node* const node) -> rfl::Result<T>
+auto read_versioned(const toml_reader& reader, toml::node& node) -> rfl::Result<T>
 {
-  // The table stays non-const, as reflect-cpp's parsers take the node
+  // reflect-cpp's parsers take the node as InputVarType, a pointer, and
   // non-const all the way down.
-  auto* const table = node->as_table();
+  auto* const var = &node;
+  auto* const table = node.as_table();
 
   if(table == nullptr)
   {
@@ -942,7 +959,7 @@ auto read_versioned(const toml_reader& reader, toml::node* const node) -> rfl::R
       // The table is still read as T, for whatever it holds: a member inside
       // it may declare a newer version, and the probe has to find that even
       // though this table does not read.
-      std::ignore = rfl::parsing::Parser<toml_reader, toml_writer, T, ProcessorsType>::read(reader, node);
+      std::ignore = rfl::parsing::Parser<toml_reader, toml_writer, T, ProcessorsType>::read(reader, var);
     }
 
     return rfl::error("the table declares no configuration version.");
@@ -973,7 +990,7 @@ auto read_versioned(const toml_reader& reader, toml::node* const node) -> rfl::R
 
   if(version == T::config_version)
   {
-    return rfl::parsing::Parser<toml_reader, toml_writer, T, ProcessorsType>::read(reader, node);
+    return rfl::parsing::Parser<toml_reader, toml_writer, T, ProcessorsType>::read(reader, var);
   }
 
   if(!is_set(reader.context().policy(), load_policy::upgrade_to_current))
@@ -1000,8 +1017,11 @@ auto read_versioned(const toml_reader& reader, toml::node* const node) -> rfl::R
 // stops.
 // NOLINTNEXTLINE(misc-no-recursion)
 template<configuration_c To, configuration_c Candidate, typename ProcessorsType>
-auto read_older(const toml_reader& reader, toml::node* const node, const version_t version) -> rfl::Result<To>
+auto read_older(const toml_reader& reader, toml::node& node, const version_t version) -> rfl::Result<To>
 {
+  // reflect-cpp's parsers take the node as InputVarType, a pointer.
+  auto* const var = &node;
+
   static_assert(
     upgrade_matches_previous<Candidate>(),
     "arude::config: this version names a previous_t whose upgrade() returns another version. "
@@ -1009,7 +1029,7 @@ auto read_older(const toml_reader& reader, toml::node* const node, const version
 
   if(version == Candidate::config_version)
   {
-    const auto found = rfl::parsing::Parser<toml_reader, toml_writer, Candidate, ProcessorsType>::read(reader, node);
+    const auto found = rfl::parsing::Parser<toml_reader, toml_writer, Candidate, ProcessorsType>::read(reader, var);
 
     if(!found.has_value())
     {
@@ -1144,7 +1164,7 @@ auto Parser<
 {
   try
   {
-    const auto value = arude::config::detail::read_versioned<T, ProcessorsType>(reader, var);
+    const auto value = arude::config::detail::read_versioned<T, ProcessorsType>(reader, *var);
 
     if(!value.has_value())
     {

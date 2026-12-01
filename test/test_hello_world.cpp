@@ -17,11 +17,11 @@ SCENARIO("hello_world returns what it is given", "[hello_world]")
 {
   GIVEN("an ordinary value")
   {
-    const int value = 42;
+    const auto value = 42;
 
     WHEN("it is passed to hello_world")
     {
-      const int result = arude::hello_world(value);
+      const auto result = arude::hello_world(value);
 
       THEN("the same value comes back")
       {
@@ -32,11 +32,11 @@ SCENARIO("hello_world returns what it is given", "[hello_world]")
 
   GIVEN("zero")
   {
-    const int value = 0;
+    const auto value = 0;
 
     WHEN("it is passed to hello_world")
     {
-      const int result = arude::hello_world(value);
+      const auto result = arude::hello_world(value);
 
       THEN("zero comes back")
       {
@@ -49,7 +49,7 @@ SCENARIO("hello_world returns what it is given", "[hello_world]")
   {
     WHEN("the minimum is passed to hello_world")
     {
-      const int result = arude::hello_world(std::numeric_limits<int>::min());
+      const auto result = arude::hello_world(std::numeric_limits<int>::min());
 
       THEN("the minimum comes back")
       {
@@ -59,7 +59,7 @@ SCENARIO("hello_world returns what it is given", "[hello_world]")
 
     WHEN("the maximum is passed to hello_world")
     {
-      const int result = arude::hello_world(std::numeric_limits<int>::max());
+      const auto result = arude::hello_world(std::numeric_limits<int>::max());
 
       THEN("the maximum comes back")
       {

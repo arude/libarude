@@ -93,11 +93,6 @@ struct log_record
 struct log_config
 {
   ///
-  /// The version this configuration type is, for arude::config.
-  ///
-  static constexpr auto config_version = std::uint32_t{1};
-
-  ///
   /// Where a console sink writes.
   ///
   enum class console_stream : std::uint8_t
@@ -313,6 +308,11 @@ struct log_config
     ///
     log_level level = log_level::debug;
   };
+
+  ///
+  /// The version this configuration type is, for arude::config.
+  ///
+  static constexpr auto config_version = std::uint32_t{1};
 
   ///
   /// Default level for every channel, before any channel_level override.

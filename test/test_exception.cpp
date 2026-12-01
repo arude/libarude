@@ -6,6 +6,9 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// Tests of arude::exception, with payload types that are formattable, opaque,
+/// or throw while formatting, and their std::formatter specialisations.
+///
 
 #include "arude/exception.hpp"
 

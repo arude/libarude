@@ -279,12 +279,22 @@ public:
   ~late_throwing_widget();
 };
 
+} // namespace pimpl_test
+
+namespace pimpl_test
+{
+
 ///
 /// The custom deleter custom_deleter_widget hands to pimpl_owner.
 /// Forward-declared here, since the base specifier needs only its name, and
 /// defined after the owner, whose impl_t the operator() must name.
 ///
 struct custom_deleter;
+
+} // namespace pimpl_test
+
+namespace pimpl_test
+{
 
 ///
 /// An owner that names a custom deleter, proving the base calls it rather than

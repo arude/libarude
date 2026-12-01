@@ -32,7 +32,7 @@ BENCHMARK(bench_hello_world);
 ///
 auto bench_hello_world_range(benchmark::State& state) -> void
 {
-  const int value = static_cast<int>(state.range(0));
+  const auto value = static_cast<int>(state.range(0));
 
   for([[maybe_unused]] auto _ : state)
   {

@@ -6,6 +6,9 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// Tests of arude::config::binary, read and written inside the credentials and
+/// vault configurations defined here.
+///
 
 #include "arude/config.hpp"
 #include "arude/config/binary.hpp"

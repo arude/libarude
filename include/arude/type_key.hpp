@@ -67,7 +67,7 @@ namespace arude::detail
 ///
 template<typename T>
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): const would let identical-data folding merge it.
-inline char type_key_storage = 0;
+inline auto type_key_storage = char{0};
 
 } // namespace arude::detail
 
@@ -94,10 +94,12 @@ class type_key_t final
 {
 public: // Structors
   ///
-  /// Constructs a key from a per-type address.
-  /// \param id Address standing in for the type.
+  /// Constructs a key from a type's storage, as std::type_index is
+  /// constructed from a std::type_info. A reference, since a key always names
+  /// a type; only its address is kept.
+  /// \param storage The per-type object standing in for the type.
   ///
-  explicit constexpr type_key_t(const void* id);
+  explicit constexpr type_key_t(const char& storage);
 
 public: // Operators
   ///
@@ -120,8 +122,8 @@ private: // Variables
 
 ///
 ///
-constexpr type_key_t::type_key_t(const void* id)
-  : id_{id}
+constexpr type_key_t::type_key_t(const char& storage)
+  : id_{&storage}
 {
 }
 
@@ -157,7 +159,7 @@ template<typename T>
 #else
   // Stripped so the key matches what typeid would give; without this, a type
   // registered as const T and looked up as T would hit only with RTTI.
-  return type_key_t{&detail::type_key_storage<std::remove_cvref_t<T>>};
+  return type_key_t{detail::type_key_storage<std::remove_cvref_t<T>>};
 #endif // #if (defined ARUDE_TYPE_KEY_RTTI)
 }
 

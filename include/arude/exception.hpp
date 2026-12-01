@@ -6,6 +6,12 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// The exception types: arude::exception_base, arude::exception with and
+/// without a user data payload, the base selection behind
+/// ARUDE_EXCEPTION_RUNTIME_ERROR_BASE, and arude::detail::null_stacktrace for
+/// builds without std::stacktrace. Also the std::formatter specialisations for
+/// std::source_location, the stacktraces and the exceptions themselves.
+///
 #pragma once
 
 #include "arude/type_name.hpp"
@@ -13,6 +19,7 @@
 #include <concepts>
 #include <cstddef>
 #include <format>
+#include <iterator>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -237,9 +244,9 @@ struct std::formatter<std::basic_stacktrace<Allocator>>
   ///
   constexpr auto parse(std::format_parse_context& ctx) -> std::format_parse_context::iterator
   {
-    auto it = ctx.begin();
+    auto it = std::ranges::begin(ctx);
 
-    if(it != ctx.end() && *it != '}')
+    if(it != std::ranges::end(ctx) && *it != '}')
     {
       throw std::format_error{"arude: std::basic_stacktrace accepts no format spec."};
     }
@@ -473,16 +480,6 @@ public: // Structors
   exception(exception&&) = default;
 
   ///
-  /// Defaulted copy/move constructors and assignment operators.
-  ///
-  auto operator=(const exception&) -> exception& = default;
-
-  ///
-  /// Defaulted copy/move constructors and assignment operators.
-  ///
-  auto operator=(exception&&) -> exception& = default;
-
-  ///
   /// Virtual defaulted destructor.
   /// Public and virtual, unlike exception_base's, because this class is meant
   /// to be derived from and deleted as itself: std::throw_with_nested derives
@@ -492,6 +489,16 @@ public: // Structors
   // destructor with it; a plain new virtual otherwise. See ~exception_base.
   // NOLINTNEXTLINE(modernize-use-override,cppcoreguidelines-explicit-virtual-functions)
   virtual ~exception() noexcept = default;
+
+  ///
+  /// Defaulted copy/move constructors and assignment operators.
+  ///
+  auto operator=(const exception&) -> exception& = default;
+
+  ///
+  /// Defaulted copy/move constructors and assignment operators.
+  ///
+  auto operator=(exception&&) -> exception& = default;
 
 public: // Accessors
   ///
@@ -547,6 +554,15 @@ public: // Structors
   exception(exception&&) = default;
 
   ///
+  /// Virtual defaulted destructor.
+  /// \see exception::~exception
+  ///
+  // Implicitly an override once the configured base brings a virtual
+  // destructor with it; a plain new virtual otherwise. See ~exception_base.
+  // NOLINTNEXTLINE(modernize-use-override,cppcoreguidelines-explicit-virtual-functions)
+  virtual ~exception() noexcept = default;
+
+  ///
   /// Defaulted copy/move constructors and assignment operators.
   ///
   auto operator=(const exception&) -> exception& = default;
@@ -555,15 +571,6 @@ public: // Structors
   /// Defaulted copy/move constructors and assignment operators.
   ///
   auto operator=(exception&&) -> exception& = default;
-
-  ///
-  /// Virtual defaulted destructor.
-  /// \see exception::~exception
-  ///
-  // Implicitly an override once the configured base brings a virtual
-  // destructor with it; a plain new virtual otherwise. See ~exception_base.
-  // NOLINTNEXTLINE(modernize-use-override,cppcoreguidelines-explicit-virtual-functions)
-  virtual ~exception() noexcept = default;
 
 private: // Overrides
   ///

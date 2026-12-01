@@ -113,6 +113,17 @@ namespace arude::config::detail
 [[nodiscard]] auto alternative_failed_message(
   std::string_view discriminator, std::string_view tag, std::string_view reason) -> std::string;
 
+///
+/// Whether an alternative declares the tag as a field of its own, which is
+/// then written as it stands. At namespace scope rather than in the parser
+/// below, whose written_t alias depends on it and would otherwise have to
+/// follow a constant.
+/// \tparam Alternative The alternative.
+/// \tparam Discriminator The name of the tag field.
+///
+template<typename Alternative, rfl::internal::StringLiteral Discriminator>
+inline constexpr auto holds_tag_v = reflected_fields_t<Alternative>::Names::template contains<Discriminator>();
+
 } // namespace arude::config::detail
 
 namespace rfl::parsing
@@ -156,22 +167,13 @@ public: // Typedefs
   using InputVarType = arude::config::detail::toml_reader::InputVarType;
 
   ///
-  /// Whether an alternative declares the tag as a field of its own, which
-  /// is then written as it stands.
-  /// \tparam Alternative The alternative.
-  ///
-  template<typename Alternative>
-  static constexpr auto holds_tag_v =
-    arude::config::detail::reflected_fields_t<Alternative>::Names::template contains<Discriminator>();
-
-  ///
   /// What an alternative is written as: itself where it holds its tag, and
   /// otherwise reflect-cpp's wrapper adding the tag beside its fields.
   /// \tparam Alternative The alternative.
   ///
   template<typename Alternative>
   using written_t = std::conditional_t<
-    holds_tag_v<Alternative>,
+    arude::config::detail::holds_tag_v<Alternative, Discriminator>,
     Alternative,
     std::conditional_t<
       internal::has_fields<Alternative>(),
@@ -218,12 +220,13 @@ private: // Methods
   /// Reads the table as the alternative the tag names, if it names one.
   /// \param reader The reader.
   /// \param tag The tag the table holds.
-  /// \param var The node holding the table.
+  /// \param node The node holding the table, which read() has found to be
+  ///             one. Non-const, as reflect-cpp's parsers take it.
   /// \return The tagged union or why the alternative does not read, or
   ///         std::nullopt where the tag names no alternative.
   ///
   [[nodiscard]] static auto
-  read_selected(const arude::config::detail::toml_reader& reader, const std::string& tag, const InputVarType& var)
+  read_selected(const arude::config::detail::toml_reader& reader, const std::string& tag, ::toml::node& node)
     -> std::optional<Result<union_t>>;
 
   ///
@@ -266,7 +269,7 @@ auto Parser<
       return error(arude::config::detail::missing_tag_message(Discriminator.string_view(), tag_node != nullptr));
     }
 
-    auto selected = read_selected(reader, tag->get(), var);
+    auto selected = read_selected(reader, tag->get(), *var);
 
     if(!selected.has_value())
     {
@@ -326,10 +329,13 @@ auto Parser<
   arude::config::detail::toml_writer,
   TaggedUnion<Discriminator, Alternatives...>,
   ProcessorsType>::
-  read_selected(const arude::config::detail::toml_reader& reader, const std::string& tag, const InputVarType& var)
+  read_selected(const arude::config::detail::toml_reader& reader, const std::string& tag, ::toml::node& node)
     -> std::optional<Result<union_t>>
 {
   auto selected = std::optional<Result<union_t>>{};
+
+  // reflect-cpp's parsers take the node as InputVarType, a pointer.
+  auto* const var = &node;
 
   // reflect-cpp refuses two alternatives with one tag, so at most one
   // answers; the others are not parsed at all, which is what keeps a
@@ -378,7 +384,7 @@ auto Parser<
     written_t<Alternative>,
     ProcessorsType>;
 
-  if constexpr(holds_tag_v<Alternative>)
+  if constexpr(arude::config::detail::holds_tag_v<Alternative, Discriminator>)
   {
     parser_t::write(writer, val, parent);
   }

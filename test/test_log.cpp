@@ -6,6 +6,9 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// Tests of logging, with held_record, which copies a callback record, and
+/// recorder, which collects records through the callback sink.
+///
 
 #include "arude/exception.hpp"
 #include "arude/function_signature.hpp"

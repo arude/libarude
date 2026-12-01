@@ -189,7 +189,7 @@ auto enumerator_named(const std::string_view name) -> std::expected<E, std::stri
 
     for(const auto part : name | std::views::split('|'))
     {
-      const auto part_name = std::string_view{part.begin(), part.end()};
+      const auto part_name = std::string_view{std::ranges::begin(part), std::ranges::end(part)};
       const auto found = find_named(part_name);
 
       if(!found.has_value())
@@ -250,6 +250,10 @@ public: // Typedefs
 public: // Structors
   ///
   /// Constructs a reader over a map being read.
+  /// Takes pointers although none may be null, because the signature is
+  /// reflect-cpp's: its MapParser constructs the reader as
+  /// MapReader(&r, &map, &errors) (rfl/parsing/MapParser.hpp).
+  ///
   /// \param reader The reader, whose value parser is reused.
   /// \param map The map being filled. Not retained.
   /// \param errors Where a field that does not read is reported.

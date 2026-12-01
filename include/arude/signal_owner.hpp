@@ -6,6 +6,11 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// Signals owned by a class: arude::signal_owner, which keeps a bundle of
+/// signals alive with its owner, its common base arude::signal_owner_base, and
+/// arude::signal_relay, through which a collaborator announces on its owner's
+/// bundle.
+///
 #pragma once
 
 #include "arude/non_owning_t.hpp"
@@ -115,7 +120,7 @@ protected: // Operators
 /// \code{.cpp}
 /// struct widget_sigs final // The bundle, of whatever signal type the consumer uses.
 /// {
-///   my::signal<void(int)> value_changed;
+///   my::signal<void(int)> on_value_changed;
 /// };
 ///
 /// class widget final : public arude::signal_owner<widget_sigs>
@@ -130,7 +135,7 @@ protected: // Operators
 /// auto widget::value(const int value) -> void
 /// {
 ///   value_ = value;
-///   sigs().value_changed(value); // Announced through the bundle the base keeps.
+///   sigs().on_value_changed(value); // Announced through the bundle the base keeps.
 /// }
 /// \endcode
 ///
@@ -249,7 +254,7 @@ private: // Variables
 ///
 /// auto widget_task::run() -> void
 /// {
-///   sigs().value_changed(42); // The widget's subscribers hear it.
+///   sigs().on_value_changed(42); // The widget's subscribers hear it.
 /// }
 /// \endcode
 ///

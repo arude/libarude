@@ -78,6 +78,12 @@ private: // Variables
 ///   - add_null_to_array() and add_null_to_object() refuse a null, which the
 ///     base writes as the empty string that does not read back.
 ///
+/// Each takes its parent by pointer although the parent must exist. The
+/// signatures are reflect-cpp's: its parsers call them as
+/// w.add_value_to_array(value, &arr) and the like (rfl/parsing/IsWriter.hpp),
+/// so they keep the base members' parameters rather than the references
+/// docs/cpp-conventions.md otherwise asks for.
+///
 class toml_writer final : public rfl::toml::Writer
 {
 public: // Structors

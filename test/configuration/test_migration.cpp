@@ -6,6 +6,9 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// Tests of versioned configurations and their migration, with the versions
+/// and version-key edge cases they need defined here.
+///
 
 #include "arude/config/binary.hpp"
 #include "arude/config/migration.hpp"

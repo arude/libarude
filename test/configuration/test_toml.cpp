@@ -6,6 +6,11 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// Tests of the TOML conversion, with a configuration defined here for each
+/// feature they exercise: narrow integers, times, optional fields, maps,
+/// flattened fields, arrays of tables, and one using as much of reflect-cpp as
+/// a configuration may.
+///
 
 #include "arude/config.hpp"
 #include "arude/exception.hpp"

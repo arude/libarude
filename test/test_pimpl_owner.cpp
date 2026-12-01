@@ -79,7 +79,7 @@ public:
   /// definition below can repeat exactly.
   ///
   template<typename TPtr>
-  static constexpr bool ctor_accepts_v = requires(TPtr p) { pimpl_owner(std::move(p)); };
+  static constexpr auto ctor_accepts_v = requires(TPtr p) { pimpl_owner(std::move(p)); };
 
   ///
   /// Ctor forwarding the pointer to the base.
@@ -123,7 +123,7 @@ public:
   /// Whether the base's ctor accepts the pointer. \see probe::ctor_accepts_v.
   ///
   template<typename TPtr>
-  static constexpr bool ctor_accepts_v = requires(TPtr p) { pimpl_owner(std::move(p)); };
+  static constexpr auto ctor_accepts_v = requires(TPtr p) { pimpl_owner(std::move(p)); };
 
   ///
   /// Ctor forwarding the pointer to the base.
@@ -139,7 +139,10 @@ public:
   auto operator=(custom_probe&& other) noexcept -> custom_probe& = default;
 };
 
-class stateful_probe;
+} // namespace pimpl_owner_test
+
+namespace pimpl_owner_test
+{
 
 ///
 /// A deleter with state, which pimpl_owner must reject: carrying it would cost
@@ -148,6 +151,11 @@ class stateful_probe;
 /// defined after the owner, whose impl_t the operator() must name.
 ///
 struct stateful_deleter;
+
+} // namespace pimpl_owner_test
+
+namespace pimpl_owner_test
+{
 
 ///
 /// The same harness, handed the stateful deleter above, so the rejection can
@@ -164,7 +172,7 @@ public:
   /// Whether the base's ctor accepts the pointer. \see probe::ctor_accepts_v.
   ///
   template<typename TPtr>
-  static constexpr bool ctor_accepts_v = requires(TPtr p) { pimpl_owner(std::move(p)); };
+  static constexpr auto ctor_accepts_v = requires(TPtr p) { pimpl_owner(std::move(p)); };
 
   ///
   /// Ctor forwarding the pointer to the base.
