@@ -189,25 +189,31 @@ public: // Methods
   /// \code{.cpp}
   /// std::ignore = changed.connect(log_change);
   /// const auto connection = changed.connect(validate, arude::sigslot::group{-1}, arude::sigslot::at_front);
+  /// std::ignore = changed.connect(&view::redraw, view_ptr); // Called on *view_ptr while it lives.
   /// \endcode
   ///
   /// \tparam F The callable's type.
   /// \tparam Options The options' types.
   /// \param callable The callable, decayed and stored in the slot. It is called
   ///        with Args&... and must return something convertible to R, or
-  ///        anything for a void signal. It may be move-only.
-  /// \param options Where the slot goes, in any order: at most one group, by
-  ///        default group zero, and at most one placement, by default at_back.
-  ///        \see arude/sigslot/group.hpp
+  ///        anything for a void signal. It may be move-only. A member function
+  ///        pointer is called on the first tracked object.
+  /// \param options In any order: at most one group, by default group zero,
+  ///        and at most one placement, by default at_back, which say where the
+  ///        slot goes (\see arude/sigslot/group.hpp); and any number of objects
+  ///        to track, each a std::weak_ptr or a std::shared_ptr. Every call
+  ///        locks the tracked objects and holds them until it returns, so none
+  ///        can be destroyed while the slot runs. Once any has expired, the
+  ///        slot is disconnected instead of called. A std::shared_ptr is only
+  ///        observed, never kept alive.
   /// \return The connection to the new slot. Discarding it is allowed, but has
   ///         to be explicit: std::ignore = sig.connect(...).
   /// \throws std::bad_alloc, and whatever constructing the callable throws.
   ///         The signal is unchanged if anything throws.
   ///
   template<typename F, typename... Options>
-    requires std::invocable<std::decay_t<F>&, Args&...> &&
-             (std::is_void_v<R> || std::convertible_to<std::invoke_result_t<std::decay_t<F>&, Args&...>, R>) &&
-             detail::connect_options_c<Options...>
+    requires detail::connect_options_c<Options...> &&
+             detail::slot_callable_c<F, detail::slot_kind::plain, detail::first_tracked_t<Options...>, R, Args...>
   [[nodiscard]] auto connect(F&& callable, const Options&... options) const -> connection;
 
   ///
@@ -236,10 +242,8 @@ public: // Methods
   /// \throws As for connect().
   ///
   template<typename F, typename... Options>
-    requires std::invocable<std::decay_t<F>&, connection&, Args&...> &&
-             (std::is_void_v<R> ||
-              std::convertible_to<std::invoke_result_t<std::decay_t<F>&, connection&, Args&...>, R>) &&
-             detail::connect_options_c<Options...>
+    requires detail::connect_options_c<Options...> &&
+             detail::slot_callable_c<F, detail::slot_kind::extended, detail::first_tracked_t<Options...>, R, Args...>
   [[nodiscard]] auto connect_extended(F&& callable, const Options&... options) const -> connection;
 
   ///
@@ -371,13 +375,14 @@ auto sig<R(Args...), Collector, ThreadPolicy>::operator()(Args... args) -> resul
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
 template<typename F, typename... Options>
-  requires std::invocable<std::decay_t<F>&, Args&...> &&
-           (std::is_void_v<R> || std::convertible_to<std::invoke_result_t<std::decay_t<F>&, Args&...>, R>) &&
-           detail::connect_options_c<Options...>
+  requires detail::connect_options_c<Options...> &&
+           detail::slot_callable_c<F, detail::slot_kind::plain, detail::first_tracked_t<Options...>, R, Args...>
 auto sig<R(Args...), Collector, ThreadPolicy>::connect(F&& callable, const Options&... options) const -> connection
 {
   return attach(
-    detail::make_slot_node<ThreadPolicy, R(Args...)>(std::forward<F>(callable)), detail::position_of(options...));
+    detail::make_slot_node_from_options<ThreadPolicy, R(Args...), detail::slot_kind::plain>(
+      std::forward<F>(callable), options...),
+    detail::position_of(options...));
 }
 
 ///
@@ -385,15 +390,14 @@ auto sig<R(Args...), Collector, ThreadPolicy>::connect(F&& callable, const Optio
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
 template<typename F, typename... Options>
-  requires std::invocable<std::decay_t<F>&, connection&, Args&...> &&
-           (std::is_void_v<R> ||
-            std::convertible_to<std::invoke_result_t<std::decay_t<F>&, connection&, Args&...>, R>) &&
-           detail::connect_options_c<Options...>
+  requires detail::connect_options_c<Options...> &&
+           detail::slot_callable_c<F, detail::slot_kind::extended, detail::first_tracked_t<Options...>, R, Args...>
 auto sig<R(Args...), Collector, ThreadPolicy>::connect_extended(F&& callable, const Options&... options) const
   -> connection
 {
   return attach(
-    detail::make_slot_node<ThreadPolicy, R(Args...), detail::slot_kind::extended>(std::forward<F>(callable)),
+    detail::make_slot_node_from_options<ThreadPolicy, R(Args...), detail::slot_kind::extended>(
+      std::forward<F>(callable), options...),
     detail::position_of(options...));
 }
 

@@ -9,11 +9,13 @@
 #pragma once
 
 #include "arude/sigslot/connection.hpp"
+#include "arude/sigslot/detail/connect_options.hpp"
 #include "arude/sigslot/detail/connection_node.hpp"
 #include "arude/sigslot/detail/node_ptr.hpp"
 #include "arude/sigslot/detail/slot_node_base.hpp"
 #include "arude/sigslot/thread_policy.hpp"
 
+#include <concepts>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -42,6 +44,45 @@ enum class slot_kind : std::uint8_t
 };
 
 ///
+/// Whether F can be called with Params and returns something convertible to
+/// R, or anything if R is void.
+///
+/// \tparam R The signal's return type.
+/// \tparam F The callable, as an lvalue.
+/// \tparam Params What it is called with.
+///
+template<typename R, typename F, typename... Params>
+concept invocable_returning_c =
+  std::invocable<F, Params...> && (std::is_void_v<R> || std::convertible_to<std::invoke_result_t<F, Params...>, R>);
+
+///
+/// Whether F can be a slot of a signal R(Args...). \see slot_callable_c
+///
+/// \tparam F The callable's type.
+/// \tparam Kind How it is called.
+/// \tparam Object What the first tracked object points to, or void.
+/// \tparam R The signal's return type.
+/// \tparam Args The signal's parameter types.
+/// \return Whether it can.
+///
+template<typename F, slot_kind Kind, typename Object, typename R, typename... Args>
+consteval auto is_slot_callable() -> bool;
+
+///
+/// Whether F can be a slot of a signal R(Args...): called with Args&..., after
+/// a connection& for an extended slot, and after the object for a member
+/// function, which is called on the first tracked object.
+///
+/// \tparam F The callable's type.
+/// \tparam Kind How it is called.
+/// \tparam Object What the first tracked object points to, or void.
+/// \tparam R The signal's return type.
+/// \tparam Args The signal's parameter types.
+///
+template<typename F, slot_kind Kind, typename Object, typename R, typename... Args>
+concept slot_callable_c = is_slot_callable<F, Kind, Object, R, Args...>();
+
+///
 /// Declared for the specialisation below, which is the only definition.
 ///
 /// \tparam Policy The signal's thread policy.
@@ -64,6 +105,9 @@ class slot_node;
 /// the slot disconnected. Locking a std::weak_ptr is atomic whatever the
 /// signal's thread policy, so tracking costs that much even on a single-thread
 /// signal; a slot that tracks nothing pays nothing for it.
+///
+/// A member function pointer is called on the first tracked object, which is
+/// locked for the call like any other.
 ///
 /// An extended slot is called with a connection to itself ahead of the
 /// signal's arguments. The connection is made for each call, which costs a
@@ -133,6 +177,53 @@ template<thread_policy_c Policy, typename Signature, slot_kind Kind = slot_kind:
   -> node_ptr<slot_node_base<Policy, Signature>>;
 
 ///
+/// Allocates a connected slot from the options given to connect(), tracking
+/// the tracked objects among them. \see make_slot_node
+///
+/// \tparam Policy The signal's thread policy.
+/// \tparam Signature The signal's signature, R(Args...).
+/// \tparam Kind How the callable is called.
+/// \param callable The callable, decayed and stored in the node.
+/// \param options The options given to connect().
+/// \return A reference to the new node.
+/// \throws std::bad_alloc, and whatever building the callable throws.
+///
+template<thread_policy_c Policy, typename Signature, slot_kind Kind>
+[[nodiscard]] auto make_slot_node_from_options(auto&& callable, const auto&... options)
+  -> node_ptr<slot_node_base<Policy, Signature>>;
+
+///
+///
+template<typename F, slot_kind Kind, typename Object, typename R, typename... Args>
+consteval auto is_slot_callable() -> bool
+{
+  using callable_t = std::decay_t<F>&;
+  if constexpr(std::is_member_function_pointer_v<std::decay_t<F>>)
+  {
+    if constexpr(std::is_void_v<Object>)
+    {
+      return false;
+    }
+    else if constexpr(Kind == slot_kind::extended)
+    {
+      return invocable_returning_c<R, callable_t, Object&, connection&, Args&...>;
+    }
+    else
+    {
+      return invocable_returning_c<R, callable_t, Object&, Args&...>;
+    }
+  }
+  else if constexpr(Kind == slot_kind::extended)
+  {
+    return invocable_returning_c<R, callable_t, connection&, Args&...>;
+  }
+  else
+  {
+    return invocable_returning_c<R, callable_t, Args&...>;
+  }
+}
+
+///
 ///
 template<thread_policy_c Policy, typename R, typename... Args, slot_kind Kind, typename F, typename... Tracked>
 template<typename G>
@@ -158,31 +249,43 @@ auto slot_node<Policy, R(Args...), Kind, F, Tracked...>::invoke(result_t& result
   }
 
   // The callable is engaged for as long as the live count is above zero, and
-  // the caller holds a pin, so neither dereference below can find it empty.
-  if constexpr(Kind == slot_kind::extended)
+  // the caller holds a pin, so the dereferences below cannot find it empty.
+  // NOLINTBEGIN(bugprone-unchecked-optional-access)
+  const auto dispatch = [this, &result, &args...](auto&... prefix) -> bool
   {
-    auto self = connection{node_ptr<connection_node>{this}};
     if constexpr(std::is_void_v<R>)
     {
-      std::invoke(*callable_, self, args...); // NOLINT(bugprone-unchecked-optional-access): engaged, see above.
+      std::invoke(*callable_, prefix..., args...);
       result.emplace();
     }
     else
     {
-      // NOLINTNEXTLINE(bugprone-unchecked-optional-access): engaged, see above.
-      result.emplace(std::invoke(*callable_, self, args...));
+      result.emplace(std::invoke(*callable_, prefix..., args...));
+    }
+    return true;
+  };
+  // NOLINTEND(bugprone-unchecked-optional-access)
+
+  if constexpr(Kind == slot_kind::extended)
+  {
+    auto self = connection{node_ptr<connection_node>{this}};
+    if constexpr(std::is_member_function_pointer_v<F>)
+    {
+      return dispatch(*std::get<0>(locked), self);
+    }
+    else
+    {
+      return dispatch(self);
     }
   }
-  else if constexpr(std::is_void_v<R>)
+  else if constexpr(std::is_member_function_pointer_v<F>)
   {
-    std::invoke(*callable_, args...); // NOLINT(bugprone-unchecked-optional-access): engaged, see above.
-    result.emplace();
+    return dispatch(*std::get<0>(locked));
   }
   else
   {
-    result.emplace(std::invoke(*callable_, args...)); // NOLINT(bugprone-unchecked-optional-access): engaged, see above.
+    return dispatch();
   }
-  return true;
 }
 
 ///
@@ -205,6 +308,20 @@ auto make_slot_node(auto&& callable, std::weak_ptr<Tracked>... tracked) -> node_
   // slot_node_base::release_ref() once nothing refers to it any more.
   auto node = std::make_unique<node_t>(std::forward<decltype(callable)>(callable), std::move(tracked)...);
   return node_ptr<slot_node_base<Policy, Signature>>{node.release()};
+}
+
+///
+///
+template<thread_policy_c Policy, typename Signature, slot_kind Kind>
+auto make_slot_node_from_options(auto&& callable, const auto&... options) -> node_ptr<slot_node_base<Policy, Signature>>
+{
+  return std::apply(
+    [&callable](auto&&... tracked) -> node_ptr<slot_node_base<Policy, Signature>>
+    {
+      return make_slot_node<Policy, Signature, Kind>(
+        std::forward<decltype(callable)>(callable), std::forward<decltype(tracked)>(tracked)...);
+    },
+    tracked_of(options...));
 }
 
 } // namespace arude::sigslot::detail
