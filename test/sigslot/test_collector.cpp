@@ -19,9 +19,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <ranges>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -71,6 +74,32 @@ struct take_one final
   {
     return std::ranges::to<std::vector<int>>(results | std::views::take(1));
   }
+};
+
+///
+/// A collector that throws after the first slot ran.
+///
+struct throw_after_first final
+{
+  auto operator()(std::ranges::input_range auto& results) const -> void
+  {
+    for([[maybe_unused]] auto& result : results)
+    {
+      throw std::runtime_error{"collector failed"};
+    }
+  }
+};
+
+///
+/// A result whose conversion to bool is not const, so a collector has to test
+/// it through the reference the range gives.
+///
+struct mutable_truth final
+{
+  bool value = false;
+
+  // NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions,readability-make-member-function-const)
+  operator bool() { return value; } // Implicit and not const: both are the test.
 };
 
 ///
@@ -313,4 +342,53 @@ TEMPLATE_TEST_CASE(
 
   CHECK(signal() == std::vector{1});
   CHECK(calls == 1);
+}
+
+TEMPLATE_TEST_CASE(
+  "sigslot boolean collectors test results as static_cast does",
+  "[sigslot][collector]",
+  arude::sigslot::single_thread,
+  arude::sigslot::multi_thread)
+{
+  SECTION("An explicit operator bool")
+  {
+    auto signal = arude::sigslot::sig<std::unique_ptr<int>(), arude::sigslot::any_of, TestType>{};
+    const auto empty_slot = signal.connect([] -> std::unique_ptr<int> { return nullptr; });
+    CHECK_FALSE(signal());
+    const auto full_slot = signal.connect([] -> std::unique_ptr<int> { return std::make_unique<int>(1); });
+    CHECK(signal());
+  }
+
+  SECTION("A conversion that is not const")
+  {
+    auto signal = arude::sigslot::sig<mutable_truth(), arude::sigslot::and_all, TestType>{};
+    const auto slot = signal.connect([] -> mutable_truth { return {true}; });
+    CHECK(signal());
+  }
+}
+
+TEMPLATE_TEST_CASE(
+  "sigslot collector that throws part way",
+  "[sigslot][collector]",
+  arude::sigslot::single_thread,
+  arude::sigslot::multi_thread)
+{
+  auto calls = 0;
+  auto signal = arude::sigslot::sig<int(), throw_after_first, TestType>{};
+  const auto first_slot = signal.connect(
+    [&calls] -> int
+    {
+      ++calls;
+      return 1;
+    });
+  const auto second_slot = signal.connect(
+    [&calls] -> int
+    {
+      ++calls;
+      return 2;
+    });
+
+  CHECK_THROWS_AS(signal(), std::runtime_error);
+  CHECK(calls == 1);
+  CHECK(signal.size() == 2);
 }

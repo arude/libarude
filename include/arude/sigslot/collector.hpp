@@ -110,15 +110,19 @@ struct last final
 /// slots after it are not called. True if no slot ran, as with std::all_of.
 /// Refuses a void signal. and_all is the same without stopping early.
 ///
+/// A result is tested as static_cast<bool> would, here and in any_of, and_all
+/// and or_all, so a type with an explicit operator bool will do.
+///
 struct all_of final
 {
   ///
+  /// \tparam Range The emission's results.
   /// \param results The emission's results, run until one is false.
   /// \return Whether every slot that ran returned true.
   /// \throws Whatever a slot throws.
   ///
   template<std::ranges::input_range Range>
-    requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+    requires std::constructible_from<bool, std::ranges::range_reference_t<Range>>
   auto operator()(Range& results) const -> bool;
 };
 
@@ -130,12 +134,13 @@ struct all_of final
 struct any_of final
 {
   ///
+  /// \tparam Range The emission's results.
   /// \param results The emission's results, run until one is true.
   /// \return Whether any slot that ran returned true.
   /// \throws Whatever a slot throws.
   ///
   template<std::ranges::input_range Range>
-    requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+    requires std::constructible_from<bool, std::ranges::range_reference_t<Range>>
   auto operator()(Range& results) const -> bool;
 };
 
@@ -146,12 +151,13 @@ struct any_of final
 struct and_all final
 {
   ///
+  /// \tparam Range The emission's results.
   /// \param results The emission's results, run to the end.
   /// \return Whether every slot that ran returned true.
   /// \throws Whatever a slot throws.
   ///
   template<std::ranges::input_range Range>
-    requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+    requires std::constructible_from<bool, std::ranges::range_reference_t<Range>>
   auto operator()(Range& results) const -> bool;
 };
 
@@ -162,12 +168,13 @@ struct and_all final
 struct or_all final
 {
   ///
+  /// \tparam Range The emission's results.
   /// \param results The emission's results, run to the end.
   /// \return Whether any slot that ran returned true.
   /// \throws Whatever a slot throws.
   ///
   template<std::ranges::input_range Range>
-    requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+    requires std::constructible_from<bool, std::ranges::range_reference_t<Range>>
   auto operator()(Range& results) const -> bool;
 };
 
@@ -262,29 +269,29 @@ auto last::operator()(Range& results) const -> std::optional<std::ranges::range_
 ///
 ///
 template<std::ranges::input_range Range>
-  requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+  requires std::constructible_from<bool, std::ranges::range_reference_t<Range>>
 auto all_of::operator()(Range& results) const -> bool
 {
-  return std::ranges::all_of(results, [](const auto& result) -> bool { return static_cast<bool>(result); });
+  return std::ranges::all_of(results, [](auto&& result) -> bool { return static_cast<bool>(result); });
 }
 
 ///
 ///
 template<std::ranges::input_range Range>
-  requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+  requires std::constructible_from<bool, std::ranges::range_reference_t<Range>>
 auto any_of::operator()(Range& results) const -> bool
 {
-  return std::ranges::any_of(results, [](const auto& result) -> bool { return static_cast<bool>(result); });
+  return std::ranges::any_of(results, [](auto&& result) -> bool { return static_cast<bool>(result); });
 }
 
 ///
 ///
 template<std::ranges::input_range Range>
-  requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+  requires std::constructible_from<bool, std::ranges::range_reference_t<Range>>
 auto and_all::operator()(Range& results) const -> bool
 {
   auto all = true;
-  for(const auto& result : results)
+  for(auto&& result : results)
   {
     all = static_cast<bool>(result) && all;
   }
@@ -294,11 +301,11 @@ auto and_all::operator()(Range& results) const -> bool
 ///
 ///
 template<std::ranges::input_range Range>
-  requires std::convertible_to<std::ranges::range_reference_t<Range>, bool>
+  requires std::constructible_from<bool, std::ranges::range_reference_t<Range>>
 auto or_all::operator()(Range& results) const -> bool
 {
   auto any = false;
-  for(const auto& result : results)
+  for(auto&& result : results)
   {
     any = static_cast<bool>(result) || any;
   }
