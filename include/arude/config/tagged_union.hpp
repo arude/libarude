@@ -220,12 +220,13 @@ private: // Methods
   /// Reads the table as the alternative the tag names, if it names one.
   /// \param reader The reader.
   /// \param tag The tag the table holds.
-  /// \param var The node holding the table.
+  /// \param node The node holding the table, which read() has found to be
+  ///             one. Non-const, as reflect-cpp's parsers take it.
   /// \return The tagged union or why the alternative does not read, or
   ///         std::nullopt where the tag names no alternative.
   ///
   [[nodiscard]] static auto
-  read_selected(const arude::config::detail::toml_reader& reader, const std::string& tag, const InputVarType& var)
+  read_selected(const arude::config::detail::toml_reader& reader, const std::string& tag, ::toml::node& node)
     -> std::optional<Result<union_t>>;
 
   ///
@@ -268,7 +269,7 @@ auto Parser<
       return error(arude::config::detail::missing_tag_message(Discriminator.string_view(), tag_node != nullptr));
     }
 
-    auto selected = read_selected(reader, tag->get(), var);
+    auto selected = read_selected(reader, tag->get(), *var);
 
     if(!selected.has_value())
     {
@@ -328,10 +329,13 @@ auto Parser<
   arude::config::detail::toml_writer,
   TaggedUnion<Discriminator, Alternatives...>,
   ProcessorsType>::
-  read_selected(const arude::config::detail::toml_reader& reader, const std::string& tag, const InputVarType& var)
+  read_selected(const arude::config::detail::toml_reader& reader, const std::string& tag, ::toml::node& node)
     -> std::optional<Result<union_t>>
 {
   auto selected = std::optional<Result<union_t>>{};
+
+  // reflect-cpp's parsers take the node as InputVarType, a pointer.
+  auto* const var = &node;
 
   // reflect-cpp refuses two alternatives with one tag, so at most one
   // answers; the others are not parsed at all, which is what keeps a

@@ -250,6 +250,10 @@ public: // Typedefs
 public: // Structors
   ///
   /// Constructs a reader over a map being read.
+  /// Takes pointers although none may be null, because the signature is
+  /// reflect-cpp's: its MapParser constructs the reader as
+  /// MapReader(&r, &map, &errors) (rfl/parsing/MapParser.hpp).
+  ///
   /// \param reader The reader, whose value parser is reused.
   /// \param map The map being filled. Not retained.
   /// \param errors Where a field that does not read is reported.
