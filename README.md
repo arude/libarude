@@ -116,6 +116,36 @@ struct square { rfl::Literal<"square"> kind; std::int32_t side = 0; };
 rfl::TaggedUnion<"kind", circle, square> outline = square{};
 ```
 
+## Signals and slots
+
+`arude/sigslot.hpp` provides `arude::sigslot::sig`, a signal that calls its
+connected slots in order.
+
+```cpp
+namespace ss = arude::sigslot;
+
+ss::sig<void(int)> changed;
+const auto scoped = ss::scoped_connection{changed.connect([](int value) -> void { std::println("{}", value); })};
+changed(42);
+
+ss::sig<int(int)> asked;                         // Emitting returns a std::vector of every answer.
+ss::sig<bool(), ss::all_of, ss::single_thread> vetoed; // A collector and a thread policy of one's choosing.
+```
+
+- **Threads.** `multi_thread` is the default; `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT`
+  switches it. No lock is held while a slot runs, so a slot may connect,
+  disconnect, emit again or destroy the signal.
+- **Connections.** `connect()` returns a `connection`, which stays valid after
+  the signal moves or goes away. `scoped_connection` and `scoped_block` tie a
+  connection or a block to a scope, and blocks nest.
+- **Results.** A collector decides what emitting returns: `to_vector` by
+  default, `discard` for a void signal, and `last`, `sum`, `all_of`, `any_of`,
+  `and_all` and `or_all` besides.
+- **Order and lifetime.** `connect()` takes a `group{n}`, `at_front` or
+  `at_back`, and `std::weak_ptr` or `std::shared_ptr` objects to track: a slot
+  whose tracked object has gone is disconnected, and one that is running keeps
+  it alive. A member function is called on the first tracked object.
+
 ## Building
 
 Requires CMake 4.2 or newer, Ninja, and a C++23-capable compiler — Clang 21 is
@@ -191,6 +221,7 @@ speed mid-run; results will be noisy.
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp download, and with it `arude/config.hpp` |
 | `ARUDE_HTTPS` | `OFF` | `ON` adds the HTTPS configuration transport: downloads cpp-httplib and needs a TLS backend on the machine |
+| `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |
 | `ARUDE_ENABLE_COVERAGE` | `OFF` | Adds `--coverage` instrumentation, for the coverage job |
 | `CMAKE_BUILD_TYPE` | — | `Debug` or `Release` |
 

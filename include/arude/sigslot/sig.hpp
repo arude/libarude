@@ -93,6 +93,11 @@ class sig;
 /// it. Slots disconnected or blocked during it are skipped, if their turn has
 /// not come yet.
 ///
+/// **Disconnecting.** Disconnecting a slot destroys its callable at once, or
+/// when its last running call returns. What is left of the slot, a few words
+/// of bookkeeping, stays in the list until the next connect() or
+/// disconnect_all(), and size() and emission skip it.
+///
 /// **Arguments.** Each slot receives the emission's arguments as lvalues, so a
 /// slot taking a parameter by value gets its own copy and every slot sees the
 /// same values. That also means a slot taking a non-const reference to a
