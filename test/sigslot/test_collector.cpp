@@ -61,6 +61,19 @@ struct first final
 };
 
 ///
+/// A collector of one's own built from a standard view. std::views::take
+/// increments its underlying iterator before it checks its count, so an
+/// iterator that called a slot on increment would run one slot too many.
+///
+struct take_one final
+{
+  auto operator()(std::ranges::input_range auto& results) const -> std::vector<int>
+  {
+    return std::ranges::to<std::vector<int>>(results | std::views::take(1));
+  }
+};
+
+///
 /// A result that can be moved but not assigned, which is all a signal asks of
 /// one.
 ///
@@ -275,4 +288,29 @@ TEMPLATE_TEST_CASE(
     CHECK(signal() == 1);
     CHECK(calls == 1);
   }
+}
+
+TEMPLATE_TEST_CASE(
+  "sigslot collector built from standard views stops early",
+  "[sigslot][collector]",
+  arude::sigslot::single_thread,
+  arude::sigslot::multi_thread)
+{
+  auto calls = 0;
+  auto signal = arude::sigslot::sig<int(), take_one, TestType>{};
+  const auto first_slot = signal.connect(
+    [&calls] -> int
+    {
+      ++calls;
+      return 1;
+    });
+  const auto second_slot = signal.connect(
+    [&calls] -> int
+    {
+      ++calls;
+      return 2;
+    });
+
+  CHECK(signal() == std::vector{1});
+  CHECK(calls == 1);
 }

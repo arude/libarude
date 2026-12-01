@@ -34,10 +34,13 @@ class result_range;
 /// The results of one emission, as a collector sees them: a single-pass input
 /// range whose every step calls the next slot.
 ///
-/// Nothing is called until the collector asks. begin() calls the first slot
-/// that is connected and unblocked, and each increment calls the next, so a
-/// collector that stops early leaves the remaining slots uncalled. A skipped
-/// slot yields nothing, so the range holds one element per slot that ran.
+/// Nothing is called until the collector asks, and asking means comparing an
+/// iterator with the end or dereferencing it: that is when the next slot that
+/// is connected and unblocked runs. Incrementing only moves past the current
+/// slot, so a collector that stops early leaves the remaining slots uncalled,
+/// including one built from standard views such as std::views::take, which
+/// increment before they check their count. A skipped slot yields nothing, so
+/// the range holds one element per slot that ran.
 ///
 /// The range owns a reference to the slot list as it was when the emission
 /// began, so connecting or disconnecting during the emission, or destroying the
@@ -62,7 +65,8 @@ public: // Typedefs
   using value_t = slot_node_base<Policy, R(Args...)>::value_t;
 
   ///
-  /// The iterator, which calls a slot on every increment.
+  /// The iterator, which calls the next slot when it is compared or
+  /// dereferenced.
   ///
   class iterator final
   {
@@ -99,25 +103,30 @@ public: // Typedefs
 
   public: // Operators
     ///
-    /// \return What the current slot yielded. Valid until the next increment.
+    /// Calls the next slot that runs, if that has not happened yet.
+    /// \return What it yielded. Valid until the next increment.
+    /// \throws Whatever that slot throws.
     ///
     auto operator*() const -> value_t&;
 
     ///
-    /// Calls the next slot that runs.
+    /// Moves past the current slot. Calls nothing, unless the current slot was
+    /// never asked for, in which case it is called to be moved past.
     /// \return This iterator.
     /// \throws Whatever that slot throws.
     ///
     auto operator++() -> iterator&;
 
     ///
-    /// Calls the next slot that runs.
+    /// \see operator++()
     /// \throws Whatever that slot throws.
     ///
     auto operator++(int) -> void;
 
     ///
-    /// \return Whether no slot is left to run.
+    /// Calls the next slot that runs, if that has not happened yet.
+    /// \return Whether no slot was left to run.
+    /// \throws Whatever that slot throws.
     ///
     auto operator==([[maybe_unused]] std::default_sentinel_t sentinel) const -> bool;
 
@@ -161,9 +170,8 @@ public: // Operators
 
 public: // Methods
   ///
-  /// Calls the first slot that runs. Call it once: the range is single pass.
-  /// \return An iterator to what that slot yielded.
-  /// \throws Whatever that slot throws.
+  /// Call it once: the range is single pass. Calls nothing.
+  /// \return An iterator to the first slot that runs.
   ///
   [[nodiscard]] auto begin() -> iterator;
 
@@ -174,6 +182,12 @@ public: // Methods
 
 private: // Methods
   ///
+  /// Calls the next slot that runs, if the current position has not been
+  /// called yet.
+  ///
+  auto resolve() -> void;
+
+  ///
   /// Calls slots from the current position until one runs or none are left.
   ///
   auto advance() -> void;
@@ -182,6 +196,7 @@ private: // Variables
   node_ptr<slot_list<Policy, R(Args...)>> list_;
   std::tuple<Args&...> args_;
   std::size_t next_ = 0;
+  bool pending_ = false;
   typename slot_node_base<Policy, R(Args...)>::result_t current_;
 };
 
@@ -200,6 +215,7 @@ auto result_range<Policy, R(Args...)>::iterator::operator*() const -> value_t&
 {
   // Dereferencing an iterator equal to the sentinel is a precondition
   // violation, as for any iterator.
+  range_->resolve();
   return *range_->current_; // NOLINT(bugprone-unchecked-optional-access): see above.
 }
 
@@ -208,7 +224,8 @@ auto result_range<Policy, R(Args...)>::iterator::operator*() const -> value_t&
 template<thread_policy_c Policy, typename R, typename... Args>
 auto result_range<Policy, R(Args...)>::iterator::operator++() -> iterator&
 {
-  range_->advance();
+  range_->resolve();
+  range_->pending_ = true;
   return *this;
 }
 
@@ -217,7 +234,7 @@ auto result_range<Policy, R(Args...)>::iterator::operator++() -> iterator&
 template<thread_policy_c Policy, typename R, typename... Args>
 auto result_range<Policy, R(Args...)>::iterator::operator++(int) -> void
 {
-  range_->advance();
+  ++*this;
 }
 
 ///
@@ -226,6 +243,7 @@ template<thread_policy_c Policy, typename R, typename... Args>
 auto result_range<Policy, R(Args...)>::iterator::operator==(
   [[maybe_unused]] const std::default_sentinel_t sentinel) const -> bool
 {
+  range_->resolve();
   return !range_->current_.has_value();
 }
 
@@ -243,8 +261,20 @@ result_range<Policy, R(Args...)>::result_range(node_ptr<slot_list<Policy, R(Args
 template<thread_policy_c Policy, typename R, typename... Args>
 auto result_range<Policy, R(Args...)>::begin() -> iterator
 {
-  advance();
+  pending_ = true;
   return iterator{*this};
+}
+
+///
+///
+template<thread_policy_c Policy, typename R, typename... Args>
+auto result_range<Policy, R(Args...)>::resolve() -> void
+{
+  if(pending_)
+  {
+    pending_ = false;
+    advance();
+  }
 }
 
 ///
