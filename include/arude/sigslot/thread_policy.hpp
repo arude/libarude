@@ -230,27 +230,43 @@ namespace detail
 // one it was built with: a mismatch fails to link, naming the symbol.
 //
 // MSVC has no attribute that keeps an unread variable, so there the check is
-// detect_mismatch instead, which the linker compares across every object file
-// it links and reports by name. The symbol is declared regardless and unused.
-// This is the same arrangement as in arude/config/common.hpp.
+// detect_mismatch, which the linker compares across every object file it
+// links and reports by name. That only works if the library's object is among
+// them, and from a static library the linker takes only objects something
+// refers to, which sigslot, being header-only, never does. So the header also
+// tells the linker to include the symbol, which pulls the object in, and fails
+// as an unresolved symbol by itself if the library defines the other one. The
+// symbols have C linkage so that the name the linker is given is predictable;
+// 32-bit x86 prefixes an underscore.
+//
+// Elsewhere the two references are named after their setting rather than
+// sharing one name. An inline variable is a COMDAT, and with one name the
+// linker keeps whichever translation unit's copy it meets first and discards
+// the other, reference and all: a mismatch would then link or not depending
+// on the order of the objects on the command line.
 
 #if (defined ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
 
 ///
 /// Defined by the library only when it was built with ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT.
 ///
-extern const int library_built_with_sigslot_single_thread_default;
+extern "C" const int arude_sigslot_built_with_single_thread_default;
 
   #if (defined _MSC_VER)
     #pragma detect_mismatch("arude_sigslot_single_thread_default", "defined")
+    #if (defined _M_IX86)
+      #pragma comment(linker, "/include:_arude_sigslot_built_with_single_thread_default")
+    #else
+      #pragma comment(linker, "/include:arude_sigslot_built_with_single_thread_default")
+    #endif // #if (defined _M_IX86)
   #else
 
 ///
 /// Refers to the library's definition, so a library built otherwise fails to link.
 /// Emitted although nothing reads it, which is what makes the reference.
 ///
-[[maybe_unused, gnu::used, gnu::retain]] inline constexpr const int* sigslot_default_check =
-  &library_built_with_sigslot_single_thread_default;
+[[maybe_unused, gnu::used, gnu::retain]] inline constexpr const int* sigslot_single_thread_default_check =
+  &arude_sigslot_built_with_single_thread_default;
 
   #endif // #if (defined _MSC_VER)
 
@@ -259,18 +275,23 @@ extern const int library_built_with_sigslot_single_thread_default;
 ///
 /// Defined by the library only when it was built without ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT.
 ///
-extern const int library_built_without_sigslot_single_thread_default;
+extern "C" const int arude_sigslot_built_without_single_thread_default;
 
   #if (defined _MSC_VER)
     #pragma detect_mismatch("arude_sigslot_single_thread_default", "undefined")
+    #if (defined _M_IX86)
+      #pragma comment(linker, "/include:_arude_sigslot_built_without_single_thread_default")
+    #else
+      #pragma comment(linker, "/include:arude_sigslot_built_without_single_thread_default")
+    #endif // #if (defined _M_IX86)
   #else
 
 ///
 /// Refers to the library's definition, so a library built otherwise fails to link.
 /// Emitted although nothing reads it, which is what makes the reference.
 ///
-[[maybe_unused, gnu::used, gnu::retain]] inline constexpr const int* sigslot_default_check =
-  &library_built_without_sigslot_single_thread_default;
+[[maybe_unused, gnu::used, gnu::retain]] inline constexpr const int* sigslot_multi_thread_default_check =
+  &arude_sigslot_built_without_single_thread_default;
 
   #endif // #if (defined _MSC_VER)
 

@@ -10,19 +10,20 @@
 /// the other way round from the library by CMakeLists.txt, and without linking
 /// the library: the mismatch check would refuse exactly that. So this file
 /// defines the check's symbol itself, standing in for the library it does not
-/// link.
+/// link, which also shows that sigslot needs nothing compiled.
 ///
 
-#include "arude/sigslot/thread_policy.hpp"
+#include "arude/sigslot.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <type_traits>
+#include <vector>
 
 #if (defined ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
-const int arude::sigslot::detail::library_built_with_sigslot_single_thread_default = 0;
+extern "C" const int arude_sigslot_built_with_single_thread_default = 0;
 #else
-const int arude::sigslot::detail::library_built_without_sigslot_single_thread_default = 0;
+extern "C" const int arude_sigslot_built_without_single_thread_default = 0;
 #endif // #if (defined ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
 
 TEST_CASE("sigslot default thread policy follows the macro", "[sigslot][thread_policy]")
@@ -32,4 +33,18 @@ TEST_CASE("sigslot default thread policy follows the macro", "[sigslot][thread_p
 #else
   STATIC_REQUIRE(std::is_same_v<arude::sigslot::default_thread_policy_t, arude::sigslot::multi_thread>);
 #endif // #if (defined ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
+}
+
+TEST_CASE("sigslot works from the headers alone under the other default", "[sigslot][thread_policy]")
+{
+  auto signal = arude::sigslot::sig<int(int)>{};
+  const auto connection = signal.connect([](int value) -> int { return value + 1; });
+
+  STATIC_REQUIRE(
+    std::is_same_v<
+      decltype(signal),
+      arude::sigslot::
+        sig<int(int), arude::sigslot::default_collector_policy_t, arude::sigslot::default_thread_policy_t>>);
+  CHECK(signal(1) == std::vector{2});
+  CHECK(connection.disconnect());
 }

@@ -16,9 +16,9 @@ namespace arude::sigslot::detail
 // of the two is defined, the one matching the setting this library is built
 // with.
 #if (defined ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
-const int library_built_with_sigslot_single_thread_default = 0;
+extern "C" const int arude_sigslot_built_with_single_thread_default = 0;
 #else
-const int library_built_without_sigslot_single_thread_default = 0;
+extern "C" const int arude_sigslot_built_without_single_thread_default = 0;
 #endif // #if (defined ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
 
 } // namespace arude::sigslot::detail
