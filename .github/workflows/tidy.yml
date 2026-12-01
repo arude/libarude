@@ -18,6 +18,26 @@ jobs:
 
       - uses: lukka/get-cmake@latest
 
+      # The dependencies CPM fetches, and CPM.cmake itself, which cmake/CPM.cmake
+      # downloads into the same directory when CPM_SOURCE_CACHE is set. Fetched
+      # afresh on every run, a GitHub hiccup failed the configure. The
+      # directory is outside the checkout, so nothing fetched can end up in a
+      # glob or in git ls-files; it is set here rather than in env: because a
+      # job's env cannot read the runner context.
+      - name: Locate the CPM cache
+        shell: bash
+        run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
+
+      # The key covers every file that names a dependency or its version, so a
+      # change to one starts a new cache; restore-keys still hands that run the
+      # last one, so only what changed is downloaded.
+      - name: Cache CPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-tidy-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          restore-keys: cpm-tidy-
+
       # Pinned for the same reason as clang-format: each release adds checks,
       # and an unpinned run starts failing on code nobody touched.
       - name: Install clang-tidy

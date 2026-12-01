@@ -47,15 +47,18 @@ jobs:
       matrix:
         include:
           - name: Linux / GCC
+            id: linux-gcc
             os: ubuntu-latest
             cxx: g++
           - name: Linux / Clang
+            id: linux-clang
             os: ubuntu-latest
             cxx: clang++
           # Pins the fallback path so it cannot rot unnoticed. It has to be
           # Clang: see "Standards on the runners" below for why GCC would test
           # nothing here.
           - name: Linux / Clang / C++23
+            id: linux-clang-23
             os: ubuntu-latest
             cxx: clang++
             std: 23
@@ -65,6 +68,7 @@ jobs:
           # guarded half is gone. Clang, because CMakeLists.txt refuses the
           # module under GCC.
           - name: Linux / Clang / module, no config
+            id: linux-clang-module
             os: ubuntu-latest
             cxx: clang++
             module: ON
@@ -73,12 +77,15 @@ jobs:
           # TLS servers on 127.0.0.1. cpp-httplib is fetched like everything
           # else, but the OpenSSL it builds against has to be on the runner.
           - name: Linux / Clang / HTTPS
+            id: linux-clang-https
             os: ubuntu-latest
             cxx: clang++
             https: ON
           - name: Windows / MSVC
+            id: windows-msvc
             os: windows-latest
           - name: macOS / AppleClang
+            id: macos-appleclang
             os: macos-latest
             cxx: clang++
 
@@ -88,6 +95,33 @@ jobs:
       # CMakeLists.txt requires 4.2, which is newer than the runner images
       # ship. This also provides Ninja on every platform.
       - uses: lukka/get-cmake@latest
+
+      # The dependencies CPM fetches, and CPM.cmake itself, which cmake/CPM.cmake
+      # downloads into the same directory when CPM_SOURCE_CACHE is set. Fetched
+      # afresh on every run, a GitHub hiccup failed the configure. The
+      # directory is outside the checkout, so nothing fetched can end up in a
+      # glob or in git ls-files; it is set here rather than in env: because a
+      # job's env cannot read the runner context.
+      - name: Locate the CPM cache
+        shell: bash
+        run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
+
+      # The key covers every file that names a dependency or its version, so a
+      # change to one starts a new cache; restore-keys still hands that run the
+      # last one, so only what changed is downloaded.
+      #
+      # One cache per row: the rows fetch different sets, the HTTPS row
+      # cpp-httplib and the no-config row neither reflect-cpp nor toml++, and a
+      # key shared between them would keep whichever row saved first. Each row
+      # has an id for this, since a key cannot hold the comma in the module
+      # row's name, and an index would hand rows each other's caches if they
+      # were ever reordered.
+      - name: Cache CPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ matrix.id }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          restore-keys: cpm-${{ matrix.id }}-
 
       # Ninja on Windows needs the MSVC environment; the Visual Studio
       # generator sets it up itself, Ninja does not.
