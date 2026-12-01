@@ -106,6 +106,7 @@ public: // Structors / Operators
   ///
   /// \param value Value to hold.
   ///
+  // NOLINTNEXTLINE(google-explicit-constructor): a transparent wrapper, implicit on purpose.
   constexpr versioned(T value);
 
   ///

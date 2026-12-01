@@ -22,12 +22,29 @@
 # #if (defined XXX) to #ifdef, and #elif (defined XXX) to #elifdef, which is
 # the opposite of what the conventions ask for. The long form is required
 # because it composes with && and || without having to be rewritten first.
+#
+# The checks named one by one, outside the families above, each enforce a rule
+# of docs/cpp-conventions.md:
+#
+# - google-explicit-constructor: explicit on single-argument ctors.
+# - google-build-using-namespace: no using namespace at namespace scope in a
+#   header. It reports a using-directive anywhere, which is stricter than the
+#   rule, but the literals namespaces stay allowed and nothing else needs one.
+# - google-global-names-in-headers: the same for a using-declaration at global
+#   scope in a header.
+# - fuchsia-multiple-inheritance: multiple inheritance needs a justification
+#   written down where it is used, which is the NOLINT and its comment. Pure
+#   interfaces are not reported.
 
 Checks: >
   bugprone-*,
   clang-analyzer-*,
   concurrency-*,
   cppcoreguidelines-*,
+  fuchsia-multiple-inheritance,
+  google-build-using-namespace,
+  google-explicit-constructor,
+  google-global-names-in-headers,
   misc-*,
   modernize-*,
   performance-*,
@@ -141,3 +158,11 @@ CheckOptions:
     value: CamelCase
   - key: readability-identifier-naming.ValueTemplateParameterCase
     value: CamelCase
+  - key: readability-identifier-naming.TemplateTemplateParameterCase
+    value: CamelCase
+
+  # Almost always auto. By default the check leaves a declaration alone when
+  # the type it would replace is short, as in int* p = new int; the convention
+  # makes no such exception.
+  - key: modernize-use-auto.MinTypeNameLength
+    value: 0
