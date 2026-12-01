@@ -74,6 +74,7 @@
 /// upgrade of it is a change to test on its own; see README.md.
 ///
 
+// IWYU pragma: begin_exports
 #include "arude/config/base64.hpp"
 #include "arude/config/binary.hpp"
 #include "arude/config/common.hpp"
@@ -97,6 +98,7 @@
 #if (defined ARUDE_HTTPS)
   #include "arude/config/transport_https.hpp"
 #endif // #if (defined ARUDE_HTTPS)
+// IWYU pragma: end_exports
 
 ///
 /// Configuration types, and the reading, writing and versioning of them.

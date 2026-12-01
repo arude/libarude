@@ -14,6 +14,7 @@
 /// individual headers where compile time matters.
 ///
 
+// IWYU pragma: begin_exports
 #include "arude/enum.hpp"
 #include "arude/exception.hpp"
 #include "arude/exception_report.hpp"
@@ -35,6 +36,7 @@
 #if !(defined ARUDE_NO_CONFIG)
   #include "arude/config.hpp"
 #endif // #if !(defined ARUDE_NO_CONFIG)
+// IWYU pragma: end_exports
 
 ///
 /// Root namespace for everything libarude provides.
