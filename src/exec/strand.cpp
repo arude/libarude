@@ -51,10 +51,37 @@ struct handoff final
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): per thread, pointing at a frame.
 thread_local handoff* current_handoff = nullptr;
 
-// The strand whose slot this thread is running, if any, so that a strand
+///
+/// A slot running on a thread, linked to the one it runs inside of, if any:
+/// work in one strand's slot can run another's inline.
+///
+struct slot_frame final
+{
+  const strand* owner = nullptr;     ///< The strand whose slot this is.
+  const slot_frame* outer = nullptr; ///< The slot this one runs inside of.
+};
+
+// The innermost slot this thread is running, if any, so that a strand
 // destroyed from its own work is caught rather than waited on for ever.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): as above.
-thread_local const strand* current_strand = nullptr;
+thread_local const slot_frame* current_slot = nullptr;
+
+///
+/// Whether the calling thread is inside one of a strand's slots.
+/// \param owner The strand.
+/// \return True where it is.
+///
+auto in_slot_of(const strand& owner) noexcept -> bool
+{
+  for(const auto* frame = current_slot; frame != nullptr; frame = frame->outer)
+  {
+    if(frame->owner == &owner)
+    {
+      return true;
+    }
+  }
+  return false;
+}
 
 ///
 /// Hands a task to its scheduler.
@@ -137,7 +164,7 @@ strand::strand(const std::size_t limit, const std::source_location location)
 ///
 strand::~strand() noexcept
 {
-  if(current_strand == this)
+  if(in_slot_of(*this))
   {
     abandoned_strand("from work running on it, which it would wait for");
   }
@@ -204,7 +231,8 @@ auto strand::arrived(detail::strand_task& task, const detail::strand_completion 
 ///
 auto strand::run(detail::strand_task& task, detail::strand_completion how) noexcept -> void
 {
-  const auto* const previous = std::exchange(current_strand, this);
+  const auto frame = slot_frame{.owner = this, .outer = current_slot};
+  current_slot = &frame;
   auto* current = &task;
   auto batch = std::size_t{1};
   while(true)
@@ -234,7 +262,7 @@ auto strand::run(detail::strand_task& task, detail::strand_completion how) noexc
     }
     how = record.how;
   }
-  current_strand = previous;
+  current_slot = frame.outer;
 }
 
 ///
