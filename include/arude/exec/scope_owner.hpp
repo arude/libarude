@@ -113,9 +113,9 @@ namespace arude::exec::scope_owner_ // Protection from unintended ADL.
 /// };
 /// \endcode
 ///
-/// Combined with arude::pimpl_owner, list this base after that one: bases are
-/// destroyed in reverse, so the implementation outlives the join even where
-/// the work only ever touches impl().
+/// It combines with arude::pimpl_owner in either order. The join happens in
+/// the deriving dtor, before either base is destroyed, so work touching
+/// impl() is done by the time the implementation goes.
 ///
 /// \tparam TSelf The deriving class, named when its dtor forgets the join.
 /// \tparam TSource Where schedulers come from: the process-wide context by
