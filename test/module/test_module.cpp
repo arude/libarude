@@ -21,11 +21,13 @@
 #include <exception>
 #include <format>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <variant>
+#include <vector>
 
 import arude;
 
@@ -439,6 +441,68 @@ SCENARIO("a throw from a header consumer is caught by an importer", "[module]")
     {
       REQUIRE(caught_typed);
       REQUIRE(message == "thrown from a header consumer");
+    }
+  }
+}
+
+// Every name in arude::sigslot, through the module only. The signal is
+// instantiated here with a signature, a slot and a tracked type the module has
+// never seen, so what came across has to be the templates and not a few
+// instantiations of them.
+SCENARIO("the module exports the signals and slots", "[module][sigslot]")
+{
+  namespace ss = arude::sigslot;
+
+  GIVEN("a signal with the default collector and thread policy")
+  {
+    auto signal = ss::sig<int(int)>{};
+    const auto tracked = std::make_shared<int>(10);
+    const auto scoped = ss::scoped_connection{signal.connect([](int value) -> int { return value; })};
+    const auto grouped =
+      signal.connect([](int value) -> int { return value * 2; }, ss::group{-1}, ss::at_front, tracked);
+    const auto extended = signal.connect_extended(
+      [](ss::connection& self, int value) -> int
+      {
+        self.disconnect();
+        return value * 3;
+      },
+      ss::at_back);
+
+    THEN("it calls its slots in group order and collects a vector")
+    {
+      STATIC_REQUIRE(std::is_void_v<ss::sig<void(), ss::default_collector_policy_t>::result_t>);
+      STATIC_REQUIRE(ss::thread_policy_c<ss::default_thread_policy_t>);
+      REQUIRE(signal(1) == std::vector{2, 1, 3});
+      REQUIRE(signal(1) == std::vector{2, 1});
+
+      const auto block = ss::scoped_block{scoped.get()};
+      REQUIRE(signal(1) == std::vector{2});
+    }
+  }
+
+  GIVEN("a signal with each collector and policy named")
+  {
+    auto summed = ss::sig<int(), ss::sum, ss::single_thread>{};
+    auto last = ss::sig<int(), ss::last, ss::multi_thread>{};
+    auto every = ss::sig<bool(), ss::all_of>{};
+    auto some = ss::sig<bool(), ss::any_of>{};
+    auto every_called = ss::sig<bool(), ss::and_all>{};
+    auto some_called = ss::sig<bool(), ss::or_all>{};
+    auto discarded = ss::sig<int(), ss::discard>{};
+    auto collected = ss::sig<int(), ss::to_vector>{};
+
+    THEN("each collects as its name says")
+    {
+      REQUIRE(summed() == 0);
+      REQUIRE(last() == std::nullopt);
+      REQUIRE(every());
+      REQUIRE_FALSE(some());
+      REQUIRE(every_called());
+      REQUIRE_FALSE(some_called());
+      discarded();
+      REQUIRE(collected().empty());
+      STATIC_REQUIRE(ss::collector_c<ss::discard, std::vector<ss::void_result>>);
+      STATIC_REQUIRE(ss::placement::front == ss::at_front);
     }
   }
 }

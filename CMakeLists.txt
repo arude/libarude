@@ -57,6 +57,17 @@ arude_find_stacktrace_library(ARUDE_STACKTRACE_LIBRARY ${ARUDE_CXX_STANDARD})
 # arude/config/common.hpp.
 option(ARUDE_EXCEPTION_RUNTIME_ERROR_BASE "Derive arude exceptions from std::runtime_error" OFF)
 
+# ---- Signal default thread policy ----
+
+# Makes arude::sigslot::sig single-threaded where no thread policy is named;
+# see arude/sigslot/thread_policy.hpp. The default is part of the type of every
+# signal that does not name a policy, so a class holding one has a different
+# layout under each setting, and the library and everything linking it have to
+# agree. That is why it is an option with a PUBLIC definition, exactly as with
+# the exception base above. A consumer that defines it anyway, against a
+# library built without it, fails to link.
+option(ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT "Make signals single-threaded unless told otherwise" OFF)
+
 # ---- Coverage ----
 
 option(ARUDE_ENABLE_COVERAGE "Build with coverage instrumentation" OFF)
@@ -294,6 +305,12 @@ if(ARUDE_EXCEPTION_RUNTIME_ERROR_BASE)
   target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_EXCEPTION_RUNTIME_ERROR_BASE)
 endif()
 
+# PUBLIC, so the library and its consumers agree on the signals' default thread
+# policy; see the option above.
+if(ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
+  target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
+endif()
+
 # PUBLIC again: arude/config/transport_https.hpp includes httplib.h, so a
 # consumer of that header compiles it and needs the TLS backend behind it. The
 # definition is what makes the header reachable at all — it refuses to compile
@@ -443,6 +460,24 @@ if(BUILD_TESTING)
     ${PROJECT_NAME}_test_runtime_error_base PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain
   )
   catch_discover_tests(${PROJECT_NAME}_test_runtime_error_base)
+
+  # The signals' default thread policy, built the other way round from the
+  # library. The mismatch check in arude/sigslot/thread_policy.hpp means this
+  # cannot link the library, so it takes the headers alone; sigslot needs
+  # nothing compiled, and the file defines the check's symbol itself.
+  add_executable(${PROJECT_NAME}_test_sigslot_other_default test/config/test_sigslot_other_default.cpp)
+  set_target_properties(${PROJECT_NAME}_test_sigslot_other_default
+                        PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                   CXX_STANDARD_REQUIRED ON
+                                   CXX_EXTENSIONS OFF)
+  target_include_directories(${PROJECT_NAME}_test_sigslot_other_default PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  if(NOT ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
+    target_compile_definitions(
+      ${PROJECT_NAME}_test_sigslot_other_default PRIVATE ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT
+    )
+  endif()
+  target_link_libraries(${PROJECT_NAME}_test_sigslot_other_default PRIVATE Catch2::Catch2WithMain)
+  catch_discover_tests(${PROJECT_NAME}_test_sigslot_other_default)
 
   # Without RTTI, so arude/type_key.hpp compiles the branch the main binary
   # never does. The option is set here for the reason given above, and the file

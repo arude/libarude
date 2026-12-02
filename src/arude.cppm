@@ -40,6 +40,7 @@ module;
 #include "arude/noncopyable.hpp"
 #include "arude/pimpl_owner.hpp"
 #include "arude/signal_owner.hpp"
+#include "arude/sigslot.hpp"
 #include "arude/type_key.hpp"
 #include "arude/type_name.hpp"
 #include "arude/type_traits.hpp"
@@ -161,6 +162,41 @@ using ::arude::type_key_t;
 using ::arude::type_name;
 
 } // namespace arude
+
+///
+/// The signals and slots, re-exported.
+/// ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT is a PUBLIC compile definition of the
+/// library, so the default thread policy exported here is the one the build
+/// chose, and the same one a header consumer of that build sees.
+///
+export namespace arude::sigslot
+{
+
+using ::arude::sigslot::all_of;
+using ::arude::sigslot::and_all;
+using ::arude::sigslot::any_of;
+using ::arude::sigslot::at_back;
+using ::arude::sigslot::at_front;
+using ::arude::sigslot::collector_c;
+using ::arude::sigslot::connection;
+using ::arude::sigslot::default_collector_policy_t;
+using ::arude::sigslot::default_thread_policy_t;
+using ::arude::sigslot::discard;
+using ::arude::sigslot::group;
+using ::arude::sigslot::last;
+using ::arude::sigslot::multi_thread;
+using ::arude::sigslot::or_all;
+using ::arude::sigslot::placement;
+using ::arude::sigslot::scoped_block;
+using ::arude::sigslot::scoped_connection;
+using ::arude::sigslot::sig;
+using ::arude::sigslot::single_thread;
+using ::arude::sigslot::sum;
+using ::arude::sigslot::thread_policy_c;
+using ::arude::sigslot::to_vector;
+using ::arude::sigslot::void_result;
+
+} // namespace arude::sigslot
 
 // The bitwise operators for flag enumerations, re-exported the way
 // arude/enum.hpp keeps them: a namespace of their own, brought in with a
