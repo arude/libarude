@@ -18,6 +18,7 @@
 #include "arude/exec/scheduler_source.hpp"
 #include "arude/exec/scope_owner.hpp"
 
+#include <cstdio> // IWYU pragma: keep; stderr, which include-cleaner does not credit to it.
 #include <cstdlib>
 #include <exception>
 #include <print>

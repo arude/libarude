@@ -14,6 +14,7 @@
 #include "arude/exception_report.hpp"
 #include "arude/log.hpp"
 
+#include <cstdio> // IWYU pragma: keep; stderr, which include-cleaner does not credit to it.
 #include <exception>
 #include <print>
 #include <string_view>
