@@ -72,7 +72,8 @@ auto make_queued(stdexec::scheduler auto scheduler, queueable_c auto&& work);
 
 } // namespace arude::exec::detail
 
-namespace arude::exec
+// NOLINTNEXTLINE(readability-identifier-naming): the suffix is what keeps the name out of a client's ADL set.
+namespace arude::exec::scope_owner_ // Protection from unintended ADL.
 {
 
 ///
@@ -246,7 +247,8 @@ private: // Methods
   [[nodiscard]] auto scheduler_for(priority prio, std::source_location location) -> decltype(auto);
 
 private: // Variables
-  TSource source_;
+  // A stateless source, as global_source is, takes no room.
+  [[no_unique_address]] TSource source_;
   joining_scope scope_;
 
   // Whether the scope may hold work: set once anything is queued into it or
@@ -260,7 +262,7 @@ private: // Variables
   int uncaught_at_construction_ = std::uncaught_exceptions();
 };
 
-} // namespace arude::exec
+} // namespace arude::exec::scope_owner_
 
 namespace arude::exec::detail
 {
@@ -313,7 +315,8 @@ auto make_queued(stdexec::scheduler auto scheduler, queueable_c auto&& work)
 
 } // namespace arude::exec::detail
 
-namespace arude::exec
+// NOLINTNEXTLINE(readability-identifier-naming): the suffix is what keeps the name out of a client's ADL set.
+namespace arude::exec::scope_owner_ // Protection from unintended ADL.
 {
 
 ///
@@ -402,5 +405,25 @@ auto scope_owner<TSelf, TSource>::scheduler_for(const priority prio, const std::
     return source_.scheduler(prio);
   }
 }
+
+} // namespace arude::exec::scope_owner_
+
+namespace arude::exec
+{
+
+///
+/// The name to inherit from: arude::exec::scope_owner.
+/// The class itself is declared one namespace deeper so that deriving from it
+/// does not pull arude::exec, and its free functions such as start() and
+/// shutdown(), into the deriving class's ADL set; the same arrangement as
+/// arude::pimpl_owner.
+///
+/// \tparam TSelf The deriving class.
+/// \tparam TSource Where schedulers come from.
+/// \see arude::exec::scope_owner_::scope_owner
+///
+template<typename TSelf, scheduler_source_c TSource = global_source>
+// NOLINTNEXTLINE(readability-identifier-naming): a _t suffix would rename the type consumers inherit from.
+using scope_owner = scope_owner_::scope_owner<TSelf, TSource>;
 
 } // namespace arude::exec

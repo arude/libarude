@@ -36,6 +36,10 @@ concept scheduler_source_c = requires(T& source, priority prio) {
   { source.scheduler(prio) } -> stdexec::scheduler;
 };
 
+// NOLINTNEXTLINE(readability-identifier-naming): the suffix is what keeps the name out of a client's ADL set.
+namespace global_source_ // Protection from unintended ADL.
+{
+
 ///
 /// The process-wide context in arude/exec/exec.hpp, as a source.
 ///
@@ -55,6 +59,19 @@ public:
   [[nodiscard]] static auto scheduler(priority prio, std::source_location location = std::source_location::current())
     -> pool_scheduler;
 };
+
+} // namespace global_source_
+
+///
+/// The process-wide context as a source, under the name consumers use.
+/// Declared one namespace deeper for the same reason as scope_owner: it is
+/// scope_owner's default template argument, and so would otherwise bring
+/// arude::exec into every deriving class's ADL set all the same.
+///
+/// \see arude::exec::global_source_::global_source
+///
+// NOLINTNEXTLINE(readability-identifier-naming): a _t suffix would rename the type consumers name.
+using global_source = global_source_::global_source;
 
 ///
 /// A source held elsewhere, by reference: a context or pool that a class was

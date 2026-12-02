@@ -19,7 +19,8 @@ namespace arude::exec
 
 ///
 ///
-auto global_source::scheduler(const priority prio, const std::source_location location) -> pool_scheduler
+auto global_source_::global_source::scheduler(const priority prio, const std::source_location location)
+  -> pool_scheduler
 {
   return exec::scheduler(prio, location);
 }
