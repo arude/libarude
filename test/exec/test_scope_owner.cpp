@@ -20,6 +20,7 @@
 #include "arude/exec/scope_owner.hpp"
 #include "arude/exec/thread_pool.hpp"
 #include "arude/pimpl_owner.hpp"
+#include "test/helpers/exec_shutdown_guard.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <stdexec/execution.hpp>
@@ -315,6 +316,7 @@ TEST_CASE("A scope owner's queued work is joined before its members go", "[exec]
 
 TEST_CASE("A scope owner queues callables and senders on the global context", "[exec][scope_owner]")
 {
+  const auto guard = test_helpers::exec_shutdown_guard{};
   arude::exec::start(2);
   {
     auto owner = forwarder{};
@@ -333,11 +335,11 @@ TEST_CASE("A scope owner queues callables and senders on the global context", "[
     wait_for(called);
     wait_for(sent);
   }
-  arude::exec::shutdown();
 }
 
 TEST_CASE("A scope owner queues into a scope it is given", "[exec][scope_owner]")
 {
+  const auto guard = test_helpers::exec_shutdown_guard{};
   arude::exec::start(1);
   {
     auto owner = forwarder{};
@@ -354,11 +356,11 @@ TEST_CASE("A scope owner queues into a scope it is given", "[exec][scope_owner]"
     owner.queue([&again]() noexcept -> void { again = true; });
     wait_for(again);
   }
-  arude::exec::shutdown();
 }
 
 TEST_CASE("Work a scope owner queued may throw without harm", "[exec][scope_owner]")
 {
+  const auto guard = test_helpers::exec_shutdown_guard{};
   arude::exec::start(1);
   {
     auto owner = forwarder{};
@@ -368,7 +370,6 @@ TEST_CASE("Work a scope owner queued may throw without harm", "[exec][scope_owne
     owner.queue([&after]() noexcept -> void { after = true; });
     wait_for(after);
   }
-  arude::exec::shutdown();
 }
 
 TEST_CASE("A scope owner refuses to queue while the global context is down", "[exec][scope_owner]")

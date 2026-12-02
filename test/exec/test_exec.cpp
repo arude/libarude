@@ -15,6 +15,7 @@
 #include "arude/exception.hpp"
 #include "arude/exec/exec.hpp"
 #include "arude/exec/priority.hpp"
+#include "test/helpers/exec_shutdown_guard.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <stdexec/execution.hpp>
@@ -23,32 +24,6 @@
 #include <thread>
 #include <tuple>
 #include <utility>
-
-namespace
-{
-
-///
-/// Shuts the global context down when a test ends, however it ends.
-///
-class shutdown_guard final
-{
-public:
-  shutdown_guard() = default;
-  ~shutdown_guard() noexcept;
-  shutdown_guard(const shutdown_guard&) = delete;
-  shutdown_guard(shutdown_guard&&) = delete;
-  auto operator=(const shutdown_guard&) -> shutdown_guard& = delete;
-  auto operator=(shutdown_guard&&) -> shutdown_guard& = delete;
-};
-
-///
-///
-shutdown_guard::~shutdown_guard() noexcept
-{
-  arude::exec::shutdown();
-}
-
-} // namespace
 
 TEST_CASE("The global context answers nothing until it is started", "[exec][global]")
 {
@@ -60,7 +35,7 @@ TEST_CASE("The global context answers nothing until it is started", "[exec][glob
 
 TEST_CASE("The global context runs work and can be started again", "[exec][global]")
 {
-  const auto guard = shutdown_guard{};
+  const auto guard = test_helpers::exec_shutdown_guard{};
   for(auto round = 0; round < 2; ++round)
   {
     arude::exec::start(2);
@@ -81,7 +56,7 @@ TEST_CASE("The global context runs work and can be started again", "[exec][globa
 
 TEST_CASE("The global context cannot be started twice", "[exec][global]")
 {
-  const auto guard = shutdown_guard{};
+  const auto guard = test_helpers::exec_shutdown_guard{};
   arude::exec::start(1);
   REQUIRE_THROWS_AS(arude::exec::start(1), arude::exception_base);
   CHECK(arude::exec::is_running());
@@ -89,7 +64,7 @@ TEST_CASE("The global context cannot be started twice", "[exec][global]")
 
 TEST_CASE("The global context takes zero threads as one", "[exec][global]")
 {
-  const auto guard = shutdown_guard{};
+  const auto guard = test_helpers::exec_shutdown_guard{};
   arude::exec::start(0);
   const auto result =
     stdexec::sync_wait(stdexec::schedule(arude::exec::scheduler()) | stdexec::then([]() noexcept -> int { return 1; }));
@@ -98,7 +73,7 @@ TEST_CASE("The global context takes zero threads as one", "[exec][global]")
 
 TEST_CASE("The global context refuses to shut down from its own threads", "[exec][global]")
 {
-  const auto guard = shutdown_guard{};
+  const auto guard = test_helpers::exec_shutdown_guard{};
   arude::exec::start(1);
   auto threw = false;
   std::ignore = stdexec::sync_wait(
@@ -120,7 +95,7 @@ TEST_CASE("The global context refuses to shut down from its own threads", "[exec
 
 TEST_CASE("Shutting the global context down stops the work in its scope", "[exec][global]")
 {
-  const auto guard = shutdown_guard{};
+  const auto guard = test_helpers::exec_shutdown_guard{};
   arude::exec::start(1);
 
   // Occupies the only worker until the scope's stop is requested, which only
@@ -156,7 +131,7 @@ TEST_CASE("Shutting the global context down stops the work in its scope", "[exec
 
 TEST_CASE("A shutdown from a worker during the pool's teardown is refused", "[exec][global]")
 {
-  const auto guard = shutdown_guard{};
+  const auto guard = test_helpers::exec_shutdown_guard{};
   arude::exec::start(1);
 
   // Work outside the global scope, which the scope's join does not wait for:
