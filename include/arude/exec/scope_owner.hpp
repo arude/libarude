@@ -240,16 +240,6 @@ private: // Structors
   ///
   ~scope_owner() noexcept;
 
-private: // Methods
-  ///
-  /// A scheduler from the source, handing it the call site where it takes
-  /// one, as global_source does.
-  /// \param prio The priority to queue at.
-  /// \param location The call site a failure reports.
-  /// \return The scheduler.
-  ///
-  [[nodiscard]] auto scheduler_for(priority prio, std::source_location location) -> decltype(auto);
-
 private: // Variables
   // A stateless source, as global_source is, takes no room.
   [[no_unique_address]] TSource source_;
@@ -341,7 +331,8 @@ auto scope_owner<TSelf, TSource>::queue(
   -> void
 {
   stdexec::spawn(
-    detail::make_queued<TSelf>(scheduler_for(prio, location), std::forward<decltype(work)>(work)), scope.token());
+    detail::make_queued<TSelf>(detail::scheduler_from(source_, prio, location), std::forward<decltype(work)>(work)),
+    scope.token());
 }
 
 ///
@@ -391,22 +382,6 @@ scope_owner<TSelf, TSource>::~scope_owner() noexcept
   if(!scope_.is_joined() && !unwound_unused)
   {
     detail::unjoined_scope_owner(type_name<TSelf>());
-  }
-}
-
-///
-///
-template<typename TSelf, scheduler_source_c TSource>
-auto scope_owner<TSelf, TSource>::scheduler_for(const priority prio, const std::source_location location)
-  -> decltype(auto)
-{
-  if constexpr(requires { source_.scheduler(prio, location); })
-  {
-    return source_.scheduler(prio, location);
-  }
-  else
-  {
-    return source_.scheduler(prio);
   }
 }
 

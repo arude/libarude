@@ -36,6 +36,28 @@ concept scheduler_source_c = requires(T& source, priority prio) {
   { source.scheduler(prio) } -> stdexec::scheduler;
 };
 
+} // namespace arude::exec
+
+namespace arude::exec::detail
+{
+
+///
+/// A scheduler from a source, handing the source the call site where it
+/// takes one, as global_source does.
+/// \param source The source.
+/// \param prio The priority to queue at.
+/// \param location The call site a failure reports.
+/// \return Whatever the source returns.
+/// \throws What the source throws.
+///
+[[nodiscard]] auto scheduler_from(scheduler_source_c auto& source, priority prio, std::source_location location)
+  -> decltype(auto);
+
+} // namespace arude::exec::detail
+
+namespace arude::exec
+{
+
 // NOLINTNEXTLINE(readability-identifier-naming): the suffix is what keeps the name out of a client's ADL set.
 namespace global_source_ // Protection from unintended ADL.
 {
@@ -105,6 +127,31 @@ public: // Methods
 private: // Variables
   T* source_;
 };
+
+} // namespace arude::exec
+
+namespace arude::exec::detail
+{
+
+///
+///
+auto scheduler_from(scheduler_source_c auto& source, const priority prio, const std::source_location location)
+  -> decltype(auto)
+{
+  if constexpr(requires { source.scheduler(prio, location); })
+  {
+    return source.scheduler(prio, location);
+  }
+  else
+  {
+    return source.scheduler(prio);
+  }
+}
+
+} // namespace arude::exec::detail
+
+namespace arude::exec
+{
 
 ///
 ///
