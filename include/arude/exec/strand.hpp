@@ -250,8 +250,14 @@ private: // Typedefs
     /// Connects the operation to the scheduler underneath.
     /// \return The state, built where the conversion is used.
     ///
+    // Defined here rather than after the class: MSVC cannot parse an
+    // out-of-line conversion to a member alias of the enclosing template.
     // NOLINTNEXTLINE(google-explicit-constructor): implicit, so that emplace() can use it.
-    operator underlying_t() const noexcept;
+    operator underlying_t() const noexcept
+    {
+      return stdexec::connect(
+        stdexec::schedule(operation->scheduler_), strand_receiver<TScheduler, TReceiver>{*operation});
+    }
   };
 
   // Connecting happens when the operation's turn comes, inside start(), which
@@ -692,14 +698,6 @@ auto strand_operation<TScheduler, TReceiver>::complete(strand_task& task, const 
   {
     stdexec::set_value(std::move(self.receiver_));
   }
-}
-
-///
-///
-template<typename TScheduler, typename TReceiver>
-strand_operation<TScheduler, TReceiver>::connector::operator underlying_t() const noexcept
-{
-  return stdexec::connect(stdexec::schedule(operation->scheduler_), strand_receiver<TScheduler, TReceiver>{*operation});
 }
 
 } // namespace arude::exec::detail
