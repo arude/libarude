@@ -81,6 +81,7 @@ template<typename TReceiver>
 class pool_operation final : private pool_task
 {
 public: // Typedefs
+  /// Marks this as an operation state to stdexec.
   // NOLINTNEXTLINE(readability-identifier-naming): stdexec's spelling.
   using operation_state_concept = stdexec::operation_state_tag;
 
@@ -168,6 +169,7 @@ class pool_scheduler final
   friend class pool_sender;
 
 public: // Typedefs
+  /// Marks this as a scheduler to stdexec.
   // NOLINTNEXTLINE(readability-identifier-naming): stdexec's spelling.
   using scheduler_concept = stdexec::scheduler_tag;
 
@@ -255,9 +257,11 @@ class pool_sender final
   friend class pool_scheduler;
 
 public: // Typedefs
+  /// Marks this as a sender to stdexec.
   // NOLINTNEXTLINE(readability-identifier-naming): stdexec's spelling.
   using sender_concept = stdexec::sender_tag;
 
+  /// How it completes: with no value, or stopped; never with an error.
   // NOLINTNEXTLINE(readability-identifier-naming): stdexec's spelling.
   using completion_signatures = stdexec::completion_signatures<stdexec::set_value_t(), stdexec::set_stopped_t()>;
 
