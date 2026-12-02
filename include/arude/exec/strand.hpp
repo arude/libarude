@@ -493,16 +493,20 @@ public: // Structors
 public: // Methods
   ///
   /// The scheduler a successful completion happens on.
+  /// \param tag The query asked, which selects this overload.
   /// \return The scheduler.
   ///
-  [[nodiscard]] auto query(stdexec::get_completion_scheduler_t<stdexec::set_value_t> /*tag*/) const noexcept
+  [[nodiscard]] auto
+  query([[maybe_unused]] stdexec::get_completion_scheduler_t<stdexec::set_value_t> tag) const noexcept
     -> strand_scheduler<TScheduler>;
 
   ///
   /// The scheduler a stopped completion happens on.
+  /// \param tag The query asked, which selects this overload.
   /// \return The scheduler.
   ///
-  [[nodiscard]] auto query(stdexec::get_completion_scheduler_t<stdexec::set_stopped_t> /*tag*/) const noexcept
+  [[nodiscard]] auto
+  query([[maybe_unused]] stdexec::get_completion_scheduler_t<stdexec::set_stopped_t> tag) const noexcept
     -> strand_scheduler<TScheduler>;
 
 private: // Variables
@@ -702,7 +706,8 @@ strand_env<TScheduler>::strand_env(const strand_scheduler<TScheduler>& scheduler
 ///
 ///
 template<stdexec::scheduler TScheduler>
-auto strand_env<TScheduler>::query(stdexec::get_completion_scheduler_t<stdexec::set_value_t> /*tag*/) const noexcept
+auto strand_env<TScheduler>::query(
+  [[maybe_unused]] const stdexec::get_completion_scheduler_t<stdexec::set_value_t> tag) const noexcept
   -> strand_scheduler<TScheduler>
 {
   return scheduler_;
@@ -711,7 +716,8 @@ auto strand_env<TScheduler>::query(stdexec::get_completion_scheduler_t<stdexec::
 ///
 ///
 template<stdexec::scheduler TScheduler>
-auto strand_env<TScheduler>::query(stdexec::get_completion_scheduler_t<stdexec::set_stopped_t> /*tag*/) const noexcept
+auto strand_env<TScheduler>::query(
+  [[maybe_unused]] const stdexec::get_completion_scheduler_t<stdexec::set_stopped_t> tag) const noexcept
   -> strand_scheduler<TScheduler>
 {
   return scheduler_;
