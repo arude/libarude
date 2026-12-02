@@ -31,6 +31,14 @@ namespace arude::exec
 namespace
 {
 
+// The size a queue is aligned to, so that neighbouring workers' queues, which
+// sit side by side in one vector, do not share a cache line and contend on
+// every push and pop. Fixed rather than taken from
+// std::hardware_destructive_interference_size, which GCC warns may differ
+// between the compilations of one program; 64 bytes is right for x86-64 and
+// most ARM cores, and only costs a little memory where it is not.
+inline constexpr auto queue_alignment = std::size_t{64};
+
 ///
 /// A first-in, first-out queue of tasks, threaded through the tasks
 /// themselves and guarded by a mutex.
@@ -39,7 +47,7 @@ namespace
 /// does to every queue, so that work queued during the teardown is not left
 /// behind in a queue nobody will look at again.
 ///
-class task_queue final
+class alignas(queue_alignment) task_queue final
 {
 public:
   ///
@@ -224,11 +232,12 @@ private:
   ///
   static auto drain(task_queue& queue) noexcept -> void;
 
-  const thread_pool* owner_;
-
-  // Sized once, and never resized: a task_queue cannot be moved.
-  std::vector<task_queue> queues_;
+  // Ordered for size, not by theme: a task_queue is aligned to a cache line,
+  // so it goes first, and the rest packs in behind it. Nothing depends on
+  // the order of construction: the threads are started in the ctor's body,
+  // once every member exists, and joined in the dtor's, before any goes.
   task_queue low_queue_;
+  const thread_pool* owner_;
 
   // Tasks queued and not yet taken. Raised before a task is pushed and
   // lowered when one is taken, so a worker that sees zero has no task it
@@ -236,12 +245,13 @@ private:
   std::atomic<std::size_t> pending_ = 0;
   std::atomic<std::size_t> sleepers_ = 0;
   std::atomic<std::size_t> next_queue_ = 0;
-  std::atomic<bool> stopping_ = false;
+
+  // Sized once, and never resized: a task_queue cannot be moved.
+  std::vector<task_queue> queues_;
+  std::vector<std::thread> threads_;
   std::mutex sleep_mutex_;
   std::condition_variable wake_;
-
-  // Last, so the threads start after everything they use exists.
-  std::vector<std::thread> threads_;
+  std::atomic<bool> stopping_ = false;
 };
 
 namespace
@@ -333,9 +343,13 @@ auto thread_pool::impl_t::enqueue(detail::pool_task& task, const priority prio) 
   }
   if(sleepers_.load() > 0)
   {
-    // Taking the mutex orders this after a worker that is between checking
-    // the predicate and waiting, so the notification cannot fall in the gap.
-    const auto lock = std::scoped_lock{sleep_mutex_};
+    {
+      // Taking the mutex orders this after a worker that is between checking
+      // the predicate and waiting, so the notification cannot fall in the
+      // gap. Released before notifying, so the worker it wakes does not wake
+      // straight into a mutex still held here.
+      const auto lock = std::scoped_lock{sleep_mutex_};
+    }
     wake_.notify_one();
   }
 }
