@@ -186,9 +186,10 @@ public: // Methods
 
   ///
   /// What a pool's threads guarantee each other: they run in parallel.
+  /// \param tag The query asked, which selects this overload.
   /// \return stdexec::forward_progress_guarantee::parallel.
   ///
-  [[nodiscard]] static constexpr auto query(stdexec::get_forward_progress_guarantee_t /*tag*/) noexcept
+  [[nodiscard]] static constexpr auto query([[maybe_unused]] stdexec::get_forward_progress_guarantee_t tag) noexcept
     -> stdexec::forward_progress_guarantee;
 
   ///
@@ -228,17 +229,19 @@ public: // Structors
 public: // Methods
   ///
   /// The scheduler a successful completion happens on.
+  /// \param tag The query asked, which selects this overload.
   /// \return The scheduler.
   ///
-  [[nodiscard]] auto query(stdexec::get_completion_scheduler_t<stdexec::set_value_t> /*tag*/) const noexcept
-    -> pool_scheduler;
+  [[nodiscard]] auto query(
+    [[maybe_unused]] stdexec::get_completion_scheduler_t<stdexec::set_value_t> tag) const noexcept -> pool_scheduler;
 
   ///
   /// The scheduler a stopped completion happens on.
+  /// \param tag The query asked, which selects this overload.
   /// \return The scheduler.
   ///
-  [[nodiscard]] auto query(stdexec::get_completion_scheduler_t<stdexec::set_stopped_t> /*tag*/) const noexcept
-    -> pool_scheduler;
+  [[nodiscard]] auto query(
+    [[maybe_unused]] stdexec::get_completion_scheduler_t<stdexec::set_stopped_t> tag) const noexcept -> pool_scheduler;
 
 private: // Variables
   pool_scheduler scheduler_;
@@ -348,7 +351,7 @@ inline auto pool_scheduler::priority() const -> exec::priority
 
 ///
 ///
-constexpr auto pool_scheduler::query(stdexec::get_forward_progress_guarantee_t /*tag*/) noexcept
+constexpr auto pool_scheduler::query([[maybe_unused]] const stdexec::get_forward_progress_guarantee_t tag) noexcept
   -> stdexec::forward_progress_guarantee
 {
   return stdexec::forward_progress_guarantee::parallel;
@@ -371,15 +374,16 @@ inline pool_env::pool_env(const pool_scheduler& scheduler) noexcept
 
 ///
 ///
-inline auto pool_env::query(stdexec::get_completion_scheduler_t<stdexec::set_value_t> /*tag*/) const noexcept
-  -> pool_scheduler
+inline auto pool_env::query(
+  [[maybe_unused]] const stdexec::get_completion_scheduler_t<stdexec::set_value_t> tag) const noexcept -> pool_scheduler
 {
   return scheduler_;
 }
 
 ///
 ///
-inline auto pool_env::query(stdexec::get_completion_scheduler_t<stdexec::set_stopped_t> /*tag*/) const noexcept
+inline auto
+pool_env::query([[maybe_unused]] const stdexec::get_completion_scheduler_t<stdexec::set_stopped_t> tag) const noexcept
   -> pool_scheduler
 {
   return scheduler_;
