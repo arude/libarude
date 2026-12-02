@@ -34,6 +34,11 @@
 /// - arude/exec/scope_owner.hpp, scheduler_source.hpp: a base that queues a
 ///   class's work into a scope of its own, on an injected source of
 ///   schedulers.
+/// - arude/exec/strand.hpp: a scheduler adaptor that limits how much of the
+///   work scheduled through it runs at once; with a limit of 1, a strand that
+///   serialises it.
+/// - arude/exec/strand_source.hpp: a source of schedulers within one strand,
+///   so that a scope_owner's work runs serialised.
 ///
 /// \note stdexec declares a global namespace alias exec for its own
 /// extensions. Within namespace arude, exec means arude::exec; a consumer with
@@ -54,5 +59,7 @@
 #include "arude/exec/priority.hpp"
 #include "arude/exec/scheduler_source.hpp"
 #include "arude/exec/scope_owner.hpp"
+#include "arude/exec/strand.hpp"
+#include "arude/exec/strand_source.hpp"
 #include "arude/exec/thread_pool.hpp"
 // IWYU pragma: end_exports
