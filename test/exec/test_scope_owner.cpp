@@ -237,6 +237,41 @@ auto hidden::count() const -> int
   return impl().counter;
 }
 
+///
+/// A class whose ctor throws once its scope_owner base is built, before it has
+/// queued anything.
+///
+class failing final : private arude::exec::scope_owner<failing, source_ref<context>>
+{
+public:
+  ///
+  /// Ctor, which always throws.
+  /// \param ctx The context the base would queue on.
+  /// \throws std::runtime_error Always.
+  ///
+  explicit failing(context& ctx);
+  ~failing();
+  failing(const failing&) = delete;
+  failing(failing&&) = delete;
+  auto operator=(const failing&) -> failing& = delete;
+  auto operator=(failing&&) -> failing& = delete;
+};
+
+///
+///
+failing::failing(context& ctx)
+  : scope_owner{source_ref{ctx}}
+{
+  throw std::runtime_error{"failing to construct on purpose"};
+}
+
+///
+///
+failing::~failing()
+{
+  join_queued_work();
+}
+
 } // namespace
 
 TEST_CASE("A scope owner's queued work is joined before its members go", "[exec][scope_owner]")
@@ -332,4 +367,10 @@ TEST_CASE("A scope owner works beside a pimpl owner", "[exec][scope_owner]")
   owner.bump();
   owner.bump();
   CHECK(owner.count() == 2);
+}
+
+TEST_CASE("A scope owner whose deriving ctor throws lets the exception through", "[exec][scope_owner]")
+{
+  auto ctx = context{1};
+  REQUIRE_THROWS_AS(failing{ctx}, std::runtime_error);
 }

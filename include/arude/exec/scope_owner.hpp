@@ -15,6 +15,7 @@
 
 #include <stdexec/execution.hpp>
 
+#include <atomic>
 #include <concepts>
 #include <exception>
 #include <functional>
@@ -228,6 +229,8 @@ private: // Structors
 
   ///
   /// Dtor, which ends the process unless the scope was joined first.
+  /// The one exception is a deriving class whose ctor throws before it has
+  /// queued anything: its dtor never runs, and there is no work to join.
   /// \see the class description.
   ///
   ~scope_owner() noexcept;
@@ -245,6 +248,16 @@ private: // Methods
 private: // Variables
   TSource source_;
   joining_scope scope_;
+
+  // Whether the scope may hold work: set once anything is queued into it or
+  // it is handed out. Until then there is nothing a forgotten join could
+  // leave running.
+  std::atomic<bool> used_ = false;
+
+  // Exceptions in flight when this was built. More at destruction means it is
+  // being unwound, which is how a deriving class's throwing ctor destroys it:
+  // without running the deriving dtor, and so without the join.
+  int uncaught_at_construction_ = std::uncaught_exceptions();
 };
 
 } // namespace arude::exec
@@ -309,6 +322,7 @@ template<typename TSelf, scheduler_source_c TSource>
 auto scope_owner<TSelf, TSource>::queue(
   detail::queueable_c auto&& work, const priority prio, const std::source_location location) -> void
 {
+  used_.store(true, std::memory_order_relaxed);
   queue(scope_, std::forward<decltype(work)>(work), prio, location);
 }
 
@@ -336,6 +350,7 @@ auto scope_owner<TSelf, TSource>::join_queued_work() noexcept -> void
 template<typename TSelf, scheduler_source_c TSource>
 auto scope_owner<TSelf, TSource>::scope() -> joining_scope&
 {
+  used_.store(true, std::memory_order_relaxed);
   return scope_;
 }
 
@@ -360,7 +375,12 @@ scope_owner<TSelf, TSource>::scope_owner(TSource source) noexcept(std::is_nothro
 template<typename TSelf, scheduler_source_c TSource>
 scope_owner<TSelf, TSource>::~scope_owner() noexcept
 {
-  if(!scope_.is_joined())
+  // Unwound before anything was queued, as when the deriving class's ctor
+  // throws early, there is no work to outlive anything, and the scope's own
+  // dtor joins it empty. Every other unjoined end is the mistake this checks.
+  const auto unwound_unused =
+    std::uncaught_exceptions() > uncaught_at_construction_ && !used_.load(std::memory_order_relaxed);
+  if(!scope_.is_joined() && !unwound_unused)
   {
     detail::unjoined_scope_owner(type_name<TSelf>());
   }
