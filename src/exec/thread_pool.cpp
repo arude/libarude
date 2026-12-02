@@ -376,26 +376,36 @@ auto thread_pool::impl_t::work(const std::size_t index) noexcept -> void
 ///
 auto thread_pool::impl_t::next_task(const std::size_t index, std::size_t& taken) noexcept -> detail::pool_task*
 {
-  ++taken;
-  if(taken % low_priority_interval == 0)
+  auto* const task = [this, index, taken]() -> detail::pool_task*
   {
-    if(auto* const task = take(low_queue_))
+    // The next task taken is the one whose turn may go to low work. Only a
+    // task actually taken advances the count: a worker that wakes and finds
+    // nothing has not taken one.
+    if((taken + 1) % low_priority_interval == 0)
     {
-      return task;
+      if(auto* const low = take(low_queue_))
+      {
+        return low;
+      }
     }
-  }
-  if(auto* const task = take(queues_[index]))
-  {
-    return task;
-  }
-  for(auto offset = std::size_t{1}; offset < queues_.size(); ++offset)
-  {
-    if(auto* const task = take(queues_[(index + offset) % queues_.size()]))
+    if(auto* const own = take(queues_[index]))
     {
-      return task;
+      return own;
     }
+    for(auto offset = std::size_t{1}; offset < queues_.size(); ++offset)
+    {
+      if(auto* const stolen = take(queues_[(index + offset) % queues_.size()]))
+      {
+        return stolen;
+      }
+    }
+    return take(low_queue_);
+  }();
+  if(task != nullptr)
+  {
+    ++taken;
   }
-  return take(low_queue_);
+  return task;
 }
 
 ///

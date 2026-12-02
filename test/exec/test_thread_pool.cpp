@@ -265,8 +265,11 @@ TEST_CASE("Low work is not starved by normal work", "[exec][thread_pool]")
 
   const auto entries = log.entries();
   REQUIRE(entries.size() == static_cast<std::size_t>(normal_count) + 1);
+  // The gate was the worker's first task, and the low one is due as its
+  // low_priority_interval-th, after interval - 2 normal ones. Polls that found
+  // nothing, before the gate, must not have counted.
   const auto low_at = static_cast<std::size_t>(std::ranges::find(entries, low_entry) - entries.begin());
-  CHECK(low_at < thread_pool::low_priority_interval);
+  CHECK(low_at == thread_pool::low_priority_interval - 2);
 }
 
 TEST_CASE("Work whose stop was requested before it ran completes stopped", "[exec][thread_pool]")
