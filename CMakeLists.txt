@@ -436,6 +436,10 @@ if(BUILD_TESTING)
   # program is an ODR violation.
   list(FILTER test_sources EXCLUDE REGEX "/test/config/")
 
+  # test/exec_final shuts the process-wide execution context down for good,
+  # which in the main binary would take it away from every test after it.
+  list(FILTER test_sources EXCLUDE REGEX "/test/exec_final/")
+
   # test/module imports rather than includes, so it needs the module target and
   # is only built when that exists.
   list(FILTER test_sources EXCLUDE REGEX "/test/module/")
@@ -486,6 +490,15 @@ if(BUILD_TESTING)
     ${PROJECT_NAME}_test_runtime_error_base PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain
   )
   catch_discover_tests(${PROJECT_NAME}_test_runtime_error_base)
+
+  # A final shutdown of the process-wide execution context; see the filter
+  # above for why it is a binary of its own.
+  add_executable(${PROJECT_NAME}_test_exec_final test/exec_final/test_exec_final.cpp)
+  set_target_properties(${PROJECT_NAME}_test_exec_final PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                                                   CXX_STANDARD_REQUIRED ON
+                                                                   CXX_EXTENSIONS OFF)
+  target_link_libraries(${PROJECT_NAME}_test_exec_final PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain)
+  catch_discover_tests(${PROJECT_NAME}_test_exec_final)
 
   # The signals' default thread policy, built the other way round from the
   # library. The mismatch check in arude/sigslot/thread_policy.hpp means this
