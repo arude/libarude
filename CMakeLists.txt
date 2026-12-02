@@ -440,6 +440,10 @@ if(BUILD_TESTING)
   # which in the main binary would take it away from every test after it.
   list(FILTER test_sources EXCLUDE REGEX "/test/exec_final/")
 
+  # test/exec_terminate ends the process on purpose, which no test case in a
+  # shared binary can do.
+  list(FILTER test_sources EXCLUDE REGEX "/test/exec_terminate/")
+
   # test/module imports rather than includes, so it needs the module target and
   # is only built when that exists.
   list(FILTER test_sources EXCLUDE REGEX "/test/module/")
@@ -499,6 +503,21 @@ if(BUILD_TESTING)
                                                                    CXX_EXTENSIONS OFF)
   target_link_libraries(${PROJECT_NAME}_test_exec_final PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain)
   catch_discover_tests(${PROJECT_NAME}_test_exec_final)
+
+  # A scope_owner whose deriving class forgets the join must end the process.
+  # The program's terminate handler exits cleanly, so no platform reports a
+  # crash, and the test passes on the report naming the class: the message is
+  # the proof the check fired, where an exit code alone could have come from
+  # anywhere.
+  add_executable(${PROJECT_NAME}_test_exec_terminate test/exec_terminate/test_unjoined_scope_owner.cpp)
+  set_target_properties(${PROJECT_NAME}_test_exec_terminate PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                                                       CXX_STANDARD_REQUIRED ON
+                                                                       CXX_EXTENSIONS OFF)
+  target_link_libraries(${PROJECT_NAME}_test_exec_terminate PRIVATE ${PROJECT_NAME})
+  add_test(NAME exec_unjoined_scope_owner_terminates COMMAND ${PROJECT_NAME}_test_exec_terminate)
+  set_tests_properties(
+    exec_unjoined_scope_owner_terminates
+    PROPERTIES PASS_REGULAR_EXPRESSION "forgetful was destroyed without calling join_queued_work\\(\\)")
 
   # The signals' default thread policy, built the other way round from the
   # library. The mismatch check in arude/sigslot/thread_policy.hpp means this
