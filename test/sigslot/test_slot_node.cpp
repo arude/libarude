@@ -23,6 +23,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>

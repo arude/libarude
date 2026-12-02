@@ -30,6 +30,7 @@
 ///   default, which the ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT build option sets.
 ///
 
+// IWYU pragma: begin_exports
 #include "arude/sigslot/collector.hpp"
 #include "arude/sigslot/connection.hpp"
 #include "arude/sigslot/group.hpp"
@@ -38,6 +39,7 @@
 #include "arude/sigslot/sig.hpp"
 #include "arude/sigslot/thread_policy.hpp"
 #include "arude/sigslot/void_result.hpp"
+// IWYU pragma: end_exports
 
 ///
 /// Signals and slots: arude::sigslot::sig and what goes with it.
