@@ -142,6 +142,22 @@ CPMAddPackage(
   GITHUB_REPOSITORY NVIDIA/stdexec
   GIT_TAG main)
 
+# On Windows stdexec backs its parallel scheduler with the Windows thread pool,
+# which includes <windows.h> into every translation unit that includes
+# <stdexec/execution.hpp>, and with it the min and max macros: std::max then
+# fails to compile anywhere after it, in our sources and in a consumer's.
+# libarude does not use the parallel scheduler, so the definition is taken off
+# the target and stdexec falls back to its portable pool. Setting
+# STDEXEC_ENABLE_WINDOWS_THREAD_POOL off is not enough: stdexec adds the
+# definition whatever the option says.
+if(TARGET stdexec)
+  get_target_property(stdexec_definitions stdexec INTERFACE_COMPILE_DEFINITIONS)
+  if(stdexec_definitions)
+    list(REMOVE_ITEM stdexec_definitions STDEXEC_ENABLE_WINDOWS_THREAD_POOL)
+    set_property(TARGET stdexec PROPERTY INTERFACE_COMPILE_DEFINITIONS "${stdexec_definitions}")
+  endif()
+endif()
+
 # ---- Configuration support ----
 
 # Configuration support is part of libarude rather than an extra, so the option
