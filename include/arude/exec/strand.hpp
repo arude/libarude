@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <source_location>
 #include <type_traits>
 #include <utility>
@@ -236,6 +237,30 @@ private: // Typedefs
   using underlying_t =
     stdexec::connect_result_t<stdexec::schedule_result_t<TScheduler&>, strand_receiver<TScheduler, TReceiver>>;
 
+  ///
+  /// Converts to the operation's state on the scheduler underneath, so that
+  /// std::optional::emplace() builds that state in place: it can be neither
+  /// copied nor moved.
+  ///
+  struct connector final
+  {
+    strand_operation* operation; ///< The operation to connect.
+
+    ///
+    /// Connects the operation to the scheduler underneath.
+    /// \return The state, built where the conversion is used.
+    ///
+    // NOLINTNEXTLINE(google-explicit-constructor): implicit, so that emplace() can use it.
+    operator underlying_t() const noexcept;
+  };
+
+  // Connecting happens when the operation's turn comes, inside start(), which
+  // cannot report a failure.
+  static_assert(
+    noexcept(stdexec::connect(
+      stdexec::schedule(std::declval<TScheduler&>()), std::declval<strand_receiver<TScheduler, TReceiver>>())),
+    "A strand needs a scheduler whose schedule() and connect() do not throw.");
+
 private: // Methods
   ///
   /// Schedules the operation on the scheduler underneath; what the strand
@@ -257,8 +282,12 @@ private: // Variables
   TScheduler scheduler_;
   TReceiver receiver_;
 
-  // After the scheduler it is scheduled on, which it may refer to.
-  underlying_t underlying_;
+  // Connected only when the operation's turn comes, not in the ctor: the
+  // connection holds a pointer to this, and an operation state still being
+  // returned from connect() that points into itself is taken by the static
+  // analyser for the address of a temporary escaping. After the scheduler it
+  // is scheduled on, which it may refer to.
+  std::optional<underlying_t> underlying_;
 };
 
 } // namespace arude::exec::detail
@@ -364,6 +393,11 @@ public: // Methods
   /// pool's priorities with the same strand puts all of their work under the
   /// one limit; which priority the next operation in a slot was scheduled at
   /// only matters when the slot schedules it anew.
+  ///
+  /// The scheduler's schedule(), and connecting what it returns, must not
+  /// throw: an operation does both when its turn comes, from start(), which
+  /// cannot report a failure. Connecting a sender of the result fails to
+  /// compile where they may.
   ///
   /// \tparam TScheduler The scheduler's type.
   /// \param underlying The scheduler to run on.
@@ -624,7 +658,6 @@ strand_operation<TScheduler, TReceiver>::strand_operation(strand& owner, TSchedu
   , strand_{&owner}
   , scheduler_{std::move(scheduler)}
   , receiver_{std::move(receiver)}
-  , underlying_{stdexec::connect(stdexec::schedule(scheduler_), strand_receiver<TScheduler, TReceiver>{*this})}
 {
 }
 
@@ -641,7 +674,8 @@ auto strand_operation<TScheduler, TReceiver>::start() noexcept -> void
 template<typename TScheduler, typename TReceiver>
 auto strand_operation<TScheduler, TReceiver>::start_underlying(strand_task& task) noexcept -> void
 {
-  stdexec::start(static_cast<strand_operation&>(task).underlying_);
+  auto& self = static_cast<strand_operation&>(task);
+  stdexec::start(self.underlying_.emplace(connector{.operation = &self}));
 }
 
 ///
@@ -658,6 +692,14 @@ auto strand_operation<TScheduler, TReceiver>::complete(strand_task& task, const 
   {
     stdexec::set_value(std::move(self.receiver_));
   }
+}
+
+///
+///
+template<typename TScheduler, typename TReceiver>
+strand_operation<TScheduler, TReceiver>::connector::operator underlying_t() const noexcept
+{
+  return stdexec::connect(stdexec::schedule(operation->scheduler_), strand_receiver<TScheduler, TReceiver>{*operation});
 }
 
 } // namespace arude::exec::detail
