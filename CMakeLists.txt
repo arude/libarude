@@ -121,6 +121,27 @@ if(TARGET spdlog)
                                           CXX_EXTENSIONS OFF)
 endif()
 
+# ---- Execution ----
+
+# arude/exec/ is built on stdexec, NVIDIA's reference implementation of the
+# C++26 std::execution, and is part of the library, so stdexec is fetched as
+# unconditionally as magic_enum. It is header-only and nothing of it is
+# compiled here.
+#
+# It tracks the default branch rather than a release: the only release tag is
+# far older than the counting scopes this library uses, and the API is still
+# moving towards the standard. That makes a fresh fetch unreproducible. CPM
+# reuses a cached copy rather than fetching the branch again, so "newest" means
+# newest when the cache was filled; clear the cache entry to move it on.
+set(STDEXEC_BUILD_TESTS OFF)
+set(STDEXEC_BUILD_EXAMPLES OFF)
+set(STDEXEC_INSTALL OFF)
+
+CPMAddPackage(
+  NAME stdexec
+  GITHUB_REPOSITORY NVIDIA/stdexec
+  GIT_TAG main)
+
 # ---- Configuration support ----
 
 # Configuration support is part of libarude rather than an extra, so the option
@@ -284,6 +305,11 @@ endif()
 # PUBLIC for the same reason: magic_enum is header-only, and a header of ours
 # that includes it puts it on every consumer's include path too.
 target_link_libraries(${PROJECT_NAME} PUBLIC magic_enum::magic_enum)
+
+# PUBLIC for the same reason again: the headers in arude/exec/ are senders and
+# schedulers, which are templates a consumer instantiates. The target also
+# carries the threading library the thread pool needs.
+target_link_libraries(${PROJECT_NAME} PUBLIC STDEXEC::stdexec)
 
 # PUBLIC for the same reason: the headers in arude/config/ include reflect-cpp's,
 # so a consumer compiles them itself and links what they compile. toml++ is named

@@ -98,11 +98,12 @@ CheckOptions:
 
   # The third-party libraries are included through their documented umbrella
   # headers, which is their interface; the check would otherwise ask for their
-  # internal headers instead. bits/ is libstdc++'s internals, where the check's
+  # internal headers instead. stdexec's are the worst case: everything it
+  # declares lives under stdexec/__detail/, which is not meant to be included. bits/ is libstdc++'s internals, where the check's
   # standard library map is incomplete, std::chrono::days among them. Our own
   # umbrella headers say what they export with IWYU pragmas instead.
   - key: misc-include-cleaner.IgnoreHeaders
-    value: 'bits/.*;benchmark/.*;catch2/.*;openssl/.*;rfl/.*;rfl\.hpp;spdlog/.*;toml\+\+/.*'
+    value: 'bits/.*;benchmark/.*;catch2/.*;exec/.*;openssl/.*;rfl/.*;rfl\.hpp;spdlog/.*;stdexec/.*;toml\+\+/.*'
 
   # snake_case throughout, per docs/cpp-conventions.md.
   - key: readability-identifier-naming.NamespaceCase
