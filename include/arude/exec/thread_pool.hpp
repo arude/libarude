@@ -79,8 +79,12 @@ public: // Structors
   /// Dtor, which stops the threads after the task each is running, joins
   /// them, and completes everything still queued with set_stopped().
   ///
-  /// Work queued while this runs is completed the same way, on the thread
-  /// that queued it. Must not be called from one of the pool's own threads.
+  /// Work the pool's own threads queue while they finish is completed the
+  /// same way, here, after they are joined; anything queued once a queue has
+  /// been drained completes stopped at once, on the thread that queued it.
+  /// Other threads must not queue on the pool once this has begun, as with
+  /// any object being destroyed. Must not be called from one of the pool's
+  /// own threads.
   ///
   ~thread_pool() noexcept;
 

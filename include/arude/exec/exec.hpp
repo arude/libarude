@@ -70,12 +70,16 @@ auto start(
 /// Shuts the process-wide context down: closes its scope, stops the work in
 /// it that has not run, waits for the rest, and then stops and joins the pool.
 ///
-/// This is the only way to request the global scope's stop. While it waits,
-/// scheduler() and scope_token() still answer, so running work can finish
-/// what it is doing; work spawned in that time is dropped, and work scheduled
-/// on the pool completes stopped. Once it returns, every scheduler and token
-/// handed out before is invalid. Calling it when nothing is running does
-/// nothing beyond recording the kind.
+/// This is the only way to request the global scope's stop. It happens in two
+/// steps. While the scope is being joined, scheduler() and scope_token() still
+/// answer and the pool runs as before, so running work can finish what it is
+/// doing: work spawned into the closed scope is dropped, and work scheduled on
+/// the pool outside the scope runs normally. Then the pool is torn down, from
+/// which point scheduler() and scope_token() throw, and whatever the pool
+/// still holds completes stopped, as its dtor documents. Work outside the
+/// scope that is still running then is waited for. Once it returns, every
+/// scheduler and token handed out before is invalid. Calling it when nothing
+/// is running does nothing beyond recording the kind.
 ///
 /// If the process exits without calling it, the static's dtor does, so that
 /// work still in the scope is stopped rather than the scope ending the
