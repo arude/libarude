@@ -11,6 +11,7 @@
 #include "arude/exception.hpp"
 #include "arude/exec/pool_scheduler.hpp"
 #include "arude/exec/priority.hpp"
+#include "arude/exec/thread_pool.hpp"
 
 #include <stdexec/execution.hpp>
 
@@ -48,6 +49,20 @@ auto context::scheduler(const priority prio) -> pool_scheduler
 auto context::scope_token() -> stdexec::counting_scope::token
 {
   return scope_.get_token();
+}
+
+///
+///
+auto context::pool() -> thread_pool&
+{
+  return pool_;
+}
+
+///
+///
+auto context::pool() const -> const thread_pool&
+{
+  return pool_;
 }
 
 ///

@@ -20,6 +20,7 @@
 #include "arude/exec/context.hpp"
 #include "arude/exec/pool_scheduler.hpp"
 #include "arude/exec/priority.hpp"
+#include "arude/exec/thread_pool.hpp"
 
 #include <stdexec/execution.hpp>
 
@@ -99,6 +100,14 @@ private:
 
   std::mutex context_mutex_;
   std::unique_ptr<context> context_;
+
+  // The pool being torn down, from the moment its context is taken out of
+  // context_ until it has joined its threads. Its workers are still running
+  // their last tasks then, and one asking for a shutdown has to be refused
+  // like any other worker, or it waits on lifecycle_mutex_ for the teardown
+  // that is waiting for it. Only ever compared, never called through: the
+  // pool is being destroyed.
+  const thread_pool* stopping_ = nullptr;
 };
 
 ///
@@ -136,7 +145,8 @@ auto global_state::shutdown(const shutdown_kind kind, const std::source_location
   // this very thread's work, and would never let go of it.
   {
     const auto context_lock = std::scoped_lock{context_mutex_};
-    if(context_ != nullptr && context_->is_worker_thread())
+    const auto* const caller = thread_pool::current();
+    if(caller != nullptr && (caller == stopping_ || (context_ != nullptr && caller == &context_->pool())))
     {
       throw exception<void>{"arude: exec::shutdown(): called from one of the context's own threads.", location};
     }
@@ -195,10 +205,13 @@ auto global_state::stop() noexcept -> void
   {
     const auto context_lock = std::scoped_lock{context_mutex_};
     stopped = std::move(context_);
+    stopping_ = &stopped->pool();
   }
-  // Destroyed here, outside the lock: the pool's dtor joins its threads, and
-  // their last tasks may still be asking for a scheduler.
+  // Destroyed outside the lock: the pool's dtor joins its threads, and their
+  // last tasks may still be asking for a scheduler or for a shutdown.
   stopped = nullptr;
+  const auto context_lock = std::scoped_lock{context_mutex_};
+  stopping_ = nullptr;
 }
 
 ///

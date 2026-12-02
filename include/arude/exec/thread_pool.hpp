@@ -120,6 +120,14 @@ public: // Methods
   [[nodiscard]] auto thread_count() const -> std::size_t;
 
   ///
+  /// The pool the calling thread works for.
+  /// \return The pool, or nullptr on a thread that is not a pool's worker.
+  ///         Valid to compare until the pool's dtor has returned, and to use
+  ///         only while the pool is alive.
+  ///
+  [[nodiscard]] static auto current() -> const thread_pool*;
+
+  ///
   /// Whether the calling thread is one of this pool's.
   /// \return True on one of the pool's threads.
   ///

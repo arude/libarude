@@ -158,11 +158,12 @@ class thread_pool::impl_t final
 public:
   ///
   /// Ctor, which starts the threads.
+  /// \param owner The pool this implements, which the workers report as theirs.
   /// \param thread_count The number of threads, at least 1.
   /// \throws std::system_error If a thread cannot be started, after stopping
   ///         those that were.
   ///
-  explicit impl_t(std::size_t thread_count);
+  impl_t(const thread_pool& owner, std::size_t thread_count);
 
   ///
   /// Dtor, which stops and joins the threads and completes what is left as
@@ -223,6 +224,8 @@ private:
   ///
   static auto drain(task_queue& queue) noexcept -> void;
 
+  const thread_pool* owner_;
+
   // Sized once, and never resized: a task_queue cannot be moved.
   std::vector<task_queue> queues_;
   task_queue low_queue_;
@@ -249,8 +252,8 @@ namespace
 ///
 struct worker_identity final
 {
-  const thread_pool::impl_t* pool = nullptr; ///< Null on every thread that is not a worker.
-  std::size_t index = 0;                     ///< The worker's own queue.
+  const thread_pool* pool = nullptr; ///< Null on every thread that is not a worker.
+  std::size_t index = 0;             ///< The worker's own queue.
 };
 
 ///
@@ -267,8 +270,9 @@ auto current_worker() noexcept -> worker_identity&
 
 ///
 ///
-thread_pool::impl_t::impl_t(const std::size_t thread_count)
-  : queues_(thread_count)
+thread_pool::impl_t::impl_t(const thread_pool& owner, const std::size_t thread_count)
+  : owner_{&owner}
+  , queues_(thread_count)
 {
   threads_.reserve(thread_count);
   try
@@ -307,7 +311,7 @@ auto thread_pool::impl_t::enqueue(detail::pool_task& task, const priority prio) 
     {
       return low_queue_;
     }
-    if(const auto& worker = current_worker(); worker.pool == this)
+    if(const auto& worker = current_worker(); worker.pool == owner_)
     {
       return queues_[worker.index];
     }
@@ -347,14 +351,14 @@ auto thread_pool::impl_t::thread_count() const noexcept -> std::size_t
 ///
 auto thread_pool::impl_t::is_worker_thread() const noexcept -> bool
 {
-  return current_worker().pool == this;
+  return current_worker().pool == owner_;
 }
 
 ///
 ///
 auto thread_pool::impl_t::work(const std::size_t index) noexcept -> void
 {
-  current_worker() = worker_identity{.pool = this, .index = index};
+  current_worker() = worker_identity{.pool = owner_, .index = index};
   auto taken = std::size_t{0};
   while(!stopping_.load(std::memory_order_acquire))
   {
@@ -455,7 +459,7 @@ auto thread_pool::impl_t::drain(task_queue& queue) noexcept -> void
 ///
 ///
 thread_pool::thread_pool(const std::size_t thread_count, const std::source_location location)
-  : pimpl_owner{std::make_unique<impl_t>(checked_thread_count(thread_count, location))}
+  : pimpl_owner{std::make_unique<impl_t>(*this, checked_thread_count(thread_count, location))}
 {
 }
 
@@ -475,6 +479,13 @@ auto thread_pool::scheduler(const priority prio) -> pool_scheduler
 auto thread_pool::thread_count() const -> std::size_t
 {
   return impl().thread_count();
+}
+
+///
+///
+auto thread_pool::current() -> const thread_pool*
+{
+  return current_worker().pool;
 }
 
 ///

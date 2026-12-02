@@ -153,3 +153,42 @@ TEST_CASE("Shutting the global context down stops the work in its scope", "[exec
   CHECK(released);
   CHECK_FALSE(ran);
 }
+
+TEST_CASE("A shutdown from a worker during the pool's teardown is refused", "[exec][global]")
+{
+  const auto guard = shutdown_guard{};
+  arude::exec::start(1);
+
+  // Work outside the global scope, which the scope's join does not wait for:
+  // it is still running when the pool is torn down, and asks for a shutdown
+  // then. Refused, it finishes; let through, it would wait for the teardown
+  // that is waiting for it.
+  auto own_scope = stdexec::counting_scope{};
+  auto entered = std::atomic<bool>{false};
+  auto threw = std::atomic<bool>{false};
+  stdexec::spawn(
+    stdexec::schedule(arude::exec::scheduler()) | stdexec::then(
+                                                    [&entered, &threw]() noexcept -> void
+                                                    {
+                                                      entered = true;
+                                                      entered.notify_all();
+                                                      while(arude::exec::is_running())
+                                                      {
+                                                        std::this_thread::yield();
+                                                      }
+                                                      try
+                                                      {
+                                                        arude::exec::shutdown();
+                                                      }
+                                                      catch(const arude::exception_base&)
+                                                      {
+                                                        threw = true;
+                                                      }
+                                                    }),
+    own_scope.get_token());
+  entered.wait(false);
+
+  arude::exec::shutdown();
+  std::ignore = stdexec::sync_wait(own_scope.join());
+  CHECK(threw);
+}

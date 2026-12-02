@@ -98,6 +98,18 @@ public: // Methods
   [[nodiscard]] auto scope_token() -> stdexec::counting_scope::token;
 
   ///
+  /// The context's pool.
+  /// \return The pool, valid as long as the context is.
+  ///
+  [[nodiscard]] auto pool() -> thread_pool&;
+
+  ///
+  /// The context's pool.
+  /// \return The pool, valid as long as the context is.
+  ///
+  [[nodiscard]] auto pool() const -> const thread_pool&;
+
+  ///
   /// Whether the calling thread is one of the pool's.
   /// \return True on one of the pool's threads.
   ///
