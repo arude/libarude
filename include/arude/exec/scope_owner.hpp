@@ -119,7 +119,8 @@ namespace arude::exec::scope_owner_ // Protection from unintended ADL.
 ///
 /// \tparam TSelf The deriving class, named when its dtor forgets the join.
 /// \tparam TSource Where schedulers come from: the process-wide context by
-///         default, or a source_ref to a context or pool the class is given.
+///         default, a source_ref to a context or pool the class is given, or
+///         a strand_source, to limit how much of the work runs at once.
 ///
 /// \note A class further down that queues work using members of its own has
 /// to call join_queued_work() first in its own dtor too. A second call is
@@ -231,6 +232,16 @@ private: // Structors
   /// \param source Where schedulers come from.
   ///
   explicit scope_owner(TSource source) noexcept(std::is_nothrow_move_constructible_v<TSource>);
+
+  ///
+  /// Ctor that builds the source in place, for one that cannot be moved, such
+  /// as a strand_source.
+  /// \param tag Selects this ctor.
+  /// \param args What the source's ctor takes.
+  /// \throws What the source's ctor throws.
+  ///
+  explicit scope_owner(std::in_place_t tag, auto&&... args)
+    requires std::constructible_from<TSource, decltype(args)...>;
 
   ///
   /// Dtor, which ends the process unless the scope was joined first.
@@ -366,6 +377,15 @@ auto scope_owner<TSelf, TSource>::source() -> TSource&
 template<typename TSelf, scheduler_source_c TSource>
 scope_owner<TSelf, TSource>::scope_owner(TSource source) noexcept(std::is_nothrow_move_constructible_v<TSource>)
   : source_{std::move(source)}
+{
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+scope_owner<TSelf, TSource>::scope_owner([[maybe_unused]] const std::in_place_t tag, auto&&... args)
+  requires std::constructible_from<TSource, decltype(args)...>
+  : source_(std::forward<decltype(args)>(args)...)
 {
 }
 

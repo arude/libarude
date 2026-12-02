@@ -18,6 +18,7 @@
 #include "arude/exec/priority.hpp"
 #include "arude/exec/scheduler_source.hpp"
 #include "arude/exec/scope_owner.hpp"
+#include "arude/exec/strand_source.hpp"
 #include "arude/exec/thread_pool.hpp"
 #include "arude/pimpl_owner.hpp"
 #include "test/helpers/exec_shutdown_guard.hpp"
@@ -26,7 +27,9 @@
 #include <stdexec/execution.hpp>
 
 #include <atomic>
+#include <cstddef>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
@@ -45,6 +48,8 @@ static_assert(arude::exec::scheduler_source_c<context>);
 static_assert(arude::exec::scheduler_source_c<arude::exec::global_source>);
 static_assert(arude::exec::scheduler_source_c<source_ref<context>>);
 static_assert(!arude::exec::scheduler_source_c<int>);
+static_assert(arude::exec::scheduler_source_c<arude::exec::strand_source<>>);
+static_assert(arude::exec::scheduler_source_c<arude::exec::strand_source<source_ref<context>>>);
 
 ///
 /// Waits until a flag is raised, for work that runs elsewhere.
@@ -301,6 +306,157 @@ concept forwarder_queues_c = requires(forwarder& owner, T&& work) { owner.queue(
 static_assert(!forwarder_queues_c<move_only_call&>);
 static_assert(forwarder_queues_c<move_only_call>);
 
+///
+/// A class whose queued work runs within a strand of its own, and which
+/// records how much of it ran at once.
+///
+class tally final : private arude::exec::scope_owner<tally, arude::exec::strand_source<source_ref<context>>>
+{
+public:
+  ///
+  /// Ctor.
+  /// \param ctx The context to queue on.
+  /// \param limit How much of the work may run at once.
+  ///
+  tally(context& ctx, std::size_t limit);
+
+  tally(const tally&) = delete;
+  tally(tally&&) = delete;
+  auto operator=(const tally&) -> tally& = delete;
+  auto operator=(tally&&) -> tally& = delete;
+
+  ///
+  /// Joins the queued work.
+  ///
+  ~tally();
+
+  ///
+  /// Queues work, alternating between the priorities.
+  /// \param count How many pieces.
+  /// \param record_order Whether each piece appends its index to order(),
+  ///        which only a limit of 1 makes safe.
+  ///
+  auto queue_work(int count, bool record_order) -> void;
+
+  ///
+  /// The most pieces that ever ran at once.
+  /// \return The high-water mark.
+  ///
+  [[nodiscard]] auto peak() const -> std::size_t;
+
+  ///
+  /// The indices recorded, in the order the work ran.
+  /// \return The indices.
+  ///
+  [[nodiscard]] auto order() const -> const std::vector<int>&;
+
+  ///
+  /// Waits until every piece queued so far has run, since the join would stop
+  /// those that have not.
+  /// \param count How many pieces were queued.
+  ///
+  auto wait_for_work(int count) const -> void;
+
+  using scope_owner::join_queued_work;
+
+private:
+  std::atomic<int> done_ = 0;
+  std::atomic<std::size_t> running_ = 0;
+  std::atomic<std::size_t> peak_ = 0;
+  std::vector<int> order_; // Touched by one piece at a time, which is the point.
+};
+
+///
+///
+tally::tally(context& ctx, const std::size_t limit)
+  : scope_owner{std::in_place, source_ref{ctx}, limit}
+{
+}
+
+///
+///
+tally::~tally()
+{
+  join_queued_work();
+}
+
+///
+///
+auto tally::queue_work(const int count, const bool record_order) -> void
+{
+  for(auto index = 0; index < count; ++index)
+  {
+    queue(
+      [this, index, record_order]() noexcept -> void
+      {
+        const auto now = running_.fetch_add(1) + 1;
+        auto seen = peak_.load();
+        while(seen < now && !peak_.compare_exchange_weak(seen, now)) {}
+        if(record_order)
+        {
+          order_.push_back(index);
+        }
+        std::this_thread::yield();
+        running_.fetch_sub(1);
+        ++done_;
+      },
+      index % 2 == 0 ? priority::normal : priority::low);
+  }
+}
+
+///
+///
+auto tally::peak() const -> std::size_t
+{
+  return peak_.load();
+}
+
+///
+///
+auto tally::order() const -> const std::vector<int>&
+{
+  return order_;
+}
+
+///
+///
+auto tally::wait_for_work(const int count) const -> void
+{
+  while(done_ < count)
+  {
+    std::this_thread::yield();
+  }
+}
+
+///
+/// A class whose queued work runs serialised on the process-wide context.
+///
+class serial_forwarder final : private arude::exec::scope_owner<serial_forwarder, arude::exec::strand_source<>>
+{
+public:
+  serial_forwarder() = default;
+  serial_forwarder(const serial_forwarder&) = delete;
+  serial_forwarder(serial_forwarder&&) = delete;
+  auto operator=(const serial_forwarder&) -> serial_forwarder& = delete;
+  auto operator=(serial_forwarder&&) -> serial_forwarder& = delete;
+
+  ///
+  /// Joins the queued work.
+  ///
+  ~serial_forwarder();
+
+  using scope_owner::join_queued_work;
+  using scope_owner::queue;
+  using scope_owner::source;
+};
+
+///
+///
+serial_forwarder::~serial_forwarder()
+{
+  join_queued_work();
+}
+
 } // namespace
 
 TEST_CASE("A scope owner's queued work is joined before its members go", "[exec][scope_owner]")
@@ -401,4 +557,45 @@ TEST_CASE("A scope owner whose deriving ctor throws lets the exception through",
 {
   auto ctx = context{1};
   REQUIRE_THROWS_AS(failing{ctx}, std::runtime_error);
+}
+
+TEST_CASE("A scope owner with a strand source runs its work serialised, in order", "[exec][scope_owner][strand]")
+{
+  static constexpr auto task_count = 300;
+
+  auto ctx = context{4};
+  auto owner = tally{ctx, 1};
+  owner.queue_work(task_count, true);
+  owner.wait_for_work(task_count);
+  owner.join_queued_work();
+
+  auto expected = std::vector<int>(task_count);
+  std::ranges::iota(expected, 0);
+  CHECK(owner.peak() == 1);
+  CHECK(owner.order() == expected);
+}
+
+TEST_CASE("A scope owner with a strand source keeps to its limit", "[exec][scope_owner][strand]")
+{
+  auto ctx = context{4};
+  auto owner = tally{ctx, 2};
+  owner.queue_work(300, false);
+  owner.wait_for_work(300);
+  owner.join_queued_work();
+  CHECK(owner.peak() <= 2);
+}
+
+TEST_CASE("A strand source on the global context defaults to a strand of one", "[exec][scope_owner][strand]")
+{
+  const auto guard = test_helpers::exec_shutdown_guard{};
+  arude::exec::start(2);
+  {
+    auto owner = serial_forwarder{};
+    CHECK(owner.source().limit() == 1);
+
+    auto ran = std::atomic<bool>{false};
+    owner.queue([&ran]() noexcept -> void { ran = true; }, priority::low);
+    wait_for(ran);
+  }
+  arude::exec::shutdown();
 }
