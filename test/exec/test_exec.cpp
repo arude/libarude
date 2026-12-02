@@ -34,12 +34,19 @@ class shutdown_guard final
 {
 public:
   shutdown_guard() = default;
-  ~shutdown_guard() noexcept { arude::exec::shutdown(); }
+  ~shutdown_guard() noexcept;
   shutdown_guard(const shutdown_guard&) = delete;
   shutdown_guard(shutdown_guard&&) = delete;
   auto operator=(const shutdown_guard&) -> shutdown_guard& = delete;
   auto operator=(shutdown_guard&&) -> shutdown_guard& = delete;
 };
+
+///
+///
+shutdown_guard::~shutdown_guard() noexcept
+{
+  arude::exec::shutdown();
+}
 
 } // namespace
 

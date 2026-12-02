@@ -18,6 +18,7 @@
 #include <concepts>
 #include <exception>
 #include <functional>
+#include <source_location>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -161,11 +162,15 @@ protected: // Methods
   /// \param work A sender, which starts on the scheduler, or a callable
   ///        taking nothing, which is called there. Its result is discarded.
   /// \param prio The priority to run it at.
+  /// \param location The call site a failure reports. Left to its default.
   /// \throws What the source throws when asked for a scheduler: for
   ///         global_source, arude::exception if the process-wide context is
   ///         not running.
   ///
-  auto queue(detail::queueable_c auto&& work, priority prio = priority::normal) -> void;
+  auto queue(
+    detail::queueable_c auto&& work,
+    priority prio = priority::normal,
+    std::source_location location = std::source_location::current()) -> void;
 
   ///
   /// Queues work into a scope of the caller's.
@@ -176,9 +181,14 @@ protected: // Methods
   /// \param scope The scope the work joins.
   /// \param work A sender or a callable, as for the overload above.
   /// \param prio The priority to run it at.
+  /// \param location The call site a failure reports. Left to its default.
   /// \throws What the source throws, as for the overload above.
   ///
-  auto queue(joining_scope& scope, detail::queueable_c auto&& work, priority prio = priority::normal) -> void;
+  auto queue(
+    joining_scope& scope,
+    detail::queueable_c auto&& work,
+    priority prio = priority::normal,
+    std::source_location location = std::source_location::current()) -> void;
 
   ///
   /// Stops the work in this base's scope that has not run, and waits for
@@ -193,13 +203,13 @@ protected: // Methods
   /// This base's scope, for its token or to request its stop.
   /// \return The scope.
   ///
-  [[nodiscard]] auto scope() noexcept -> joining_scope&;
+  [[nodiscard]] auto scope() -> joining_scope&;
 
   ///
   /// Where schedulers come from.
   /// \return The source.
   ///
-  [[nodiscard]] auto source() noexcept -> TSource&;
+  [[nodiscard]] auto source() -> TSource&;
 
 private: // Structors
   ///
@@ -221,6 +231,16 @@ private: // Structors
   /// \see the class description.
   ///
   ~scope_owner() noexcept;
+
+private: // Methods
+  ///
+  /// A scheduler from the source, handing it the call site where it takes
+  /// one, as global_source does.
+  /// \param prio The priority to queue at.
+  /// \param location The call site a failure reports.
+  /// \return The scheduler.
+  ///
+  [[nodiscard]] auto scheduler_for(priority prio, std::source_location location) -> decltype(auto);
 
 private: // Variables
   TSource source_;
@@ -286,6 +306,50 @@ namespace arude::exec
 ///
 ///
 template<typename TSelf, scheduler_source_c TSource>
+auto scope_owner<TSelf, TSource>::queue(
+  detail::queueable_c auto&& work, const priority prio, const std::source_location location) -> void
+{
+  queue(scope_, std::forward<decltype(work)>(work), prio, location);
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+auto scope_owner<TSelf, TSource>::queue(
+  joining_scope& scope, detail::queueable_c auto&& work, const priority prio, const std::source_location location)
+  -> void
+{
+  stdexec::spawn(
+    detail::make_queued<TSelf>(scheduler_for(prio, location), std::forward<decltype(work)>(work)), scope.token());
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+auto scope_owner<TSelf, TSource>::join_queued_work() noexcept -> void
+{
+  scope_.join();
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+auto scope_owner<TSelf, TSource>::scope() -> joining_scope&
+{
+  return scope_;
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+auto scope_owner<TSelf, TSource>::source() -> TSource&
+{
+  return source_;
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
 scope_owner<TSelf, TSource>::scope_owner(TSource source) noexcept(std::is_nothrow_move_constructible_v<TSource>)
   : source_{std::move(source)}
 {
@@ -305,43 +369,17 @@ scope_owner<TSelf, TSource>::~scope_owner() noexcept
 ///
 ///
 template<typename TSelf, scheduler_source_c TSource>
-auto scope_owner<TSelf, TSource>::queue(detail::queueable_c auto&& work, const priority prio) -> void
+auto scope_owner<TSelf, TSource>::scheduler_for(const priority prio, const std::source_location location)
+  -> decltype(auto)
 {
-  queue(scope_, std::forward<decltype(work)>(work), prio);
-}
-
-///
-///
-template<typename TSelf, scheduler_source_c TSource>
-auto scope_owner<TSelf, TSource>::queue(joining_scope& scope, detail::queueable_c auto&& work, const priority prio)
-  -> void
-{
-  stdexec::spawn(
-    detail::make_queued<TSelf>(source_.scheduler(prio), std::forward<decltype(work)>(work)), scope.token());
-}
-
-///
-///
-template<typename TSelf, scheduler_source_c TSource>
-auto scope_owner<TSelf, TSource>::join_queued_work() noexcept -> void
-{
-  scope_.join();
-}
-
-///
-///
-template<typename TSelf, scheduler_source_c TSource>
-auto scope_owner<TSelf, TSource>::scope() noexcept -> joining_scope&
-{
-  return scope_;
-}
-
-///
-///
-template<typename TSelf, scheduler_source_c TSource>
-auto scope_owner<TSelf, TSource>::source() noexcept -> TSource&
-{
-  return source_;
+  if constexpr(requires { source_.scheduler(prio, location); })
+  {
+    return source_.scheduler(prio, location);
+  }
+  else
+  {
+    return source_.scheduler(prio);
+  }
 }
 
 } // namespace arude::exec

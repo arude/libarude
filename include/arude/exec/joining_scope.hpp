@@ -87,7 +87,7 @@ public: // Methods
   ///
   /// \return The token, valid as long as the scope is.
   ///
-  [[nodiscard]] auto token() noexcept -> stdexec::counting_scope::token;
+  [[nodiscard]] auto token() -> stdexec::counting_scope::token;
 
   ///
   /// Requests a stop for the work in the scope, without waiting for it.
@@ -96,7 +96,7 @@ public: // Methods
   /// is running sees the request through its stop token. The scope still
   /// accepts new work, which starts out stopped.
   ///
-  auto request_stop() noexcept -> void;
+  auto request_stop() -> void;
 
   ///
   /// Closes the scope, requests a stop for the work in it, and waits until
@@ -111,7 +111,7 @@ public: // Methods
   /// Whether join() has completed.
   /// \return True once the scope has been joined.
   ///
-  [[nodiscard]] auto is_joined() const noexcept -> bool;
+  [[nodiscard]] auto is_joined() const -> bool;
 
 private: // Variables
   stdexec::counting_scope scope_;

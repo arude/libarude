@@ -47,33 +47,41 @@ public:
   /// \param pool The pool to block.
   /// \param scope The scope the task is spawned into.
   ///
-  gate(thread_pool& pool, stdexec::counting_scope& scope)
-  {
-    stdexec::spawn(
-      stdexec::schedule(pool.scheduler()) | stdexec::then(
-                                              [this]() noexcept -> void
-                                              {
-                                                entered_ = true;
-                                                entered_.notify_all();
-                                                open_.wait(false);
-                                              }),
-      scope.get_token());
-    entered_.wait(false);
-  }
+  gate(thread_pool& pool, stdexec::counting_scope& scope);
 
   ///
   /// Lets the worker go on.
   ///
-  auto open() -> void
-  {
-    open_ = true;
-    open_.notify_all();
-  }
+  auto open() -> void;
 
 private:
   std::atomic<bool> entered_ = false;
   std::atomic<bool> open_ = false;
 };
+
+///
+///
+gate::gate(thread_pool& pool, stdexec::counting_scope& scope)
+{
+  stdexec::spawn(
+    stdexec::schedule(pool.scheduler()) | stdexec::then(
+                                            [this]() noexcept -> void
+                                            {
+                                              entered_ = true;
+                                              entered_.notify_all();
+                                              open_.wait(false);
+                                            }),
+    scope.get_token());
+  entered_.wait(false);
+}
+
+///
+///
+auto gate::open() -> void
+{
+  open_ = true;
+  open_.notify_all();
+}
 
 ///
 /// Records the order tasks ran in.
@@ -85,26 +93,34 @@ public:
   /// Appends an entry.
   /// \param entry What ran.
   ///
-  auto add(const int entry) -> void
-  {
-    const auto lock = std::scoped_lock{mutex_};
-    entries_.push_back(entry);
-  }
+  auto add(int entry) -> void;
 
   ///
   /// The entries so far.
   /// \return A copy of them.
   ///
-  [[nodiscard]] auto entries() -> std::vector<int>
-  {
-    const auto lock = std::scoped_lock{mutex_};
-    return entries_;
-  }
+  [[nodiscard]] auto entries() -> std::vector<int>;
 
 private:
   std::mutex mutex_;
   std::vector<int> entries_;
 };
+
+///
+///
+auto journal::add(const int entry) -> void
+{
+  const auto lock = std::scoped_lock{mutex_};
+  entries_.push_back(entry);
+}
+
+///
+///
+auto journal::entries() -> std::vector<int>
+{
+  const auto lock = std::scoped_lock{mutex_};
+  return entries_;
+}
 
 ///
 /// Spawns a task that records entry into the journal.

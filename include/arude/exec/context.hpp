@@ -84,7 +84,7 @@ public: // Methods
   /// \param prio The priority to queue at.
   /// \return The scheduler, valid as long as the context is.
   ///
-  [[nodiscard]] auto scheduler(priority prio = priority::normal) noexcept -> pool_scheduler;
+  [[nodiscard]] auto scheduler(priority prio = priority::normal) -> pool_scheduler;
 
   ///
   /// The token of the context's scope, for stdexec::spawn and its relatives.
@@ -95,13 +95,13 @@ public: // Methods
   ///
   /// \return The token, valid as long as the context is.
   ///
-  [[nodiscard]] auto scope_token() noexcept -> stdexec::counting_scope::token;
+  [[nodiscard]] auto scope_token() -> stdexec::counting_scope::token;
 
   ///
   /// Whether the calling thread is one of the pool's.
   /// \return True on one of the pool's threads.
   ///
-  [[nodiscard]] auto is_worker_thread() const noexcept -> bool;
+  [[nodiscard]] auto is_worker_thread() const -> bool;
 
   ///
   /// Closes the scope to new work, requests a stop for the work in it, and

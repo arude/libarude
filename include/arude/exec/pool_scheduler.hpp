@@ -182,17 +182,14 @@ public: // Methods
   /// The priority this scheduler queues at.
   /// \return The priority.
   ///
-  [[nodiscard]] auto priority() const noexcept -> exec::priority;
+  [[nodiscard]] auto priority() const -> exec::priority;
 
   ///
   /// What a pool's threads guarantee each other: they run in parallel.
   /// \return stdexec::forward_progress_guarantee::parallel.
   ///
   [[nodiscard]] static constexpr auto query(stdexec::get_forward_progress_guarantee_t /*tag*/) noexcept
-    -> stdexec::forward_progress_guarantee
-  {
-    return stdexec::forward_progress_guarantee::parallel;
-  }
+    -> stdexec::forward_progress_guarantee;
 
   ///
   /// Whether two schedulers queue on the same pool at the same priority.
@@ -344,9 +341,17 @@ inline auto pool_scheduler::schedule() const noexcept -> pool_sender
 
 ///
 ///
-inline auto pool_scheduler::priority() const noexcept -> exec::priority
+inline auto pool_scheduler::priority() const -> exec::priority
 {
   return priority_;
+}
+
+///
+///
+constexpr auto pool_scheduler::query(stdexec::get_forward_progress_guarantee_t /*tag*/) noexcept
+  -> stdexec::forward_progress_guarantee
+{
+  return stdexec::forward_progress_guarantee::parallel;
 }
 
 ///

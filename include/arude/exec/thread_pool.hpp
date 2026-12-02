@@ -111,19 +111,19 @@ public: // Methods
   /// \param prio The priority to queue at.
   /// \return The scheduler, valid as long as the pool is.
   ///
-  [[nodiscard]] auto scheduler(priority prio = priority::normal) noexcept -> pool_scheduler;
+  [[nodiscard]] auto scheduler(priority prio = priority::normal) -> pool_scheduler;
 
   ///
   /// The number of threads the pool runs.
   /// \return The count, as given to the ctor.
   ///
-  [[nodiscard]] auto thread_count() const noexcept -> std::size_t;
+  [[nodiscard]] auto thread_count() const -> std::size_t;
 
   ///
   /// Whether the calling thread is one of this pool's.
   /// \return True on one of the pool's threads.
   ///
-  [[nodiscard]] auto is_worker_thread() const noexcept -> bool;
+  [[nodiscard]] auto is_worker_thread() const -> bool;
 
 private: // Methods
   ///

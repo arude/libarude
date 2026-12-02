@@ -11,6 +11,7 @@
 /// join a deriving class's dtor makes before its members go.
 ///
 
+#include "arude/exception.hpp"
 #include "arude/exec/context.hpp"
 #include "arude/exec/exec.hpp"
 #include "arude/exec/joining_scope.hpp"
@@ -26,6 +27,7 @@
 #include <atomic>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -67,11 +69,7 @@ public:
   /// \param finished Raised by the dtor if the work had finished by the time
   ///        the join returned.
   ///
-  recorder(context& ctx, std::atomic<bool>& finished)
-    : scope_owner{source_ref{ctx}}
-    , finished_{&finished}
-  {
-  }
+  recorder(context& ctx, std::atomic<bool>& finished);
 
   recorder(const recorder&) = delete;
   recorder(recorder&&) = delete;
@@ -81,31 +79,12 @@ public:
   ///
   /// Joins the queued work before anything else goes.
   ///
-  ~recorder()
-  {
-    join_queued_work();
-    *finished_ = work_done_.load();
-  }
+  ~recorder();
 
   ///
   /// Queues work that appends to values_ until the stop is requested.
   ///
-  auto start_recording() -> void
-  {
-    queue(
-      stdexec::read_env(stdexec::get_stop_token) | stdexec::then(
-                                                     [this](const auto token) noexcept -> void
-                                                     {
-                                                       started_ = true;
-                                                       while(!token.stop_requested())
-                                                       {
-                                                         values_.push_back(1);
-                                                         std::this_thread::yield();
-                                                       }
-                                                       work_done_ = true;
-                                                     }));
-    wait_for(started_);
-  }
+  auto start_recording() -> void;
 
 private:
   std::atomic<bool>* finished_;
@@ -113,6 +92,41 @@ private:
   std::atomic<bool> started_ = false;
   std::atomic<bool> work_done_ = false;
 };
+
+///
+///
+recorder::recorder(context& ctx, std::atomic<bool>& finished)
+  : scope_owner{source_ref{ctx}}
+  , finished_{&finished}
+{
+}
+
+///
+///
+recorder::~recorder()
+{
+  join_queued_work();
+  *finished_ = work_done_.load();
+}
+
+///
+///
+auto recorder::start_recording() -> void
+{
+  queue(
+    stdexec::read_env(stdexec::get_stop_token) | stdexec::then(
+                                                   [this](const auto token) noexcept -> void
+                                                   {
+                                                     started_ = true;
+                                                     while(!token.stop_requested())
+                                                     {
+                                                       values_.push_back(1);
+                                                       std::this_thread::yield();
+                                                     }
+                                                     work_done_ = true;
+                                                   }));
+  wait_for(started_);
+}
 
 ///
 /// A class that queues whatever it is told to, on the process-wide context.
@@ -129,12 +143,19 @@ public:
   ///
   /// Joins the queued work.
   ///
-  ~forwarder() { join_queued_work(); }
+  ~forwarder();
 
   using scope_owner::join_queued_work;
   using scope_owner::queue;
   using scope_owner::scope;
 };
+
+///
+///
+forwarder::~forwarder()
+{
+  join_queued_work();
+}
 
 ///
 /// A class keeping its state behind a pimpl and queueing work that uses it.
@@ -292,7 +313,16 @@ TEST_CASE("A scope owner refuses to queue while the global context is down", "[e
 {
   REQUIRE_FALSE(arude::exec::is_running());
   auto owner = forwarder{};
-  REQUIRE_THROWS(owner.queue([]() noexcept -> void {}));
+  try
+  {
+    owner.queue([]() noexcept -> void {});
+    FAIL("queue() did not throw");
+  }
+  catch(const arude::exception_base& error)
+  {
+    // The report names this file, not the header queue() is defined in.
+    CHECK(std::string_view{error.where().file_name()}.ends_with("test_scope_owner.cpp"));
+  }
 }
 
 TEST_CASE("A scope owner works beside a pimpl owner", "[exec][scope_owner]")

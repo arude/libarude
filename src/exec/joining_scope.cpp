@@ -27,14 +27,14 @@ joining_scope::~joining_scope() noexcept
 
 ///
 ///
-auto joining_scope::token() noexcept -> stdexec::counting_scope::token
+auto joining_scope::token() -> stdexec::counting_scope::token
 {
   return scope_.get_token();
 }
 
 ///
 ///
-auto joining_scope::request_stop() noexcept -> void
+auto joining_scope::request_stop() -> void
 {
   scope_.request_stop();
 }
@@ -56,7 +56,7 @@ auto joining_scope::join() noexcept -> void
 
 ///
 ///
-auto joining_scope::is_joined() const noexcept -> bool
+auto joining_scope::is_joined() const -> bool
 {
   return joined_.load(std::memory_order_acquire);
 }

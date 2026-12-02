@@ -75,7 +75,7 @@ public: // Structors
   /// Ctor.
   /// \param source The source, which must outlive this and every copy of it.
   ///
-  explicit source_ref(T& source) noexcept;
+  explicit source_ref(T& source);
 
 public: // Methods
   ///
@@ -92,7 +92,7 @@ private: // Variables
 ///
 ///
 template<scheduler_source_c T>
-source_ref<T>::source_ref(T& source) noexcept
+source_ref<T>::source_ref(T& source)
   : source_{&source}
 {
 }

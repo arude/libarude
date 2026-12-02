@@ -38,21 +38,21 @@ context::~context() noexcept
 
 ///
 ///
-auto context::scheduler(const priority prio) noexcept -> pool_scheduler
+auto context::scheduler(const priority prio) -> pool_scheduler
 {
   return pool_.scheduler(prio);
 }
 
 ///
 ///
-auto context::scope_token() noexcept -> stdexec::counting_scope::token
+auto context::scope_token() -> stdexec::counting_scope::token
 {
   return scope_.get_token();
 }
 
 ///
 ///
-auto context::is_worker_thread() const noexcept -> bool
+auto context::is_worker_thread() const -> bool
 {
   return pool_.is_worker_thread();
 }

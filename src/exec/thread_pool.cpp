@@ -455,21 +455,21 @@ thread_pool::~thread_pool() noexcept = default;
 
 ///
 ///
-auto thread_pool::scheduler(const priority prio) noexcept -> pool_scheduler
+auto thread_pool::scheduler(const priority prio) -> pool_scheduler
 {
   return pool_scheduler{*this, prio};
 }
 
 ///
 ///
-auto thread_pool::thread_count() const noexcept -> std::size_t
+auto thread_pool::thread_count() const -> std::size_t
 {
   return impl().thread_count();
 }
 
 ///
 ///
-auto thread_pool::is_worker_thread() const noexcept -> bool
+auto thread_pool::is_worker_thread() const -> bool
 {
   return impl().is_worker_thread();
 }
