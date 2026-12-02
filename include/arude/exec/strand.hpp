@@ -130,6 +130,7 @@ template<typename TScheduler, typename TReceiver>
 class strand_receiver final
 {
 public: // Typedefs
+  /// Marks this as a receiver to stdexec.
   // NOLINTNEXTLINE(readability-identifier-naming): stdexec's spelling.
   using receiver_concept = stdexec::receiver_tag;
 
@@ -186,6 +187,7 @@ class strand_operation final : private strand_task
   friend class strand_receiver<TScheduler, TReceiver>;
 
 public: // Typedefs
+  /// Marks this as an operation state to stdexec.
   // NOLINTNEXTLINE(readability-identifier-naming): stdexec's spelling.
   using operation_state_concept = stdexec::operation_state_tag;
 
@@ -434,6 +436,7 @@ class strand_scheduler final
   friend class strand_sender<TScheduler>;
 
 public: // Typedefs
+  /// Marks this as a scheduler to stdexec.
   // NOLINTNEXTLINE(readability-identifier-naming): stdexec's spelling.
   using scheduler_concept = stdexec::scheduler_tag;
 
@@ -524,9 +527,12 @@ class strand_sender final
   friend class strand_scheduler<TScheduler>;
 
 public: // Typedefs
+  /// Marks this as a sender to stdexec.
   // NOLINTNEXTLINE(readability-identifier-naming): stdexec's spelling.
   using sender_concept = stdexec::sender_tag;
 
+  /// How it completes: with no value, or stopped, or with an error the
+  /// scheduler underneath sends.
   // NOLINTNEXTLINE(readability-identifier-naming): stdexec's spelling.
   using completion_signatures =
     stdexec::error_types_of_t<stdexec::schedule_result_t<TScheduler&>, stdexec::env<>, detail::strand_signatures_t>;
