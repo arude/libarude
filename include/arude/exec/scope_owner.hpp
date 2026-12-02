@@ -1,0 +1,347 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+#pragma once
+
+#include "arude/exec/joining_scope.hpp"
+#include "arude/exec/priority.hpp"
+#include "arude/exec/scheduler_source.hpp"
+#include "arude/type_name.hpp"
+
+#include <stdexec/execution.hpp>
+
+#include <concepts>
+#include <exception>
+#include <functional>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+namespace arude::exec::detail
+{
+
+///
+/// Whether something can be queued: a sender, or a callable taking nothing.
+/// \tparam T The candidate.
+///
+template<typename T>
+concept queueable_c = stdexec::sender<std::remove_cvref_t<T>> || std::invocable<std::remove_cvref_t<T>&>;
+
+///
+/// Logs that queued work failed. What the error was is lost by then; the
+/// work had nobody to report to but the log.
+/// \param owner The class that queued the work.
+/// \param error The exception the work ended with.
+///
+auto report_queued_error(std::string_view owner, const std::exception_ptr& error) noexcept -> void;
+
+///
+/// \see report_queued_error(), for an error that is not an exception.
+/// \param owner The class that queued the work.
+///
+auto report_queued_error(std::string_view owner) noexcept -> void;
+
+///
+/// Reports a scope_owner destroyed without join_queued_work() having run, and
+/// ends the process: the work it queued may already be using members that
+/// are gone.
+/// \param owner The class that forgot.
+///
+[[noreturn]] auto unjoined_scope_owner(std::string_view owner) noexcept -> void;
+
+///
+/// Turns what was queued into a sender that runs on a scheduler, discards
+/// its values, and reports its errors rather than passing them on, which is
+/// what stdexec::spawn requires.
+/// \tparam TOwner The class queueing, named in a report.
+/// \param scheduler Where the work runs.
+/// \param work A sender, which starts on the scheduler, or a callable taking
+///        nothing, which is called there.
+/// \return The sender.
+///
+template<typename TOwner>
+auto make_queued(stdexec::scheduler auto scheduler, queueable_c auto&& work);
+
+} // namespace arude::exec::detail
+
+namespace arude::exec
+{
+
+///
+/// A base that keeps a scope for a class's asynchronous work, and queues work
+/// into it.
+///
+/// The deriving class queues work with queue(), which runs it on a scheduler
+/// from its source, at a priority of its choosing, within the scope this base
+/// keeps — or within a joining_scope of its own, for finer control over what
+/// is stopped and when.
+///
+/// Work in the scope may use the deriving class's members, which is the point
+/// of it, so it has to be stopped and joined before any of them goes. A base
+/// cannot do that by itself: C++ destroys a class's members before any of its
+/// bases. So the deriving class's dtor calls join_queued_work() before it does
+/// anything else, and this base's dtor checks that it did. If it did not, the
+/// process ends there and then, naming the class, rather than going on to use
+/// what has been freed:
+///
+/// \code{.cpp}
+/// class widget final : private arude::exec::scope_owner<widget>
+/// {
+/// public:
+///   ~widget() { join_queued_work(); } // First, before any member goes.
+///
+///   auto refresh() -> void
+///   {
+///     queue([this] { cache_ = load(); }, arude::exec::priority::low);
+///   }
+///
+/// private:
+///   std::string cache_;
+/// };
+/// \endcode
+///
+/// Combined with arude::pimpl_owner, list this base after that one: bases are
+/// destroyed in reverse, so the implementation outlives the join even where
+/// the work only ever touches impl().
+///
+/// \tparam TSelf The deriving class, named when its dtor forgets the join.
+/// \tparam TSource Where schedulers come from: the process-wide context by
+///         default, or a source_ref to a context or pool the class is given.
+///
+/// \note A class further down that queues work using members of its own has
+/// to call join_queued_work() first in its own dtor too. A second call is
+/// harmless, but this base cannot tell whether a derived class's members are
+/// still there.
+///
+/// \note Errors do not escape queued work: one the work ends with is logged
+/// on the "arude.exec" channel and goes no further.
+///
+template<typename TSelf, scheduler_source_c TSource = global_source>
+class scope_owner
+{
+  // The structors are private with the deriving class as a friend, so that
+  // only the class named as TSelf can derive from this: TSelf is what a
+  // forgotten join is reported against.
+  friend TSelf;
+
+public: // Structors
+  ///
+  /// Queued work holds on to the owner, so it is not copied.
+  ///
+  scope_owner(const scope_owner&) = delete;
+
+  ///
+  /// \see scope_owner(const scope_owner&)
+  ///
+  scope_owner(scope_owner&&) = delete;
+
+public: // Operators
+  ///
+  /// \see scope_owner(const scope_owner&)
+  ///
+  auto operator=(const scope_owner&) -> scope_owner& = delete;
+
+  ///
+  /// \see scope_owner(const scope_owner&)
+  ///
+  auto operator=(scope_owner&&) -> scope_owner& = delete;
+
+protected: // Methods
+  ///
+  /// Queues work into this base's scope.
+  ///
+  /// Once join_queued_work() has begun, the work is dropped without running.
+  ///
+  /// \param work A sender, which starts on the scheduler, or a callable
+  ///        taking nothing, which is called there. Its result is discarded.
+  /// \param prio The priority to run it at.
+  /// \throws What the source throws when asked for a scheduler: for
+  ///         global_source, arude::exception if the process-wide context is
+  ///         not running.
+  ///
+  auto queue(detail::queueable_c auto&& work, priority prio = priority::normal) -> void;
+
+  ///
+  /// Queues work into a scope of the caller's.
+  ///
+  /// The scope's stop and join are the caller's to arrange; this base's
+  /// join_queued_work() does not touch it.
+  ///
+  /// \param scope The scope the work joins.
+  /// \param work A sender or a callable, as for the overload above.
+  /// \param prio The priority to run it at.
+  /// \throws What the source throws, as for the overload above.
+  ///
+  auto queue(joining_scope& scope, detail::queueable_c auto&& work, priority prio = priority::normal) -> void;
+
+  ///
+  /// Stops the work in this base's scope that has not run, and waits for
+  /// what has. The deriving class's dtor calls this first.
+  ///
+  /// Calling it again does nothing. Must not be called from a thread the
+  /// work needs to finish, such as the only worker of its pool.
+  ///
+  auto join_queued_work() noexcept -> void;
+
+  ///
+  /// This base's scope, for its token or to request its stop.
+  /// \return The scope.
+  ///
+  [[nodiscard]] auto scope() noexcept -> joining_scope&;
+
+  ///
+  /// Where schedulers come from.
+  /// \return The source.
+  ///
+  [[nodiscard]] auto source() noexcept -> TSource&;
+
+private: // Structors
+  ///
+  /// Ctor with a default-constructed source, which for global_source means
+  /// the process-wide context.
+  ///
+  scope_owner()
+    requires std::default_initializable<TSource>
+  = default;
+
+  ///
+  /// Ctor with a given source.
+  /// \param source Where schedulers come from.
+  ///
+  explicit scope_owner(TSource source) noexcept(std::is_nothrow_move_constructible_v<TSource>);
+
+  ///
+  /// Dtor, which ends the process unless the scope was joined first.
+  /// \see the class description.
+  ///
+  ~scope_owner() noexcept;
+
+private: // Variables
+  TSource source_;
+  joining_scope scope_;
+};
+
+} // namespace arude::exec
+
+namespace arude::exec::detail
+{
+
+///
+///
+template<typename TOwner>
+auto make_queued(stdexec::scheduler auto scheduler, queueable_c auto&& work)
+{
+  using work_t = std::remove_cvref_t<decltype(work)>;
+
+  auto started = [&]() -> auto
+  {
+    if constexpr(stdexec::sender<work_t>)
+    {
+      return stdexec::starts_on(std::move(scheduler), std::forward<decltype(work)>(work));
+    }
+    else
+    {
+      return stdexec::schedule(std::move(scheduler)) | stdexec::then(
+                                                         [call = std::forward<decltype(work)>(work)]() mutable -> void
+                                                         {
+                                                           if constexpr(std::is_void_v<std::invoke_result_t<work_t&>>)
+                                                           {
+                                                             std::invoke(call);
+                                                           }
+                                                           else
+                                                           {
+                                                             std::ignore = std::invoke(call);
+                                                           }
+                                                         });
+    }
+  }();
+
+  return std::move(started) |
+         stdexec::then([]([[maybe_unused]] auto&&... values) noexcept -> void {}) |
+         stdexec::upon_error(
+           []<typename TError>([[maybe_unused]] TError&& error) noexcept -> void
+           {
+             if constexpr(std::same_as<std::remove_cvref_t<TError>, std::exception_ptr>)
+             {
+               report_queued_error(type_name<TOwner>(), error);
+             }
+             else
+             {
+               report_queued_error(type_name<TOwner>());
+             }
+           });
+}
+
+} // namespace arude::exec::detail
+
+namespace arude::exec
+{
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+scope_owner<TSelf, TSource>::scope_owner(TSource source) noexcept(std::is_nothrow_move_constructible_v<TSource>)
+  : source_{std::move(source)}
+{
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+scope_owner<TSelf, TSource>::~scope_owner() noexcept
+{
+  if(!scope_.is_joined())
+  {
+    detail::unjoined_scope_owner(type_name<TSelf>());
+  }
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+auto scope_owner<TSelf, TSource>::queue(detail::queueable_c auto&& work, const priority prio) -> void
+{
+  queue(scope_, std::forward<decltype(work)>(work), prio);
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+auto scope_owner<TSelf, TSource>::queue(joining_scope& scope, detail::queueable_c auto&& work, const priority prio)
+  -> void
+{
+  stdexec::spawn(
+    detail::make_queued<TSelf>(source_.scheduler(prio), std::forward<decltype(work)>(work)), scope.token());
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+auto scope_owner<TSelf, TSource>::join_queued_work() noexcept -> void
+{
+  scope_.join();
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+auto scope_owner<TSelf, TSource>::scope() noexcept -> joining_scope&
+{
+  return scope_;
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
+auto scope_owner<TSelf, TSource>::source() noexcept -> TSource&
+{
+  return source_;
+}
+
+} // namespace arude::exec
