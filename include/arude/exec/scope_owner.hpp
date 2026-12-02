@@ -29,11 +29,15 @@ namespace arude::exec::detail
 {
 
 ///
-/// Whether something can be queued: a sender, or a callable taking nothing.
-/// \tparam T The candidate.
+/// Whether something can be queued: a sender, or a callable taking nothing,
+/// that can be copied or moved into the queued work as it is passed. A
+/// move-only callable passed as an lvalue is refused here, rather than deep
+/// inside the work it would have been captured by.
+/// \tparam T The candidate, as forwarded: a reference for an lvalue.
 ///
 template<typename T>
-concept queueable_c = stdexec::sender<std::remove_cvref_t<T>> || std::invocable<std::remove_cvref_t<T>&>;
+concept queueable_c = (stdexec::sender<std::remove_cvref_t<T>> || std::invocable<std::remove_cvref_t<T>&>) &&
+                      std::constructible_from<std::remove_cvref_t<T>, T>;
 
 ///
 /// Logs that queued work failed. What the error was is lost by then; the

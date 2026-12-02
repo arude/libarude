@@ -29,6 +29,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace
@@ -271,6 +272,33 @@ failing::~failing()
 {
   join_queued_work();
 }
+
+///
+/// A callable that can only be moved.
+///
+class move_only_call final
+{
+public:
+  move_only_call() = default;
+  ~move_only_call() = default;
+  move_only_call(const move_only_call&) = delete;
+  move_only_call(move_only_call&&) = default;
+  auto operator=(const move_only_call&) -> move_only_call& = delete;
+  auto operator=(move_only_call&&) -> move_only_call& = default;
+
+  ///
+  /// Does nothing.
+  ///
+  auto operator()() const noexcept -> void {}
+};
+
+// Refused at queue() as an lvalue, which would have to be copied; accepted as
+// an rvalue, which is moved.
+template<typename T>
+concept forwarder_queues_c = requires(forwarder& owner, T&& work) { owner.queue(std::forward<T>(work)); };
+
+static_assert(!forwarder_queues_c<move_only_call&>);
+static_assert(forwarder_queues_c<move_only_call>);
 
 } // namespace
 
