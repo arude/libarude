@@ -17,6 +17,7 @@
 #include <stdexec/execution.hpp>
 
 #include <atomic>
+#include <memory>
 #include <thread>
 
 namespace
@@ -31,15 +32,17 @@ using arude::exec::thread_pool;
 ///
 auto spawn_until_stopped(thread_pool& pool, joining_scope& scope, std::atomic<bool>& released) -> void
 {
-  auto entered = std::atomic<bool>{false};
+  // Shared with the task rather than on this frame: the task may still be in
+  // notify_all() after wait() below has seen the store and returned.
+  auto entered = std::make_shared<std::atomic<bool>>(false);
   stdexec::spawn(
     stdexec::starts_on(
       pool.scheduler(),
       stdexec::read_env(stdexec::get_stop_token) | stdexec::then(
-                                                     [&entered, &released](const auto token) noexcept -> void
+                                                     [entered, &released](const auto token) noexcept -> void
                                                      {
-                                                       entered = true;
-                                                       entered.notify_all();
+                                                       *entered = true;
+                                                       entered->notify_all();
                                                        while(!token.stop_requested())
                                                        {
                                                          std::this_thread::yield();
@@ -47,7 +50,7 @@ auto spawn_until_stopped(thread_pool& pool, joining_scope& scope, std::atomic<bo
                                                        released = true;
                                                      })),
     scope.token());
-  entered.wait(false);
+  entered->wait(false);
 }
 
 ///

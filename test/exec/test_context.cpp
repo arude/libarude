@@ -39,15 +39,17 @@ using arude::exec::priority;
 ///
 auto spawn_until_stopped(context& ctx, std::atomic<bool>& released) -> void
 {
-  auto entered = std::atomic<bool>{false};
+  // Shared with the task rather than on this frame: the task may still be in
+  // notify_all() after wait() below has seen the store and returned.
+  auto entered = std::make_shared<std::atomic<bool>>(false);
   stdexec::spawn(
     stdexec::starts_on(
       ctx.scheduler(),
       stdexec::read_env(stdexec::get_stop_token) | stdexec::then(
-                                                     [&entered, &released](const auto token) noexcept -> void
+                                                     [entered, &released](const auto token) noexcept -> void
                                                      {
-                                                       entered = true;
-                                                       entered.notify_all();
+                                                       *entered = true;
+                                                       entered->notify_all();
                                                        while(!token.stop_requested())
                                                        {
                                                          std::this_thread::yield();
@@ -55,7 +57,7 @@ auto spawn_until_stopped(context& ctx, std::atomic<bool>& released) -> void
                                                        released = true;
                                                      })),
     ctx.scope_token());
-  entered.wait(false);
+  entered->wait(false);
 }
 
 } // namespace
