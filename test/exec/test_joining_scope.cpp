@@ -83,26 +83,45 @@ TEST_CASE("A joining scope stops and joins its work when destroyed", "[exec][joi
   CHECK(stopped);
 }
 
-TEST_CASE("A joining scope can be joined early, and only once", "[exec][joining_scope]")
+TEST_CASE("Joining a joining scope waits for its work without stopping it", "[exec][joining_scope]")
 {
   auto pool = thread_pool{1};
   auto scope = joining_scope{};
-  auto released = std::atomic<bool>{false};
-  spawn_until_stopped(pool, scope, released);
+  auto ran = std::atomic<bool>{false};
+  auto stopped = std::atomic<bool>{false};
+  spawn_recorded(pool, scope, ran, stopped);
 
   CHECK_FALSE(scope.is_joined());
   scope.join();
   CHECK(scope.is_joined());
-  CHECK(released);
+  CHECK(ran);
+  CHECK_FALSE(stopped);
   scope.join();
 
   // Joined, it takes nothing more.
+  auto ran_after = std::atomic<bool>{false};
+  auto stopped_after = std::atomic<bool>{false};
+  spawn_recorded(pool, scope, ran_after, stopped_after);
+  scope.join();
+  CHECK_FALSE(ran_after);
+  CHECK_FALSE(stopped_after);
+}
+
+TEST_CASE("A joining scope is stopped and then joined on request", "[exec][joining_scope]")
+{
+  auto pool = thread_pool{1};
+  auto scope = joining_scope{};
+  auto released = std::atomic<bool>{false};
   auto ran = std::atomic<bool>{false};
   auto stopped = std::atomic<bool>{false};
+  spawn_until_stopped(pool, scope, released);
   spawn_recorded(pool, scope, ran, stopped);
+
+  scope.request_stop();
   scope.join();
+  CHECK(released);
   CHECK_FALSE(ran);
-  CHECK_FALSE(stopped);
+  CHECK(stopped);
 }
 
 TEST_CASE("A joining scope's stop can be requested without joining", "[exec][joining_scope]")

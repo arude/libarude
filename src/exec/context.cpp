@@ -9,6 +9,7 @@
 
 #include "arude/exec/context.hpp"
 #include "arude/exception.hpp"
+#include "arude/exec/joining_scope.hpp"
 #include "arude/exec/pool_scheduler.hpp"
 #include "arude/exec/priority.hpp"
 #include "arude/exec/thread_pool.hpp"
@@ -16,9 +17,7 @@
 #include <stdexec/execution.hpp>
 
 #include <cstddef>
-#include <mutex>
 #include <source_location>
-#include <tuple>
 
 namespace arude::exec
 {
@@ -32,10 +31,7 @@ context::context(const std::size_t thread_count, const std::source_location loca
 
 ///
 ///
-context::~context() noexcept
-{
-  join_scope();
-}
+context::~context() noexcept = default;
 
 ///
 ///
@@ -48,7 +44,7 @@ auto context::scheduler(const priority prio) -> pool_scheduler
 ///
 auto context::scope_token() -> stdexec::counting_scope::token
 {
-  return scope_.get_token();
+  return scope_.token();
 }
 
 ///
@@ -80,21 +76,8 @@ auto context::shutdown(const std::source_location location) -> void
   {
     throw exception<void>{"arude: exec::context: shutdown() called from one of the context's own threads.", location};
   }
-  join_scope();
-}
-
-///
-///
-auto context::join_scope() noexcept -> void
-{
-  std::call_once(
-    shut_down_,
-    [this]() noexcept -> void
-    {
-      scope_.close();
-      scope_.request_stop();
-      std::ignore = stdexec::sync_wait(scope_.join());
-    });
+  scope_.request_stop();
+  scope_.join();
 }
 
 } // namespace arude::exec

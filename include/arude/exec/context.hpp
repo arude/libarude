@@ -8,6 +8,7 @@
 ///
 #pragma once
 
+#include "arude/exec/joining_scope.hpp"
 #include "arude/exec/pool_scheduler.hpp"
 #include "arude/exec/priority.hpp"
 #include "arude/exec/thread_pool.hpp"
@@ -15,7 +16,6 @@
 #include <stdexec/execution.hpp>
 
 #include <cstddef>
-#include <mutex>
 #include <source_location>
 
 namespace arude::exec
@@ -131,18 +131,12 @@ public: // Methods
   ///
   auto shutdown(std::source_location location = std::source_location::current()) -> void;
 
-private: // Methods
-  ///
-  /// What shutdown() does once it has checked it may.
-  ///
-  auto join_scope() noexcept -> void;
-
 private: // Variables
   thread_pool pool_;
 
-  // After the pool, so it is destroyed first: by then it has been joined.
-  stdexec::counting_scope scope_;
-  std::once_flag shut_down_;
+  // After the pool, so it is destroyed first: its dtor stops and joins the
+  // work in it while the pool is still there to run it.
+  joining_scope scope_;
 };
 
 } // namespace arude::exec

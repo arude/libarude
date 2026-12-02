@@ -317,7 +317,6 @@ TEST_CASE("A scope owner queues into a scope it is given", "[exec][scope_owner]"
     {
       auto custom = arude::exec::joining_scope{};
       owner.queue(custom, [&ran]() noexcept -> void { ran = true; });
-      wait_for(ran); // The join would stop it if it had not run yet.
       custom.join();
     }
     CHECK(ran);

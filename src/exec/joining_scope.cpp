@@ -22,6 +22,10 @@ namespace arude::exec
 ///
 joining_scope::~joining_scope() noexcept
 {
+  if(!is_joined())
+  {
+    scope_.request_stop();
+  }
   join();
 }
 
@@ -48,7 +52,6 @@ auto joining_scope::join() noexcept -> void
     [this]() noexcept -> void
     {
       scope_.close();
-      scope_.request_stop();
       std::ignore = stdexec::sync_wait(scope_.join());
       joined_.store(true, std::memory_order_release);
     });

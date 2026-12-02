@@ -342,6 +342,7 @@ auto scope_owner<TSelf, TSource>::queue(
 template<typename TSelf, scheduler_source_c TSource>
 auto scope_owner<TSelf, TSource>::join_queued_work() noexcept -> void
 {
+  scope_.request_stop();
   scope_.join();
 }
 

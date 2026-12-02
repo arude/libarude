@@ -52,8 +52,9 @@ public: // Structors
   joining_scope() = default;
 
   ///
-  /// Dtor, which requests a stop and joins, as join() does, unless that has
-  /// already happened.
+  /// Dtor, which requests a stop for the work in the scope and then joins it,
+  /// unless it has already been joined. Like std::jthread's, and unlike
+  /// join(), it does not wait for work that has not started.
   ///
   ~joining_scope() noexcept;
 
@@ -99,11 +100,13 @@ public: // Methods
   auto request_stop() -> void;
 
   ///
-  /// Closes the scope, requests a stop for the work in it, and waits until
-  /// all of it has completed.
+  /// Closes the scope and waits until all the work in it has completed.
   ///
-  /// Calling it again does nothing; a call made while another is in progress
-  /// waits for that one.
+  /// Like stdexec::counting_scope::join() and std::jthread::join(), it waits
+  /// rather than cancels: work that has not started still runs. Call
+  /// request_stop() first to have it stopped instead, which is what the dtor
+  /// does. Calling it again does nothing; a call made while another is in
+  /// progress waits for that one.
   ///
   auto join() noexcept -> void;
 
