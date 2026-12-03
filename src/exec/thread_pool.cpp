@@ -12,6 +12,7 @@
 
 #include "arude/exec/thread_pool.hpp"
 #include "arude/exception.hpp"
+#include "arude/exec/detail/pool_task.hpp"
 #include "arude/exec/pool_scheduler.hpp"
 #include "arude/exec/priority.hpp"
 #include "arude/pimpl_owner.hpp"
@@ -521,6 +522,13 @@ auto thread_pool::enqueue(detail::pool_task& task, const priority prio) noexcept
 auto detail::pool_access::enqueue(thread_pool& pool, pool_task& task, const priority prio) noexcept -> void
 {
   pool.enqueue(task, prio);
+}
+
+///
+///
+auto detail::pool_access::thread_count(const thread_pool& pool) noexcept -> std::size_t
+{
+  return pool.thread_count();
 }
 
 } // namespace arude::exec

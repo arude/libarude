@@ -8,6 +8,7 @@
 ///
 #pragma once
 
+#include "arude/exec/detail/pool_task.hpp"
 #include "arude/exec/pool_scheduler.hpp"
 #include "arude/exec/priority.hpp"
 #include "arude/pimpl_owner.hpp"

@@ -13,6 +13,7 @@
 ///
 #pragma once
 
+#include "arude/exec/detail/pool_task.hpp"
 #include "arude/exec/priority.hpp"
 
 #include <stdexec/execution.hpp>
@@ -31,42 +32,6 @@ class thread_pool;
 
 namespace arude::exec::detail
 {
-
-///
-/// The intrusive node every operation queued on a thread pool starts with.
-///
-/// The pool knows nothing of the receiver behind a task, only how to run it,
-/// so queueing allocates nothing: the node lives in the operation state, which
-/// stays put from start() until it completes.
-///
-struct pool_task
-{
-  ///
-  /// What running a task calls.
-  /// \param task The task, which the callee casts back to its own type.
-  /// \param stopped True where the pool is being destroyed and the task is
-  ///        completed without running, false where it runs normally.
-  ///
-  using execute_fn_t = auto(pool_task& task, bool stopped) noexcept -> void;
-
-  execute_fn_t* execute = nullptr; ///< Runs the task; never null once queued.
-  pool_task* next = nullptr;       ///< The next task in whichever queue holds this one.
-};
-
-///
-/// The one way into a thread pool's queues, kept apart from the pool's public
-/// interface so that only an operation state can reach it.
-///
-struct pool_access final
-{
-  ///
-  /// Queues a task on a pool.
-  /// \param pool The pool to run the task on.
-  /// \param task The task, which must stay where it is until it has run.
-  /// \param prio The queue it goes on.
-  ///
-  static auto enqueue(thread_pool& pool, pool_task& task, priority prio) noexcept -> void;
-};
 
 ///
 /// The operation state of the sender a pool_scheduler hands out.
