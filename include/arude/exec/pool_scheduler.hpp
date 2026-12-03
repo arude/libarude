@@ -14,6 +14,7 @@
 #pragma once
 
 #include "arude/exec/detail/pool_task.hpp"
+#include "arude/exec/pool_domain.hpp"
 #include "arude/exec/priority.hpp"
 
 #include <stdexec/execution.hpp>
@@ -128,10 +129,15 @@ class pool_sender;
 /// pool was destroyed first. It never completes with an error, so it can be
 /// handed to stdexec::spawn directly.
 ///
+/// Its domain is arude::exec::pool_domain, so stdexec::bulk and its chunked
+/// and unchunked forms, following a sender that completes here, run across the
+/// pool's threads at this scheduler's priority.
+///
 class pool_scheduler final
 {
   friend class thread_pool;
   friend class pool_sender;
+  friend class pool_domain;
 
 public: // Typedefs
   /// Marks this as a scheduler to stdexec.
@@ -158,6 +164,15 @@ public: // Methods
   ///
   [[nodiscard]] static constexpr auto query([[maybe_unused]] stdexec::get_forward_progress_guarantee_t tag) noexcept
     -> stdexec::forward_progress_guarantee;
+
+  ///
+  /// The domain stdexec looks algorithm customisations up in: the one that
+  /// runs stdexec::bulk across the pool's threads.
+  /// \param tag The query asked, which selects this overload.
+  /// \return An arude::exec::pool_domain.
+  ///
+  [[nodiscard]] static constexpr auto
+  query([[maybe_unused]] stdexec::get_completion_domain_t<stdexec::set_value_t> tag) noexcept -> pool_domain;
 
   ///
   /// Whether two schedulers queue on the same pool at the same priority.
@@ -324,6 +339,14 @@ constexpr auto pool_scheduler::query([[maybe_unused]] const stdexec::get_forward
   -> stdexec::forward_progress_guarantee
 {
   return stdexec::forward_progress_guarantee::parallel;
+}
+
+///
+///
+constexpr auto pool_scheduler::query(
+  [[maybe_unused]] const stdexec::get_completion_domain_t<stdexec::set_value_t> tag) noexcept -> pool_domain
+{
+  return {};
 }
 
 ///

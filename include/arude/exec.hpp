@@ -27,6 +27,8 @@
 ///   its own rather than the process-wide one.
 /// - arude/exec/thread_pool.hpp, pool_scheduler.hpp, priority.hpp: the work
 ///   stealing pool, and its schedulers at normal and low priority.
+/// - arude/exec/pool_domain.hpp: what runs stdexec::bulk across the pool's
+///   threads, rather than one after another.
 /// - arude/exec/joining_scope.hpp: a counting scope that stops and joins
 ///   itself on destruction.
 /// - arude/exec/scope_owner.hpp, scheduler_source.hpp: a base that queues a
@@ -47,6 +49,7 @@
 #include "arude/exec/context.hpp"
 #include "arude/exec/exec.hpp"
 #include "arude/exec/joining_scope.hpp"
+#include "arude/exec/pool_domain.hpp"
 #include "arude/exec/pool_scheduler.hpp"
 #include "arude/exec/priority.hpp"
 #include "arude/exec/scheduler_source.hpp"
