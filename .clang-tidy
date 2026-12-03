@@ -23,6 +23,15 @@
 # the opposite of what the conventions ask for. The long form is required
 # because it composes with && and || without having to be rewritten first.
 #
+# clang-analyzer-core.StackAddressEscape is disabled because it misreads
+# stdexec: any let_value whose predecessor is a then, as in
+# just() | then(f) | let_value(g), is reported as returning the address of a
+# temporary from stdexec's __emplace_from, which builds the predecessor's
+# operation state in place through a conversion operator. Nothing escapes; the
+# report is in stdexec's own header, where no NOLINT can reach it, and every
+# bulk on an arude::exec pool is such a let_value. The compilers' own
+# -Wreturn-stack-address and -Wdangling still catch the plain cases.
+#
 # The checks named one by one, outside the families above, each enforce a rule
 # of docs/cpp-conventions.md:
 #
@@ -55,6 +64,7 @@ Checks: >
   portability-*,
   readability-*,
   -bugprone-easily-swappable-parameters,
+  -clang-analyzer-core.StackAddressEscape,
   -cppcoreguidelines-avoid-magic-numbers,
   -cppcoreguidelines-owning-memory,
   -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
