@@ -24,6 +24,13 @@
 /// build has: with the support declined, reflect-cpp and toml++ were never
 /// fetched, the header cannot compile, and there are no names to export.
 ///
+/// The execution support in arude/exec.hpp is left out altogether. Including
+/// stdexec in this fragment is enough to crash clang 21 while it generates
+/// code for the module (in stdexec::__var::__visit_alt), before anything is
+/// exported. A module consumer includes arude/exec.hpp as a header beside the
+/// import; the fragment keeps every entity the same one a header consumer
+/// sees, so the two mix. Add it here once clang can compile it.
+///
 
 module;
 

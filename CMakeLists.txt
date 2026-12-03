@@ -121,6 +121,43 @@ if(TARGET spdlog)
                                           CXX_EXTENSIONS OFF)
 endif()
 
+# ---- Execution ----
+
+# arude/exec/ is built on stdexec, NVIDIA's reference implementation of the
+# C++26 std::execution, and is part of the library, so stdexec is fetched as
+# unconditionally as magic_enum. It is header-only and nothing of it is
+# compiled here.
+#
+# It tracks the default branch rather than a release: the only release tag is
+# far older than the counting scopes this library uses, and the API is still
+# moving towards the standard. That makes a fresh fetch unreproducible. CPM
+# reuses a cached copy rather than fetching the branch again, so "newest" means
+# newest when the cache was filled; clear the cache entry to move it on.
+set(STDEXEC_BUILD_TESTS OFF)
+set(STDEXEC_BUILD_EXAMPLES OFF)
+set(STDEXEC_INSTALL OFF)
+
+CPMAddPackage(
+  NAME stdexec
+  GITHUB_REPOSITORY NVIDIA/stdexec
+  GIT_TAG main)
+
+# On Windows stdexec backs its parallel scheduler with the Windows thread pool,
+# which includes <windows.h> into every translation unit that includes
+# <stdexec/execution.hpp>, and with it the min and max macros: std::max then
+# fails to compile anywhere after it, in our sources and in a consumer's.
+# libarude does not use the parallel scheduler, so the definition is taken off
+# the target and stdexec falls back to its portable pool. Setting
+# STDEXEC_ENABLE_WINDOWS_THREAD_POOL off is not enough: stdexec adds the
+# definition whatever the option says.
+if(TARGET stdexec)
+  get_target_property(stdexec_definitions stdexec INTERFACE_COMPILE_DEFINITIONS)
+  if(stdexec_definitions)
+    list(REMOVE_ITEM stdexec_definitions STDEXEC_ENABLE_WINDOWS_THREAD_POOL)
+    set_property(TARGET stdexec PROPERTY INTERFACE_COMPILE_DEFINITIONS "${stdexec_definitions}")
+  endif()
+endif()
+
 # ---- Configuration support ----
 
 # Configuration support is part of libarude rather than an extra, so the option
@@ -285,6 +322,11 @@ endif()
 # that includes it puts it on every consumer's include path too.
 target_link_libraries(${PROJECT_NAME} PUBLIC magic_enum::magic_enum)
 
+# PUBLIC for the same reason again: the headers in arude/exec/ are senders and
+# schedulers, which are templates a consumer instantiates. The target also
+# carries the threading library the thread pool needs.
+target_link_libraries(${PROJECT_NAME} PUBLIC STDEXEC::stdexec)
+
 # PUBLIC for the same reason: the headers in arude/config/ include reflect-cpp's,
 # so a consumer compiles them itself and links what they compile. toml++ is named
 # beside it rather than left to arrive through reflect-cpp's own link, because
@@ -410,6 +452,14 @@ if(BUILD_TESTING)
   # program is an ODR violation.
   list(FILTER test_sources EXCLUDE REGEX "/test/config/")
 
+  # test/exec_final shuts the process-wide execution context down for good,
+  # which in the main binary would take it away from every test after it.
+  list(FILTER test_sources EXCLUDE REGEX "/test/exec_final/")
+
+  # test/exec_terminate ends the process on purpose, which no test case in a
+  # shared binary can do.
+  list(FILTER test_sources EXCLUDE REGEX "/test/exec_terminate/")
+
   # test/module imports rather than includes, so it needs the module target and
   # is only built when that exists.
   list(FILTER test_sources EXCLUDE REGEX "/test/module/")
@@ -460,6 +510,30 @@ if(BUILD_TESTING)
     ${PROJECT_NAME}_test_runtime_error_base PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain
   )
   catch_discover_tests(${PROJECT_NAME}_test_runtime_error_base)
+
+  # A final shutdown of the process-wide execution context; see the filter
+  # above for why it is a binary of its own.
+  add_executable(${PROJECT_NAME}_test_exec_final test/exec_final/test_exec_final.cpp)
+  set_target_properties(${PROJECT_NAME}_test_exec_final PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                                                   CXX_STANDARD_REQUIRED ON
+                                                                   CXX_EXTENSIONS OFF)
+  target_link_libraries(${PROJECT_NAME}_test_exec_final PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain)
+  catch_discover_tests(${PROJECT_NAME}_test_exec_final)
+
+  # A scope_owner whose deriving class forgets the join must end the process.
+  # The program's terminate handler exits cleanly, so no platform reports a
+  # crash, and the test passes on the report naming the class: the message is
+  # the proof the check fired, where an exit code alone could have come from
+  # anywhere.
+  add_executable(${PROJECT_NAME}_test_exec_terminate test/exec_terminate/test_unjoined_scope_owner.cpp)
+  set_target_properties(${PROJECT_NAME}_test_exec_terminate PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                                                       CXX_STANDARD_REQUIRED ON
+                                                                       CXX_EXTENSIONS OFF)
+  target_link_libraries(${PROJECT_NAME}_test_exec_terminate PRIVATE ${PROJECT_NAME})
+  add_test(NAME exec_unjoined_scope_owner_terminates COMMAND ${PROJECT_NAME}_test_exec_terminate)
+  set_tests_properties(
+    exec_unjoined_scope_owner_terminates
+    PROPERTIES PASS_REGULAR_EXPRESSION "forgetful was destroyed without calling join_queued_work\\(\\)")
 
   # The signals' default thread policy, built the other way round from the
   # library. The mismatch check in arude/sigslot/thread_policy.hpp means this
