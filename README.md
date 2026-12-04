@@ -64,6 +64,13 @@ host = ""
   and converts from it with a static `upgrade()`. The chain can be as long as
   needed. `get()` throws if the stored version is newer than the type, or older
   than its chain reaches, and `set()` refuses to replace a newer section.
+- **Writing for an older program.** A type that also converts back with a
+  static `downgrade(const T&) -> previous_t` can be written as an older
+  version on purpose: `file.set_as<network_v1>("network", network)` steps down
+  the chain and stores version 1, replacing a section at any version up to
+  the value's own. What the older version has no field for is lost, and comes
+  back as `upgrade()` fills it in. An older program can never read a newer
+  section by itself; the newer program has to write one it understands.
 - **Fields.** Every field is required unless it is a `std::optional`. Enums are
   written by name.
 - **One struct per file.** A document made, parsed or loaded with

@@ -238,6 +238,8 @@ export namespace arude::config
 
 using ::arude::config::config_error;
 using ::arude::config::document;
+using ::arude::config::downgradable_c;
+using ::arude::config::downgradable_to_c;
 using ::arude::config::exception_t;
 using ::arude::config::file_format;
 using ::arude::config::if_missing;

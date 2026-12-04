@@ -534,6 +534,7 @@ auto document::versioned(
   const std::string_view name,
   const rfl::Generic& fields,
   const std::uint32_t version,
+  const std::uint32_t known,
   const std::optional<rfl::Generic>& existing,
   const std::size_t level) -> rfl::Generic
 {
@@ -555,11 +556,11 @@ auto document::versioned(
   }
   if(existing.has_value())
   {
-    if(const auto stored = stored_version(*existing); stored.has_value() && *stored > version)
+    if(const auto stored = stored_version(*existing); stored.has_value() && *stored > known)
     {
       throw exception_t{
         std::format(
-          "arude::config: section '{}' has version {}, newer than {}; it is not replaced.", name, *stored, version),
+          "arude::config: section '{}' has version {}, newer than {}; it is not replaced.", name, *stored, known),
         config_error::invalid_version};
     }
   }
@@ -574,18 +575,20 @@ auto document::versioned(
 
 ///
 ///
-auto document::store(const std::string_view name, const rfl::Generic& fields, const std::uint32_t version) -> void
+auto document::store(
+  const std::string_view name, const rfl::Generic& fields, const std::uint32_t version, const std::uint32_t known)
+  -> void
 {
   auto& backend = writable_backend();
-  backend.section(name, versioned(name, fields, version, backend.section(name), 1));
+  backend.section(name, versioned(name, fields, version, known, backend.section(name), 1));
 }
 
 ///
 ///
-auto document::store(const rfl::Generic& fields, const std::uint32_t version) -> void
+auto document::store(const rfl::Generic& fields, const std::uint32_t version, const std::uint32_t known) -> void
 {
   auto& backend = writable_backend();
-  backend.root(versioned(single_part_name, fields, version, this->fields(), 0));
+  backend.root(versioned(single_part_name, fields, version, known, this->fields(), 0));
 }
 
 ///

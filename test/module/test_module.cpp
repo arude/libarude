@@ -555,6 +555,12 @@ struct net_v2
   static auto upgrade(const net_v1& old) -> net_v2 { return {.hostname = old.host, .port = 443}; }
 
   ///
+  /// \param value Version 2. Not retained.
+  /// \return The same section as version 1, without the port.
+  ///
+  static auto downgrade(const net_v2& value) -> net_v1 { return {.host = value.hostname}; }
+
+  ///
   /// Host to reach, renamed from version 1's host.
   ///
   std::string hostname;
@@ -576,6 +582,9 @@ SCENARIO("the module exports the configuration interface", "[module][config]")
       STATIC_REQUIRE(arude::config::section_c<module_test::net_v1>);
       STATIC_REQUIRE(arude::config::upgradable_c<module_test::net_v2>);
       STATIC_REQUIRE_FALSE(arude::config::upgradable_c<module_test::net_v1>);
+      STATIC_REQUIRE(arude::config::downgradable_c<module_test::net_v2>);
+      STATIC_REQUIRE(arude::config::downgradable_to_c<module_test::net_v2, module_test::net_v1>);
+      STATIC_REQUIRE_FALSE(arude::config::downgradable_to_c<module_test::net_v1, module_test::net_v2>);
     }
 
     THEN("an empty document can be made in every format")
@@ -619,6 +628,14 @@ SCENARIO("a module consumer reads and writes its own section", "[module][config]
         file.set("net", net);
 
         REQUIRE(file.version("net") == 2);
+      }
+
+      THEN("writing it back as version 1 restores what was read")
+      {
+        file.set_as<module_test::net_v1>("net", net);
+
+        REQUIRE(file.version("net") == 1);
+        REQUIRE(file.get<module_test::net_v1>("net").host == "old-host");
       }
     }
 

@@ -47,6 +47,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace arude::config
@@ -103,7 +104,8 @@ enum class part_mode : std::uint8_t
 /// Each section is a top-level table (TOML), member (JSON) or child of the root
 /// element (XML), and carries its own "version" field; a single part is the top
 /// level itself. Reading upgrades an older part through its type's upgrade
-/// chain; neither reading nor writing ever touches a part written by a newer
+/// chain; set_as() writes one as an older version, for an older program.
+/// Neither reading nor writing ever touches a part written by a newer
 /// program.
 ///
 /// Each member reading or writing a part comes twice: with a section name, for
@@ -329,6 +331,44 @@ public:
   auto set(const T& value, std::source_location loc = std::source_location::current()) -> void;
 
   ///
+  /// Writes a section as an older version of its type, for an older program
+  /// to read: value is converted down its type's chain by each step's
+  /// downgrade(), and written at Target::version. What Target has no field
+  /// for is lost; reading the section back as the newer type upgrades it.
+  ///
+  /// Unlike set(), this replaces a section at any version up to value's,
+  /// since the caller knows them all and asks for the older one on purpose.
+  /// A section newer than value's type is still left alone.
+  ///
+  /// \tparam Target The version to write: value's own type, or one before it
+  ///         that its chain reaches through downgradable_c steps.
+  /// \param name Name of the section.
+  /// \param value The content to write, as the program holds it.
+  /// \throws arude::config::exception_t As set(name, value) does, but with
+  ///         invalid_version only for a section newer than value's type. An
+  ///         exception from a downgrade() is passed on, the document unchanged.
+  ///
+  template<section_c Target>
+  auto set_as(
+    std::string_view name,
+    const downgradable_to_c<Target> auto& value,
+    std::source_location loc = std::source_location::current()) -> void;
+
+  ///
+  /// Writes the single part as an older version of its type, as set_as(name,
+  /// value) writes a section.
+  /// \tparam Target The version to write: value's own type, or one before it
+  ///         that its chain reaches through downgradable_c steps.
+  /// \param value The content to write, as the program holds it.
+  /// \throws arude::config::exception_t As set_as(name, value) does, but with
+  ///         wrong_part_mode for a multi-part document, and counting the
+  ///         fields as the first level.
+  ///
+  template<section_c Target>
+  auto set_as(const downgradable_to_c<Target> auto& value, std::source_location loc = std::source_location::current())
+    -> void;
+
+  ///
   /// Removes a section.
   /// \param name Name of the section.
   /// \return Whether there was one to remove.
@@ -422,6 +462,8 @@ private:
   /// \param name Name of the section, or single_part_name.
   /// \param fields The fields to write.
   /// \param version The version to write them at.
+  /// \param known The newest version the caller knows, at least version;
+  ///        existing at a newer one is refused.
   /// \param existing What the document holds there now, if anything.
   /// \param level The level of fields, as detail::max_depth counts it: 1 for
   ///        a section, 0 for a single part.
@@ -431,18 +473,19 @@ private:
     std::string_view name,
     const rfl::Generic& fields,
     std::uint32_t version,
+    std::uint32_t known,
     const std::optional<rfl::Generic>& existing,
     std::size_t level) -> rfl::Generic;
 
   ///
-  /// Writes fields as a section at version, refusing to replace a newer one.
+  /// Writes fields as a section at version, refusing to replace one newer than known.
   ///
-  auto store(std::string_view name, const rfl::Generic& fields, std::uint32_t version) -> void;
+  auto store(std::string_view name, const rfl::Generic& fields, std::uint32_t version, std::uint32_t known) -> void;
 
   ///
-  /// Writes fields as the single part at version, refusing to replace a newer one.
+  /// Writes fields as the single part at version, refusing to replace one newer than known.
   ///
-  auto store(const rfl::Generic& fields, std::uint32_t version) -> void;
+  auto store(const rfl::Generic& fields, std::uint32_t version, std::uint32_t known) -> void;
 
   ///
   /// \return The backend, made for an empty document if this one was moved from.
@@ -536,7 +579,7 @@ auto document::set(const std::string_view name, const T& value, const std::sourc
     [this, name, &value] -> void
     {
       require(part_mode::multiple);
-      store(name, detail::encode(value, name), T::version);
+      store(name, detail::encode(value, name), T::version, T::version);
     });
 }
 
@@ -550,7 +593,39 @@ auto document::set(const T& value, const std::source_location loc) -> void
     [this, &value] -> void
     {
       require(part_mode::single);
-      store(detail::encode(value, single_part_name), T::version);
+      store(detail::encode(value, single_part_name), T::version, T::version);
+    });
+}
+
+///
+///
+template<section_c Target>
+auto document::set_as(
+  const std::string_view name, const downgradable_to_c<Target> auto& value, const std::source_location loc) -> void
+{
+  detail::at_call_site(
+    loc,
+    [this, name, &value] -> void
+    {
+      using source_t = std::remove_cvref_t<decltype(value)>;
+      require(part_mode::multiple);
+      store(name, detail::encode(detail::downgrade_section<Target>(value), name), Target::version, source_t::version);
+    });
+}
+
+///
+///
+template<section_c Target>
+auto document::set_as(const downgradable_to_c<Target> auto& value, const std::source_location loc) -> void
+{
+  detail::at_call_site(
+    loc,
+    [this, &value] -> void
+    {
+      using source_t = std::remove_cvref_t<decltype(value)>;
+      require(part_mode::single);
+      store(
+        detail::encode(detail::downgrade_section<Target>(value), single_part_name), Target::version, source_t::version);
     });
 }
 

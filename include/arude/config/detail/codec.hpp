@@ -462,4 +462,26 @@ template<section_c T>
     config_error::invalid_version};
 }
 
+///
+/// Converts a section down its chain to Target, one downgrade() at a time:
+/// the counterpart of read_section(), for writing.
+///
+/// \tparam Target The type to convert to: the section's own, or one before it.
+/// \param value The section to convert.
+/// \return value as Target.
+///
+template<section_c Target>
+[[nodiscard]] auto downgrade_section(const downgradable_to_c<Target> auto& value) -> Target
+{
+  using source_t = std::remove_cvref_t<decltype(value)>;
+  if constexpr(std::same_as<source_t, Target>)
+  {
+    return value;
+  }
+  else
+  {
+    return downgrade_section<Target>(source_t::downgrade(value));
+  }
+}
+
 } // namespace arude::config::detail
