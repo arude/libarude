@@ -12,6 +12,7 @@
 ///
 #include "arude/config/config_error.hpp"
 #include "arude/config/detail/backend.hpp"
+#include "arude/config/detail/codec.hpp"
 
 #include <rfl/Generic.hpp>
 #include <toml.hpp>
@@ -47,7 +48,47 @@ static_assert(TOML11_MAX_NESTING_DEPTH == max_depth, "toml11 must refuse a file 
 namespace
 {
 
-using value_t = toml::ordered_value;
+///
+/// toml11's ordered configuration, but for how a decimal float is read.
+/// toml11 reads one through std::istringstream, which on libc++ fails for a
+/// subnormal such as 5e-324, so a double the TOML backend wrote could not be
+/// read back on macOS. std::from_chars reads every double exactly everywhere.
+///
+struct type_config : toml::ordered_type_config
+{
+  ///
+  /// Reads a float as toml11 hands it over: its underscores, inf and nan
+  /// already dealt with, an optional sign left.
+  /// \param str The float's text.
+  /// \param src Where it is, for the error.
+  /// \param is_hex Whether it is a hexadecimal float, a toml11 extension
+  ///        left to toml11.
+  /// \return The value, or an error.
+  ///
+  static auto parse_float(const std::string& str, const toml::source_location& src, bool is_hex)
+    -> toml::result<double, toml::error_info>;
+};
+
+using value_t = toml::basic_value<type_config>;
+
+///
+///
+auto type_config::parse_float(const std::string& str, const toml::source_location& src, const bool is_hex)
+  -> toml::result<double, toml::error_info>
+{
+  if(is_hex)
+  {
+    return toml::read_float<double>(str, src, is_hex);
+  }
+  // std::from_chars takes a minus sign, but no plus.
+  const auto text = std::string_view{str}.starts_with('+') ? std::string_view{str}.substr(1) : std::string_view{str};
+  auto number = number_from_text<double>(text);
+  if(!number)
+  {
+    return toml::err(toml::make_error_info("toml::parse_floating: failed to read floating point value", src, "here"));
+  }
+  return toml::ok(*number);
+}
 
 ///
 ///
@@ -152,7 +193,7 @@ auto from_generic(const rfl::Generic& generic) -> std::optional<value_t>
       using content_t = std::remove_cvref_t<decltype(content)>;
       if constexpr(std::same_as<content_t, rfl::Generic::Object>)
       {
-        auto table = value_t{toml::ordered_table{}};
+        auto table = value_t{value_t::table_type{}};
         for(const auto& [key, element] : content)
         {
           if(auto converted = from_generic(element); converted.has_value())
@@ -164,7 +205,7 @@ auto from_generic(const rfl::Generic& generic) -> std::optional<value_t>
       }
       else if constexpr(std::same_as<content_t, rfl::Generic::Array>)
       {
-        auto array = value_t{toml::ordered_array{}};
+        auto array = value_t{value_t::array_type{}};
         for(const auto& element : content)
         {
           // Left out, the element would shift every one after it.
@@ -234,7 +275,7 @@ auto same_scalar(const value_t& old, const value_t& fresh) -> bool
 ///
 auto reparse_like(const value_t& like, const std::string& text) -> std::optional<value_t>
 {
-  auto parsed = toml::try_parse_str<toml::ordered_type_config>("v = " + text);
+  auto parsed = toml::try_parse_str<type_config>("v = " + text);
   if(parsed.is_err() || !parsed.unwrap().contains("v"))
   {
     return std::nullopt;
@@ -370,7 +411,7 @@ auto toml_backend::section(const std::string_view name) const -> std::optional<r
 ///
 auto toml_backend::section(const std::string_view name, const rfl::Generic& fields) -> void
 {
-  auto fresh = from_generic(fields).value_or(value_t{toml::ordered_table{}});
+  auto fresh = from_generic(fields).value_or(value_t{value_t::table_type{}});
   const auto key = std::string{name};
   auto& table = root_.as_table();
   if(const auto existing = table.find(key); existing != table.end())
@@ -402,7 +443,7 @@ auto toml_backend::root() const -> rfl::Generic
 ///
 auto toml_backend::root(const rfl::Generic& fields) -> void
 {
-  auto fresh = from_generic(fields).value_or(value_t{toml::ordered_table{}});
+  auto fresh = from_generic(fields).value_or(value_t{value_t::table_type{}});
   carry(root_, fresh);
   root_ = std::move(fresh);
 }
@@ -432,7 +473,7 @@ auto make_toml_backend(const std::string_view text) -> std::unique_ptr<backend>
 {
   try
   {
-    return std::make_unique<toml_backend>(toml::parse_str<toml::ordered_type_config>(std::string{text}));
+    return std::make_unique<toml_backend>(toml::parse_str<type_config>(std::string{text}));
   }
   catch(const toml::syntax_error& error)
   {

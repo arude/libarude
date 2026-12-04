@@ -21,8 +21,10 @@
 #include <rfl/Rename.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <limits>
 #include <map>
 #include <optional>
@@ -215,6 +217,43 @@ TEST_CASE("TOML and XML round-trip every double exactly", "[config][round_trip]"
   const auto section = round_trip_test::holder<double>{.value = value};
 
   CHECK(round_trip_test::round_trip(format, section) == section);
+}
+
+TEST_CASE("TOML reads every spelling of a decimal float", "[config][round_trip]")
+{
+  // The libarude reader replaces toml11's, which fails on libc++ for a
+  // subnormal; these are the spellings TOML allows it to be handed.
+  const auto [text, expected] = GENERATE(
+    std::tuple{"1.5", 1.5},
+    std::tuple{"+1.5", 1.5},
+    std::tuple{"-1.5", -1.5},
+    std::tuple{"1_000.25", 1000.25},
+    std::tuple{"6.25e2", 625.0},
+    std::tuple{"6.25E+2", 625.0},
+    std::tuple{"+25e-2", 0.25},
+    std::tuple{"-0.0", -0.0},
+    std::tuple{"5e-324", std::numeric_limits<double>::denorm_min()},
+    std::tuple{"2.2250738585072014e-308", std::numeric_limits<double>::min()},
+    std::tuple{"1.7976931348623157e308", std::numeric_limits<double>::max()});
+  INFO(text);
+  const auto file = arude::config::document::parse(
+    std::format("[section]\nversion = 1\nvalue = {}\n", text), arude::config::file_format::toml);
+
+  const auto value = file.get<round_trip_test::holder<double>>("section").value;
+
+  CHECK(value == expected);
+  CHECK(std::signbit(value) == std::signbit(expected));
+}
+
+TEST_CASE("TOML refuses a float too large for a double", "[config][round_trip]")
+{
+  CHECK(
+    config_test::error_of(
+      [] -> void
+      {
+        std::ignore =
+          arude::config::document::parse("[section]\nversion = 1\nvalue = 1e400\n", arude::config::file_format::toml);
+      }) == arude::config::config_error::invalid_payload);
 }
 
 TEST_CASE("TOML writes a double with no more digits than it needs", "[config][round_trip]")
