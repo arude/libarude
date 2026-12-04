@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -134,6 +135,36 @@ auto save_target(const std::filesystem::path& path, const std::source_location l
   }
   return target;
 }
+
+///
+/// \param value A value, or the whole section at level 1.
+/// \param level The value's level, as detail::max_depth counts it.
+/// \return Whether every format reads value back: nothing in it below
+///         max_depth, and no array at it, as TOML counts an array's elements
+///         a level down as soon as it opens.
+///
+// Recursive, but never past max_depth.
+// NOLINTBEGIN(misc-no-recursion)
+auto readable_depth(const rfl::Generic& value, const std::size_t level) -> bool
+{
+  if(level > detail::max_depth)
+  {
+    return false;
+  }
+  if(const auto* const array = std::get_if<rfl::Generic::Array>(&value.get()))
+  {
+    return level < detail::max_depth &&
+           std::ranges::all_of(
+             *array, [level](const rfl::Generic& element) -> bool { return readable_depth(element, level + 1); });
+  }
+  if(const auto* const object = std::get_if<rfl::Generic::Object>(&value.get()))
+  {
+    return std::ranges::all_of(
+      *object, [level](const auto& field) -> bool { return readable_depth(field.second, level + 1); });
+  }
+  return true;
+}
+// NOLINTEND(misc-no-recursion)
 
 } // namespace
 
@@ -334,6 +365,15 @@ auto document::store(const std::string_view name, const rfl::Generic& fields, co
   {
     throw exception_t{
       std::format("arude::config: section '{}' must be a struct without a field named '{}'.", name, version_key),
+      config_error::invalid_payload};
+  }
+  if(!readable_depth(fields, 1))
+  {
+    throw exception_t{
+      std::format(
+        "arude::config: section '{}' nests more than {} levels deep, too deep to be read back.",
+        name,
+        detail::max_depth),
       config_error::invalid_payload};
   }
   if(backend_ == nullptr)

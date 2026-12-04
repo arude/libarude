@@ -198,8 +198,10 @@ public:
   /// \param value The content to write.
   /// \throws arude::config::exception_t With invalid_version if the document
   ///         holds the section at a newer version, which is then left alone,
-  ///         and invalid_payload if T has a field named "version" or an
-  ///         unsigned value larger than the largest std::int64_t.
+  ///         and invalid_payload if T has a field named "version", an
+  ///         unsigned value larger than the largest std::int64_t, or values
+  ///         nested deeper than a file is read back (32 levels, counting the
+  ///         section as the first).
   ///
   template<section_c T>
   auto set(std::string_view name, const T& value, std::source_location loc = std::source_location::current()) -> void;

@@ -21,9 +21,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -31,6 +33,65 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+
+// The types in a named namespace: reflect-cpp cannot read a recursive type
+// with internal linkage.
+namespace nesting_tree_test
+{
+
+///
+/// A tree, which nests as deep as its value does: each node is a level, and
+/// its children another.
+///
+struct node
+{
+  std::vector<node> children;
+};
+
+///
+/// A section holding a tree.
+///
+struct tree
+{
+  static constexpr auto version = std::uint32_t{1};
+
+  node root;
+};
+
+namespace
+{
+
+///
+/// \return A chain of nodes, count long.
+///
+auto chain(const std::size_t count) -> tree
+{
+  auto deepest = node{};
+  for(auto i = std::size_t{1}; i < count; ++i)
+  {
+    auto parent = node{};
+    parent.children.push_back(std::move(deepest));
+    deepest = std::move(parent);
+  }
+  return {.root = std::move(deepest)};
+}
+
+///
+/// \return How many nodes long the chain from value's root is.
+///
+auto length(const tree& value) -> std::size_t
+{
+  auto count = std::size_t{1};
+  for(const auto* current = &value.root; !current->children.empty(); current = &current->children.front())
+  {
+    ++count;
+  }
+  return count;
+}
+
+} // namespace
+
+} // namespace nesting_tree_test
 
 namespace nesting_test
 {
@@ -246,4 +307,31 @@ TEST_CASE("XML refuses a deep section whether or not it is read", "[config][nest
                     "</x></b></config>";
   CHECK(
     nesting_test::parse_error(text, arude::config::file_format::xml) == arude::config::config_error::invalid_payload);
+}
+
+// A chain of n nodes puts the root at level 2, below the section, and the
+// last node's empty children array at level 2n + 1, which TOML reads only
+// below max_depth.
+TEST_CASE("set() writes a section as deep as every format reads back", "[config][nesting]")
+{
+  static constexpr auto longest = std::size_t{(nesting_test::max_depth - 2) / 2};
+  const auto format = GENERATE(from_range(config_test::all_formats));
+  INFO(config_test::name_of(format));
+  auto file = arude::config::document{format};
+  file.set("tree", nesting_tree_test::chain(longest));
+  const auto read = arude::config::document::parse(file.to_string(), format).get<nesting_tree_test::tree>("tree");
+  CHECK(nesting_tree_test::length(read) == longest);
+}
+
+TEST_CASE("set() refuses a section too deep to read back, and leaves the document alone", "[config][nesting]")
+{
+  static constexpr auto too_long = std::size_t{((nesting_test::max_depth - 2) / 2) + 1};
+  const auto format = GENERATE(from_range(config_test::all_formats));
+  INFO(config_test::name_of(format));
+  auto file = arude::config::document{format};
+  const auto before = file.to_string();
+  CHECK(
+    config_test::error_of([&file] -> void { file.set("tree", nesting_tree_test::chain(too_long)); }) ==
+    arude::config::config_error::invalid_payload);
+  CHECK(file.to_string() == before);
 }
