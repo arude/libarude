@@ -13,10 +13,12 @@
 /// a child element of its section, every scalar the text of its element. An
 /// array is an element whose children are all named "item"; an empty array, an
 /// empty object and an empty string are all an empty element, told apart by the
-/// field they are read into. Attributes are ignored.
+/// field they are read into, and an element holding white space alone is an
+/// empty array or object too. Attributes are ignored.
 ///
 #include "arude/config/config_error.hpp"
 #include "arude/config/detail/backend.hpp"
+#include "arude/config/detail/codec.hpp"
 
 #include <pugixml.hpp>
 #include <rfl/Generic.hpp>
@@ -340,7 +342,7 @@ xml_backend::xml_backend(const std::string_view text)
     document_.append_child(root_name);
     return;
   }
-  const auto result = document_.load_buffer(text.data(), text.size(), pugi::parse_full);
+  const auto result = document_.load_buffer(text.data(), text.size(), pugi::parse_full | pugi::parse_ws_pcdata_single);
   if(!result)
   {
     throw exception_t{
@@ -374,7 +376,7 @@ auto xml_backend::section(const std::string_view name) const -> std::optional<rf
     return std::nullopt;
   }
   auto fields = to_generic(element);
-  if(const auto* const text = std::get_if<std::string>(&fields.get()); text != nullptr && text->empty())
+  if(const auto* const text = std::get_if<std::string>(&fields.get()); text != nullptr && is_blank(*text))
   {
     return rfl::Generic::Object{};
   }

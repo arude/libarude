@@ -272,7 +272,10 @@ TEST_CASE("a string field round-trips whatever it holds", "[config][round_trip]"
     "ünïcödé, 日本語, 😀",
     "true",
     "42",
-    "[section]");
+    "[section]",
+    " ",
+    "\n",
+    " \t ");
   INFO(config_test::name_of(format));
   INFO(value);
   const auto section = round_trip_test::holder<std::string>{.value = value};
@@ -601,4 +604,30 @@ TEST_CASE("XML refuses an object whose only key is item, which would read back a
     .value = {{"item", 1}, {"other", 2}}
   };
   CHECK(round_trip_test::round_trip(arude::config::file_format::xml, with_others) == with_others);
+}
+
+TEST_CASE("XML reads an element holding white space alone as an empty array, object or section", "[config][round_trip]")
+{
+  const auto file = arude::config::document::parse(
+    R"(<config>
+  <empty>
+  </empty>
+  <section>
+    <version>1</version>
+    <value>
+    </value>
+  </section>
+  <other>
+    <version>1</version>
+    <value>
+    </value>
+  </other>
+</config>
+)",
+    arude::config::file_format::xml);
+
+  CHECK(file.get<round_trip_test::holder<std::vector<std::int32_t>>>("section").value.empty());
+  CHECK(file.get<round_trip_test::holder<round_trip_test::nothing>>("other").value == round_trip_test::nothing{});
+  CHECK(file.contains("empty"));
+  CHECK_FALSE(file.version("empty").has_value());
 }

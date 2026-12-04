@@ -24,6 +24,7 @@
 #include <rfl/Processors.hpp>
 #include <rfl/Result.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <concepts>
@@ -40,6 +41,17 @@
 
 namespace arude::config::detail
 {
+
+///
+/// \param text Any text.
+/// \return Whether it is empty or white space only, as the text of an XML
+///         element written as an empty pair of tags on two lines is.
+///
+[[nodiscard]] inline auto is_blank(const std::string_view text) -> bool
+{
+  return std::ranges::all_of(
+    text, [](const char c) -> bool { return std::isspace(static_cast<unsigned char>(c)) != 0; });
+}
 
 ///
 /// Parses a number from text, ignoring surrounding white space.
@@ -148,7 +160,7 @@ template<std::integral T>
 /// Integers are range checked; the base class would truncate 70000 into a
 /// std::uint16_t without a word. And with text_scalars set, for formats that
 /// store every value as text, numbers and booleans are parsed from the text,
-/// and empty text is accepted as an empty object or array.
+/// and blank text is accepted as an empty object or array.
 ///
 /// The member names are the ones reflect-cpp's parser calls, and hide the
 /// base class's.
@@ -166,13 +178,13 @@ struct generic_reader : rfl::generic::Reader
 
   ///
   /// \param var The value.
-  /// \return The array, or an empty one for empty text with text_scalars.
+  /// \return The array, or an empty one for blank text with text_scalars.
   ///
   [[nodiscard]] auto to_array(const InputVarType& var) const noexcept -> rfl::Result<InputArrayType>;
 
   ///
   /// \param var The value.
-  /// \return The object, or an empty one for empty text with text_scalars.
+  /// \return The object, or an empty one for blank text with text_scalars.
   ///
   [[nodiscard]] auto to_object(const InputVarType& var) const noexcept -> rfl::Result<InputObjectType>;
 
@@ -215,7 +227,7 @@ auto generic_reader::to_basic_type(const InputVarType& var) const noexcept -> rf
 ///
 inline auto generic_reader::to_array(const InputVarType& var) const noexcept -> rfl::Result<InputArrayType>
 {
-  if(const auto* const text = std::get_if<std::string>(&var.get()); text_scalars && text != nullptr && text->empty())
+  if(const auto* const text = std::get_if<std::string>(&var.get()); text_scalars && text != nullptr && is_blank(*text))
   {
     return InputArrayType{};
   }
@@ -226,7 +238,7 @@ inline auto generic_reader::to_array(const InputVarType& var) const noexcept -> 
 ///
 inline auto generic_reader::to_object(const InputVarType& var) const noexcept -> rfl::Result<InputObjectType>
 {
-  if(const auto* const text = std::get_if<std::string>(&var.get()); text_scalars && text != nullptr && text->empty())
+  if(const auto* const text = std::get_if<std::string>(&var.get()); text_scalars && text != nullptr && is_blank(*text))
   {
     return InputObjectType{};
   }
