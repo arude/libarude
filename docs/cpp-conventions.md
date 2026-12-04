@@ -335,6 +335,9 @@ inline auto counter::value() const -> std::size_t
 - Before writing a helper, check whether libarude already has one. A second
   implementation of the same thing is worse than either alone.
 - Tests live in `test/`.
+- Line coverage stays at 95% or above, as the coverage job measures it; a
+  change that adds code adds the tests for it. Chase uncovered lines with
+  sensible tests, not contortions: `README.md` says what is fine to leave.
 
 ## Comments and documentation
 
