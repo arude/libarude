@@ -84,12 +84,19 @@ What each format keeps when a section is rewritten:
 | Other | Dates, hex numbers, quote style | 15 significant digits | Attributes ignored |
 
 Comments are not standard JSON, so other tools may reject a commented JSON
-file. In XML, sections are children of the root element, fields are child
+file. JSON writes a double with at most 15 significant digits, so a computed
+value such as `0.1 + 0.2` reads back rounded; TOML and XML write every double
+exactly. In XML, sections are children of the root element, fields are child
 elements, and an array is an element whose children are all `<item>`.
 
+What a format cannot hold, `set()` refuses with `invalid_payload` and leaves
+the document as it was: an empty `std::optional` inside an array in TOML or
+XML, a name XML cannot use as an element, and in every format an unsigned
+value above the largest `std::int64_t`. `save()` through a symbolic link
+writes the file it links to.
+
 Not covered: locking between processes, so two processes saving the same file
-can lose each other's changes; unsigned values above the largest
-`std::int64_t`; and nested section names.
+can lose each other's changes; and nested section names.
 
 ### reflect-cpp
 
