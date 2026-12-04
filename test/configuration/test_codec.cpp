@@ -12,6 +12,7 @@
 
 #include "arude/config/config_error.hpp"
 #include "arude/config/detail/codec.hpp"
+#include "arude/config/document.hpp"
 #include "test/configuration/helpers/config_test.hpp"
 
 #include <catch2/catch_template_test_macros.hpp>
@@ -220,4 +221,31 @@ TEST_CASE("read_section names the section and the version in its errors", "[conf
       [&] -> void
       { std::ignore = arude::config::detail::read_section<codec_test::holder_section<int>>(fields, 2, false, "n"); }) ==
     arude::config::config_error::invalid_version);
+}
+
+TEST_CASE("with text scalars, white space around a boolean is ignored as it is around a number", "[config][codec]")
+{
+  CHECK(codec_test::read_as<bool>(rfl::Generic{std::string{" true "}}, true));
+  CHECK_FALSE(codec_test::read_as<bool>(rfl::Generic{std::string{"\n  false\n"}}, true));
+  CHECK(codec_test::read_as<std::int32_t>(rfl::Generic{std::string{"\n  12\n"}}, true) == 12);
+  CHECK_FALSE(codec_test::reads_as<bool>(rfl::Generic{std::string{"tr ue"}}, true));
+}
+
+TEST_CASE("XML reads a value written on lines of its own", "[config][codec]")
+{
+  const auto file = arude::config::document::parse(
+    R"(<config>
+  <section>
+    <version>
+      1
+    </version>
+    <value>
+      true
+    </value>
+  </section>
+</config>
+)",
+    arude::config::file_format::xml);
+
+  CHECK(file.get<codec_test::holder_section<bool>>("section").value);
 }

@@ -54,13 +54,11 @@ namespace arude::config::detail
 }
 
 ///
-/// Parses a number from text, ignoring surrounding white space.
-/// \tparam T The arithmetic type to parse.
-/// \param text The text, as an XML element holds it.
-/// \return The number, or an error naming the text.
+/// \param text Any text.
+/// \return text without the white space at either end, which XML keeps
+///         around a value written on lines of its own.
 ///
-template<typename T>
-[[nodiscard]] auto number_from_text(std::string_view text) -> rfl::Result<T>
+[[nodiscard]] inline auto trimmed(std::string_view text) -> std::string_view
 {
   const auto is_space = [](const char c) -> bool { return std::isspace(static_cast<unsigned char>(c)) != 0; };
   while(!text.empty() && is_space(text.front()))
@@ -71,6 +69,19 @@ template<typename T>
   {
     text.remove_suffix(1);
   }
+  return text;
+}
+
+///
+/// Parses a number from text, ignoring surrounding white space.
+/// \tparam T The arithmetic type to parse.
+/// \param text The text, as an XML element holds it.
+/// \return The number, or an error naming the text.
+///
+template<typename T>
+[[nodiscard]] auto number_from_text(const std::string_view padded) -> rfl::Result<T>
+{
+  const auto text = trimmed(padded);
   auto number = T{};
   const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
   if(error != std::errc{} || end != text.data() + text.size())
@@ -81,7 +92,7 @@ template<typename T>
 }
 
 ///
-/// Reads a boolean from a scalar.
+/// Reads a boolean from a scalar, ignoring white space around text.
 /// \param var The scalar.
 /// \param text The scalar's text where the format stores every scalar as text,
 ///        or null.
@@ -93,11 +104,11 @@ template<typename T>
   {
     return var.to_bool();
   }
-  if(*text == "true")
+  if(trimmed(*text) == "true")
   {
     return true;
   }
-  if(*text == "false")
+  if(trimmed(*text) == "false")
   {
     return false;
   }
