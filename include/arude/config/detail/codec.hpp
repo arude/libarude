@@ -75,7 +75,7 @@ namespace arude::config::detail
 ///
 /// Parses a number from text, ignoring surrounding white space.
 /// \tparam T The arithmetic type to parse.
-/// \param text The text, as an XML element holds it.
+/// \param padded The text, as an XML element holds it.
 /// \return The number, or an error naming the text.
 ///
 template<typename T>

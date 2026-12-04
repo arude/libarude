@@ -117,10 +117,25 @@ protected:
   ///
   backend() = default;
 
-  // Protected, so a backend is copied through clone() and never sliced.
+  ///
+  /// Defaulted copy constructor. Protected, as the other three are, so a
+  /// backend is copied through clone() and never sliced.
+  ///
   backend(const backend&) = default;
+
+  ///
+  /// Defaulted move constructor.
+  ///
   backend(backend&&) = default;
+
+  ///
+  /// Defaulted copy assignment.
+  ///
   auto operator=(const backend&) -> backend& = default;
+
+  ///
+  /// Defaulted move assignment.
+  ///
   auto operator=(backend&&) -> backend& = default;
 };
 

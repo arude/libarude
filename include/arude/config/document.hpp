@@ -158,6 +158,7 @@ public:
   /// \param text The file content; empty for an empty document.
   /// \param format The format the text is in.
   /// \param parts Whether the text holds sections or one struct.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t With invalid_payload if the text does not parse.
   ///
   [[nodiscard]] static auto parse(
@@ -174,6 +175,7 @@ public:
   ///        the content is the caller's to cut off.
   /// \param format The format the bytes are in.
   /// \param parts Whether the bytes hold sections or one struct.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t With invalid_payload if the bytes do not parse.
   ///
   [[nodiscard]] static auto parse(
@@ -188,6 +190,7 @@ public:
   /// \param path A .toml, .json or .xml file.
   /// \param missing What to do if the file does not exist.
   /// \param parts Whether the file holds sections or one struct.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t With unsupported_format for the
   ///         extension, not_found for a missing file unless missing says to
   ///         create it, io_error where the file cannot be read, a directory
@@ -201,6 +204,7 @@ public:
 
   ///
   /// \param path A file name.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \return The format its extension names, compared without regard to case.
   /// \throws arude::config::exception_t With unsupported_format for any other extension.
   ///
@@ -225,6 +229,7 @@ public:
 
   ///
   /// \param name Name of a section.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \return Whether the document has a section of that name.
   /// \throws arude::config::exception_t With wrong_part_mode for a
   ///         single-part document, and invalid_payload if it has an entry of
@@ -235,6 +240,7 @@ public:
     -> bool;
 
   ///
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \return Whether the single-part document holds anything: false for an
   ///         empty file, or one holding only comments.
   /// \throws arude::config::exception_t With wrong_part_mode for a
@@ -245,6 +251,7 @@ public:
 
   ///
   /// \param name Name of a section.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \return The version the section is stored at, or nothing if there is no
   ///         such section or it has no readable version.
   /// \throws arude::config::exception_t As contains(name) does.
@@ -253,6 +260,7 @@ public:
     -> std::optional<std::uint32_t>;
 
   ///
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \return The version the single part is stored at, or nothing if the
   ///         document is empty or has no readable version.
   /// \throws arude::config::exception_t As contains() does.
@@ -264,6 +272,7 @@ public:
   /// Reads a section, upgrading it from an older version if T allows that.
   /// \tparam T The section type.
   /// \param name Name of the section.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t With wrong_part_mode for a
   ///         single-part document, not_found if there is no such section,
   ///         invalid_version if its version cannot be read as T, and
@@ -276,6 +285,7 @@ public:
   ///
   /// Reads the single part, upgrading it from an older version if T allows that.
   /// \tparam T The type of the part.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t As get(name) does, but with
   ///         wrong_part_mode for a multi-part document, and not_found for an
   ///         empty one.
@@ -287,6 +297,7 @@ public:
   /// Like get(name), but returns a default constructed T if there is no such section.
   /// \tparam T The section type.
   /// \param name Name of the section.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t As get(name) does, except for not_found.
   ///
   template<section_c T>
@@ -296,6 +307,7 @@ public:
   ///
   /// Like get(), but returns a default constructed T if the document is empty.
   /// \tparam T The type of the part.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t As get() does, except for not_found.
   ///
   template<section_c T>
@@ -307,6 +319,7 @@ public:
   /// \tparam T The section type.
   /// \param name Name of the section.
   /// \param value The content to write.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t With wrong_part_mode for a
   ///         single-part document, invalid_version if the document holds the
   ///         section at a newer version, which is then left alone, and
@@ -323,6 +336,7 @@ public:
   /// but the comment heading it. Comments on keys that are still there are kept.
   /// \tparam T The type of the part.
   /// \param value The content to write.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t As set(name, value) does, but with
   ///         wrong_part_mode for a multi-part document, and counting T's
   ///         fields as the first level.
@@ -344,6 +358,7 @@ public:
   ///         that its chain reaches through downgradable_c steps.
   /// \param name Name of the section.
   /// \param value The content to write, as the program holds it.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t As set(name, value) does, but with
   ///         invalid_version only for a section newer than value's type. An
   ///         exception from a downgrade() is passed on, the document unchanged.
@@ -360,6 +375,7 @@ public:
   /// \tparam Target The version to write: value's own type, or one before it
   ///         that its chain reaches through downgradable_c steps.
   /// \param value The content to write, as the program holds it.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t As set_as(name, value) does, but with
   ///         wrong_part_mode for a multi-part document, and counting the
   ///         fields as the first level.
@@ -371,6 +387,7 @@ public:
   ///
   /// Removes a section.
   /// \param name Name of the section.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \return Whether there was one to remove.
   /// \throws arude::config::exception_t With wrong_part_mode for a single-part document.
   ///
@@ -378,6 +395,7 @@ public:
 
   ///
   /// Empties the single-part document, but for the comment heading the file.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \return Whether there was anything to remove.
   /// \throws arude::config::exception_t With wrong_part_mode for a multi-part document.
   ///
@@ -398,6 +416,7 @@ public:
 
   ///
   /// Writes the document back to the file it was loaded from, as save(path) writes.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t With io_error, also for a document
   ///         loaded from no file, as one made or parsed in memory is.
   ///
@@ -410,6 +429,7 @@ public:
   /// \param path Where to write, which need not be the file the document was
   ///        loaded from; path() stays as it is. The format is this document's,
   ///        whatever the extension.
+  /// \param loc Call site carried by the exception. Defaulted; pass nothing.
   /// \throws arude::config::exception_t With io_error.
   ///
   auto save(const std::filesystem::path& path, std::source_location loc = std::source_location::current()) const
