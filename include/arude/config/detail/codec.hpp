@@ -7,7 +7,8 @@
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
 /// Conversion between sections and rfl::Generic: generic_reader, decode(), and
-/// read_section(), which walks the upgrade chain.
+/// read_section(), which walks the upgrade chain, one way; generic_writer and
+/// encode() the other.
 ///
 #pragma once
 
@@ -18,6 +19,7 @@
 #include <rfl/Generic.hpp>
 #include <rfl/generic/Reader.hpp>
 #include <rfl/generic/Writer.hpp>
+#include <rfl/parsing/Parent.hpp>
 #include <rfl/parsing/Parser.hpp>
 #include <rfl/Processors.hpp>
 #include <rfl/Result.hpp>
@@ -27,6 +29,8 @@
 #include <concepts>
 #include <cstdint>
 #include <format>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -227,6 +231,146 @@ inline auto generic_reader::to_object(const InputVarType& var) const noexcept ->
     return InputObjectType{};
   }
   return var.to_object();
+}
+
+///
+/// Writes an rfl::Generic like rfl::generic::Writer, but notes an unsigned
+/// value too large for the std::int64_t the base class casts every integer to.
+/// The base class would write std::uint64_t's largest value as -1, which
+/// reads back as an error at best.
+///
+/// The member names are the ones reflect-cpp's parser calls, and hide the
+/// base class's. They are noexcept there, so they note the value rather than
+/// throw; encode() throws for them.
+///
+struct generic_writer : rfl::generic::Writer
+{
+  ///
+  /// Adds a scalar to an array.
+  /// \tparam T The scalar's type.
+  /// \param var The scalar.
+  /// \param parent The array.
+  /// \return The scalar as written.
+  ///
+  template<class T>
+  auto add_value_to_array(const T& var, OutputArrayType* parent) const noexcept -> OutputVarType;
+
+  ///
+  /// Adds a scalar to an object.
+  /// \tparam T The scalar's type.
+  /// \param name The field's name.
+  /// \param var The scalar.
+  /// \param parent The object.
+  /// \return The scalar as written.
+  ///
+  template<class T>
+  auto add_value_to_object(const std::string_view& name, const T& var, OutputObjectType* parent) const noexcept
+    -> OutputVarType;
+
+  ///
+  /// Writes a scalar as the whole value.
+  /// \tparam T The scalar's type.
+  /// \param var The scalar.
+  /// \return The scalar as written.
+  ///
+  template<class T>
+  auto value_as_root(const T& var) const noexcept -> OutputVarType;
+
+  ///
+  /// Notes var if it does not fit a std::int64_t.
+  /// \tparam T The scalar's type.
+  /// \param var The scalar.
+  /// \param name Where it is: a field's name, which outlives the writer, or
+  ///        empty for an array element.
+  ///
+  template<class T>
+  auto check(const T& var, std::string_view name) const noexcept -> void;
+
+  ///
+  /// The first value too large to write, if there was one.
+  ///
+  mutable std::optional<std::uint64_t> too_large;
+
+  ///
+  /// The field too_large was in, or empty for an array element.
+  ///
+  mutable std::string_view too_large_name;
+};
+
+///
+///
+template<class T>
+auto generic_writer::add_value_to_array(const T& var, OutputArrayType* const parent) const noexcept -> OutputVarType
+{
+  check(var, {});
+  return rfl::generic::Writer::add_value_to_array(var, parent);
+}
+
+///
+///
+template<class T>
+auto generic_writer::add_value_to_object(
+  const std::string_view& name, const T& var, OutputObjectType* const parent) const noexcept -> OutputVarType
+{
+  check(var, name);
+  return rfl::generic::Writer::add_value_to_object(name, var, parent);
+}
+
+///
+///
+template<class T>
+auto generic_writer::value_as_root(const T& var) const noexcept -> OutputVarType
+{
+  check(var, {});
+  return rfl::generic::Writer::value_as_root(var);
+}
+
+///
+///
+template<class T>
+auto generic_writer::check(const T& var, const std::string_view name) const noexcept -> void
+{
+  if constexpr(std::unsigned_integral<T> && !std::same_as<T, bool>)
+  {
+    if(!too_large.has_value() && !std::in_range<std::int64_t>(var))
+    {
+      too_large = var;
+      too_large_name = name;
+    }
+  }
+}
+
+///
+/// Converts a section to the rfl::Generic a backend writes.
+/// \tparam T The section type.
+/// \param value The section.
+/// \param name The section's name, for the error message.
+/// \return The section's fields.
+/// \throws arude::config::exception_t With invalid_payload if an unsigned
+///         field holds a value larger than the largest std::int64_t, which no
+///         format here can hold.
+///
+template<section_c T>
+[[nodiscard]] auto encode(const T& value, const std::string_view name) -> rfl::Generic
+{
+  auto writer = generic_writer{};
+  rfl::parsing::Parser<generic_reader, generic_writer, T, rfl::Processors<>>::write(
+    writer, value, typename rfl::parsing::Parent<generic_writer>::Root{});
+  if(writer.too_large.has_value())
+  {
+    const auto field =
+      writer.too_large_name.empty() ? std::string{} : std::format(" in field '{}'", writer.too_large_name);
+    throw exception_t{
+      std::format(
+        "arude::config: section '{}': {}{} is larger than {}, the largest value a "
+        "section can hold.",
+        name,
+        *writer.too_large,
+        field,
+        std::numeric_limits<std::int64_t>::max()),
+      config_error::invalid_payload};
+  }
+  return std::move(writer.root());
 }
 
 ///

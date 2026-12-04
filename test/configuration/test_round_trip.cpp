@@ -495,3 +495,45 @@ TEST_CASE("a field named version is refused and the document is left alone", "[c
     arude::config::config_error::invalid_payload);
   CHECK(file.to_string() == before);
 }
+
+TEST_CASE("an unsigned value larger than the largest std::int64_t is refused, not written", "[config][round_trip]")
+{
+  const auto format = GENERATE(from_range(config_test::all_formats));
+  INFO(config_test::name_of(format));
+  auto file = arude::config::document{format};
+  const auto before = file.to_string();
+  const auto too_large = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) + 1;
+
+  CHECK(
+    config_test::error_of(
+      [&] -> void { file.set("section", round_trip_test::holder<std::uint64_t>{.value = too_large}); }) ==
+    arude::config::config_error::invalid_payload);
+  CHECK(
+    config_test::error_of(
+      [&] -> void
+      {
+        file.set(
+          "section",
+          round_trip_test::holder<std::vector<std::uint64_t>>{
+            .value = {1, std::numeric_limits<std::uint64_t>::max()}
+        });
+      }) == arude::config::config_error::invalid_payload);
+  CHECK(file.to_string() == before);
+}
+
+TEST_CASE("the refusal names the field and the value", "[config][round_trip]")
+{
+  auto file = arude::config::document{arude::config::file_format::toml};
+
+  try
+  {
+    file.set("big", round_trip_test::holder<std::uint64_t>{.value = std::numeric_limits<std::uint64_t>::max()});
+    FAIL("set() did not throw");
+  }
+  catch(const arude::config::exception_t& error)
+  {
+    CHECK(error.str().contains("'big'"));
+    CHECK(error.str().contains("'value'"));
+    CHECK(error.str().contains("18446744073709551615"));
+  }
+}

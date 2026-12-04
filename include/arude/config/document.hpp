@@ -27,7 +27,6 @@
 #include "arude/config/section.hpp"
 
 #include <rfl/Generic.hpp>
-#include <rfl/to_generic.hpp>
 
 #include <cstdint>
 #include <filesystem>
@@ -186,7 +185,8 @@ public:
   /// \param value The content to write.
   /// \throws arude::config::exception_t With invalid_version if the document
   ///         holds the section at a newer version, which is then left alone,
-  ///         and invalid_payload if T has a field named "version".
+  ///         and invalid_payload if T has a field named "version" or an
+  ///         unsigned value larger than the largest std::int64_t.
   ///
   template<section_c T>
   auto set(std::string_view name, const T& value) -> void;
@@ -268,7 +268,7 @@ auto document::get_or_default(const std::string_view name) const -> T
 template<section_c T>
 auto document::set(const std::string_view name, const T& value) -> void
 {
-  store(name, rfl::to_generic(value), T::version);
+  store(name, detail::encode(value, name), T::version);
 }
 
 } // namespace arude::config
