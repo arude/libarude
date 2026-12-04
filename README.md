@@ -95,6 +95,12 @@ XML, a name XML cannot use as an element, and in every format an unsigned
 value above the largest `std::int64_t`. `save()` through a symbolic link
 writes the file it links to.
 
+A file nested more than 32 levels deep is refused with `invalid_payload` when
+it is parsed, so a hostile file cannot overflow the stack. A section is level
+1, and each field or array element one level below what holds it. `set()`
+refuses a section that would nest that deep, so a saved file always loads.
+toml11 has no limit of its own, so a patch in `cmake/patches/` adds this one.
+
 Not covered: locking between processes, so two processes saving the same file
 can lose each other's changes; and nested section names.
 
