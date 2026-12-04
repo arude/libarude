@@ -1103,6 +1103,22 @@ SCENARIO("a write of a value TOML cannot read back leaves the source untouched",
     }
   }
 
+  GIVEN("a local time point given an unreadable year")
+  {
+    auto value = arude::config::from_toml<toml_time_test::times>(toml_time_test::times_text);
+    value.updated =
+      std::chrono::local_time<std::chrono::seconds>{std::chrono::local_days{std::chrono::year{12000} / 1 / 1}};
+
+    THEN("writing it is an invalid_payload naming the year")
+    {
+      const auto failure = toml_time_test::failure_of<arude::config::exception_t>(
+        [&value] -> void { std::ignore = arude::config::to_toml(value); });
+
+      REQUIRE(failure.data() == arude::config::config_error::invalid_payload);
+      REQUIRE(failure.str().contains("year 12000, outside 0 to 9999"));
+    }
+  }
+
   GIVEN("a cached value whose calendar date is default-constructed, 0/0/0")
   {
     auto store = config_test::memory_transport::store_t{};

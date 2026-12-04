@@ -388,6 +388,30 @@ SCENARIO("a record reaches the callback formatted", "[log]")
       }
     }
   }
+
+  GIVEN("a callback sink whose pattern ends in line endings")
+  {
+    const auto records = log_test::recorder{};
+    auto config = log_test::callback_config();
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): callback_config() always sets it.
+    config.callback.value().pattern = "%v\r\n\n";
+
+    WHEN("a record is logged")
+    {
+      {
+        const auto session = arude::log_session::start(config);
+        ARUDE_LOGI("format", "Hello");
+      }
+
+      THEN("the formatted text reaches the callback without them")
+      {
+        const auto received = records.on("format");
+
+        REQUIRE(received.size() == 1);
+        REQUIRE(received.front().formatted == "Hello");
+      }
+    }
+  }
 }
 
 SCENARIO("ARUDE_LOGT logs the signature of the function it is in", "[log]")
@@ -472,6 +496,79 @@ SCENARIO("file sinks write their own level and pattern", "[log]")
         REQUIRE(all.contains("all: warn record"));
         REQUIRE(warn.contains("warn: warn record"));
         REQUIRE_FALSE(warn.contains("info record"));
+      }
+    }
+  }
+}
+
+SCENARIO("a file sink whose file cannot be opened fails the start", "[log]")
+{
+  GIVEN("a file sink whose file name is taken by a directory")
+  {
+    const auto directory = test_helpers::temp_directory{"arude_log_unopenable"};
+    std::filesystem::create_directory(directory.file("taken.log"));
+    auto config = log_test::callback_config();
+    config.files.push_back(log_test::file_sink(directory.path(), "taken.log", ""));
+
+    THEN("starting a session throws, naming the file")
+    {
+      try
+      {
+        std::ignore = arude::log_session::start(config);
+        FAIL("start() did not throw");
+      }
+      catch(const arude::exception_base& error)
+      {
+        REQUIRE(error.str().contains("taken.log"));
+      }
+    }
+  }
+}
+
+SCENARIO("console and syslog sinks are built from their configuration", "[log]")
+{
+  GIVEN("a console sink for each stream, with and without colour, and a syslog sink, all switched off")
+  {
+    // Switched off, so the test output stays clean and nothing reaches the
+    // system log, while each sink is still built and configured.
+    auto configs = std::vector<arude::log_config>{};
+
+    for(const auto stream : {arude::log_config::console_stream::std_err, arude::log_config::console_stream::std_out})
+    {
+      for(const auto use_color : {true, false})
+      {
+        auto config = log_test::callback_config();
+        config.console = arude::log_config::console_sink{
+          .level = arude::log_level::off, .pattern = {}, .stream = stream, .use_color = use_color};
+        configs.push_back(std::move(config));
+      }
+    }
+
+#if !(defined _WIN32)
+    auto syslog = arude::log_config::syslog_sink{};
+    syslog.level = arude::log_level::off;
+    configs.push_back(log_test::callback_config());
+    configs.back().syslog = std::move(syslog);
+#endif // #if !(defined _WIN32)
+
+    WHEN("a session runs on each, and logs a critical record")
+    {
+      const auto records = log_test::recorder{};
+
+      for(const auto& config : configs)
+      {
+        const auto session = arude::log_session::start(config);
+        ARUDE_LOGF("sinks", "critical record");
+      }
+
+      THEN("each session ran, and the record kept its level")
+      {
+        const auto received = records.on("sinks");
+
+        REQUIRE(received.size() == configs.size());
+        REQUIRE(
+          std::ranges::all_of(
+            received, [](const auto& record) -> bool { return record.level == arude::log_level::critical; }));
       }
     }
   }
@@ -606,6 +703,38 @@ SCENARIO("a session shuts logging down only while it is the live one", "[log]")
 
       // The last record was buffered with no session to take it. Start and
       // end one, so it does not leak into the next scenario.
+      {
+        const auto drain = arude::log_session::start(log_test::callback_config());
+      }
+    }
+  }
+
+  GIVEN("an empty session handle, and a live session")
+  {
+    const auto records = log_test::recorder{};
+    auto holder = arude::log_session{};
+    auto live = arude::log_session::start(log_test::callback_config());
+
+    WHEN("the live session is move assigned to the handle, which is then assigned to itself")
+    {
+      holder = std::move(live);
+      auto& alias = holder;
+      holder = std::move(alias);
+
+      ARUDE_LOGI("assignment", "while the handle holds the session");
+
+      {
+        const auto ended = std::move(holder);
+      }
+
+      ARUDE_LOGI("assignment", "after the handle's session ended");
+
+      THEN("the handle owned the session until it ended")
+      {
+        REQUIRE(records.messages_on("assignment") == std::vector<std::string>{"while the handle holds the session"});
+      }
+
+      // As above: drain the record buffered after the end.
       {
         const auto drain = arude::log_session::start(log_test::callback_config());
       }

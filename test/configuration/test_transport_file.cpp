@@ -170,6 +170,11 @@ SCENARIO("a file transport reads a file in one step", "[config][transport][trans
       // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the REQUIRE above checks it.
       REQUIRE(arude::config::as_text(bytes.value()) == "contents\n");
     }
+
+    THEN("the transport names the file it reads")
+    {
+      REQUIRE(arude::config::transport_file{path}.path() == path);
+    }
   }
 
   GIVEN("paths at which there is no file")

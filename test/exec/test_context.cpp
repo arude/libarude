@@ -13,6 +13,7 @@
 #include "arude/exception.hpp"
 #include "arude/exec/context.hpp"
 #include "arude/exec/priority.hpp"
+#include "arude/exec/thread_pool.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <stdexec/execution.hpp>
@@ -133,6 +134,7 @@ TEST_CASE("A context that has shut down refuses new work but keeps its pool", "[
   REQUIRE(result.has_value());
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the REQUIRE above checks it.
   CHECK(std::get<0>(*result));
+  CHECK(std::as_const(ctx).pool().thread_count() == 1);
 }
 
 TEST_CASE("A context refuses to shut down from its own threads", "[exec][context]")
