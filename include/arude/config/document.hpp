@@ -17,7 +17,7 @@
 ///     auto network = file.get_or_default<network_v2>("network");
 ///     network.port = 8080;
 ///     file.set("network", network);
-///     file.save("app.toml");
+///     file.save(); // Back to app.toml.
 ///
 /// A single-part file is one struct, its fields and version at the top level,
 /// read and written by the same members without a section name:
@@ -26,6 +26,7 @@
 ///       "network.toml", arude::config::if_missing::create, arude::config::part_mode::single);
 ///     auto network = file.get_or_default<network_v2>();
 ///     file.set(network);
+///     file.save();
 ///
 #pragma once
 
@@ -127,10 +128,10 @@ public:
   document(const document& other);
 
   ///
-  /// Defaulted move. The moved-from document is an empty one in the same
-  /// format and part mode, and can be used as any other.
+  /// Moves the content. The moved-from document is an empty one in the same
+  /// format and part mode, loaded from no file, and can be used as any other.
   ///
-  document(document&& other) noexcept = default;
+  document(document&& other) noexcept;
 
   ///
   /// Defaulted destructor.
@@ -143,10 +144,10 @@ public:
   auto operator=(const document& other) -> document&;
 
   ///
-  /// Defaulted move. The moved-from document is left as the move constructor
-  /// leaves it.
+  /// Moves the content. The moved-from document is left as the move
+  /// constructor leaves it.
   ///
-  auto operator=(document&& other) noexcept -> document& = default;
+  auto operator=(document&& other) noexcept -> document&;
 
   ///
   /// Parses a document from text.
@@ -162,7 +163,8 @@ public:
     std::source_location loc = std::source_location::current()) -> document;
 
   ///
-  /// Reads a document from a file, in the format its extension names.
+  /// Reads a document from a file, in the format its extension names, and
+  /// remembers the file for save().
   /// \param path A .toml, .json or .xml file.
   /// \param missing What to do if the file does not exist.
   /// \param parts Whether the file holds sections or one struct.
@@ -194,6 +196,12 @@ public:
   /// \return Whether this document holds sections or one struct.
   ///
   [[nodiscard]] auto parts() const -> part_mode;
+
+  ///
+  /// \return The file the document was loaded from, which save() writes;
+  ///         empty for a document made or parsed in memory.
+  ///
+  [[nodiscard]] auto path() const -> const std::filesystem::path&;
 
   ///
   /// \param name Name of a section.
@@ -323,10 +331,19 @@ public:
   [[nodiscard]] auto to_string() const -> std::string;
 
   ///
+  /// Writes the document back to the file it was loaded from, as save(path) writes.
+  /// \throws arude::config::exception_t With io_error, also for a document
+  ///         loaded from no file, as one made or parsed in memory is.
+  ///
+  auto save(std::source_location loc = std::source_location::current()) const -> void;
+
+  ///
   /// Writes the document to a file: to a temporary file next to it first, then
   /// renamed over it, so a reader never sees half a file. Where path is a
   /// symbolic link, the file it links to is written and the link stays.
-  /// \param path Where to write. The format is this document's, whatever the extension.
+  /// \param path Where to write, which need not be the file the document was
+  ///        loaded from; path() stays as it is. The format is this document's,
+  ///        whatever the extension.
   /// \throws arude::config::exception_t With io_error.
   ///
   auto save(const std::filesystem::path& path, std::source_location loc = std::source_location::current()) const
@@ -408,6 +425,7 @@ private:
 
   file_format format_ = file_format::toml;
   part_mode parts_ = part_mode::multiple;
+  std::filesystem::path path_;
 
   // Null only once moved from, and then an empty document: read as one, and
   // given a backend by the first write.

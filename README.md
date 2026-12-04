@@ -41,7 +41,7 @@ auto file = arude::config::document::load("app.toml", arude::config::if_missing:
 auto network = file.get_or_default<network_v2>("network"); // Upgrades version 1.
 network.port = 8080;
 file.set("network", network); // Only [network] changes.
-file.save("app.toml");        // A temporary file, then renamed over the old one.
+file.save();                  // Back to app.toml: a temporary file, renamed over it.
 ```
 
 ```toml

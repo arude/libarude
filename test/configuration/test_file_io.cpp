@@ -27,6 +27,7 @@
 #include <string_view>
 #include <system_error>
 #include <tuple>
+#include <utility>
 
 namespace file_io_test
 {
@@ -308,4 +309,74 @@ TEST_CASE("save() through a link that leads nowhere is io_error", "[config][file
     config_test::error_of([&] -> void { arude::config::document{arude::config::file_format::toml}.save(link); }) ==
     arude::config::config_error::io_error);
   CHECK(std::filesystem::is_symlink(link));
+}
+
+TEST_CASE("save() writes back to the file the document was loaded from", "[config][file]")
+{
+  const auto extension = GENERATE(std::string_view{".toml"}, std::string_view{".json"}, std::string_view{".xml"});
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_save_back"};
+  const auto path = directory.file(std::string{"settings"} + std::string{extension});
+
+  auto created = arude::config::document::load(path, arude::config::if_missing::create);
+  CHECK(created.path() == path);
+  created.set("entry", file_io_test::entry{.number = 1, .text = "created"});
+  created.save();
+
+  auto loaded = arude::config::document::load(path);
+  CHECK(loaded.path() == path);
+  CHECK(loaded.get<file_io_test::entry>("entry").text == "created");
+  loaded.set("entry", file_io_test::entry{.number = 2, .text = "loaded"});
+  loaded.save();
+  CHECK(arude::config::document::load(path).get<file_io_test::entry>("entry").text == "loaded");
+}
+
+TEST_CASE("save() refuses a document loaded from no file", "[config][file]")
+{
+  const auto made = arude::config::document{arude::config::file_format::toml};
+  const auto parsed = arude::config::document::parse("", arude::config::file_format::toml);
+  CHECK(made.path().empty());
+  CHECK(parsed.path().empty());
+  CHECK(config_test::error_of([&made] -> void { made.save(); }) == arude::config::config_error::io_error);
+  CHECK(config_test::error_of([&parsed] -> void { parsed.save(); }) == arude::config::config_error::io_error);
+}
+
+TEST_CASE("save(path) writes a copy elsewhere and keeps the file the document came from", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_save_as"};
+  const auto original = directory.file("original.toml");
+  const auto copy = directory.file("copy.toml");
+  test_helpers::write_text(original, "[entry]\nversion = 1\nnumber = 1\ntext = \"original\"\n");
+
+  auto file = arude::config::document::load(original);
+  file.set("entry", file_io_test::entry{.number = 2, .text = "changed"});
+  file.save(copy);
+  CHECK(file.path() == original);
+  CHECK(arude::config::document::load(original).get<file_io_test::entry>("entry").text == "original");
+  CHECK(arude::config::document::load(copy).get<file_io_test::entry>("entry").text == "changed");
+}
+
+TEST_CASE("a copy saves to the same file; a moved-from document to none", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_save_moved"};
+  const auto path = directory.file("settings.toml");
+  test_helpers::write_text(path, "[entry]\nversion = 1\nnumber = 1\ntext = \"kept\"\n");
+
+  auto file = arude::config::document::load(path);
+  const auto copy = file;
+  CHECK(copy.path() == path);
+
+  auto moved = std::move(file);
+  CHECK(moved.path() == path);
+  // The moved-from document is empty: were it to keep the path, its save()
+  // would overwrite the file with nothing.
+  // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+  CHECK(file.path().empty());
+  CHECK(config_test::error_of([&file] -> void { file.save(); }) == arude::config::config_error::io_error);
+
+  auto assigned = arude::config::document{arude::config::file_format::toml};
+  assigned = std::move(moved);
+  CHECK(assigned.path() == path);
+  // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+  CHECK(moved.path().empty());
+  CHECK(arude::config::document::load(path).get<file_io_test::entry>("entry").text == "kept");
 }

@@ -182,7 +182,18 @@ document::document(const file_format format, const part_mode parts)
 document::document(const document& other)
   : format_{other.format_}
   , parts_{other.parts_}
+  , path_{other.path_}
   , backend_{other.backend_ != nullptr ? other.backend_->clone() : nullptr}
+{
+}
+
+///
+///
+document::document(document&& other) noexcept
+  : format_{other.format_}
+  , parts_{other.parts_}
+  , path_{std::exchange(other.path_, {})}
+  , backend_{std::move(other.backend_)}
 {
 }
 
@@ -195,6 +206,23 @@ auto document::operator=(const document& other) -> document&
     backend_ = other.backend_ != nullptr ? other.backend_->clone() : nullptr;
     format_ = other.format_;
     parts_ = other.parts_;
+    path_ = other.path_;
+  }
+  return *this;
+}
+
+///
+///
+auto document::operator=(document&& other) noexcept -> document&
+{
+  if(this != &other)
+  {
+    format_ = other.format_;
+    parts_ = other.parts_;
+    // Taken rather than moved, so the moved-from document is guaranteed to
+    // have no file, and its save() cannot overwrite this one's.
+    path_ = std::exchange(other.path_, {});
+    backend_ = std::move(other.backend_);
   }
   return *this;
 }
@@ -230,11 +258,15 @@ auto document::load(
     }
     if(missing == if_missing::create)
     {
-      return document{format, parts};
+      auto created = document{format, parts};
+      created.path_ = path;
+      return created;
     }
     throw exception_t{std::format("arude::config: '{}' does not exist.", path.string()), config_error::not_found, loc};
   }
-  return parse(read_file(path, loc), format, parts, loc);
+  auto loaded = parse(read_file(path, loc), format, parts, loc);
+  loaded.path_ = path;
+  return loaded;
 }
 
 ///
@@ -276,6 +308,13 @@ auto document::format() const -> file_format
 auto document::parts() const -> part_mode
 {
   return parts_;
+}
+
+///
+///
+auto document::path() const -> const std::filesystem::path&
+{
+  return path_;
 }
 
 ///
@@ -365,6 +404,18 @@ auto document::to_string() const -> std::string
 {
   // A moved-from document has no backend, and is an empty one.
   return backend_ != nullptr ? backend_->render() : make_backend({}, format_)->render();
+}
+
+///
+///
+auto document::save(const std::source_location loc) const -> void
+{
+  if(path_.empty())
+  {
+    throw exception_t{
+      "arude::config: the document was loaded from no file; name the file to save it to.", config_error::io_error, loc};
+  }
+  save(path_, loc);
 }
 
 ///
