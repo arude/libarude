@@ -110,6 +110,31 @@ auto read_file(const std::filesystem::path& path, const std::source_location loc
   }
 }
 
+///
+/// \param path Where save() was asked to write.
+/// \param loc The caller's location, for the error.
+/// \return Where it writes: path, or the file path links to, so that renaming
+///         the new file into place leaves a link a link.
+/// \throws arude::config::exception_t With io_error for a link that leads nowhere.
+///
+auto save_target(const std::filesystem::path& path, const std::source_location loc) -> std::filesystem::path
+{
+  auto error = std::error_code{};
+  if(!std::filesystem::is_symlink(path, error))
+  {
+    return path;
+  }
+  auto target = std::filesystem::canonical(path, error);
+  if(error)
+  {
+    throw exception_t{
+      std::format("arude::config: cannot follow the link '{}': {}", path.string(), error.message()),
+      config_error::io_error,
+      loc};
+  }
+  return target;
+}
+
 } // namespace
 
 ///
@@ -241,25 +266,27 @@ auto document::to_string() const -> std::string
 ///
 auto document::save(const std::filesystem::path& path, const std::source_location loc) const -> void
 {
+  const auto target = save_target(path, loc);
   const auto text = to_string();
-  auto temporary = path;
+  auto temporary = target;
   temporary += ".tmp";
+  auto error = std::error_code{};
   {
     auto stream = std::ofstream{temporary, std::ios::binary | std::ios::trunc};
     stream.write(text.data(), static_cast<std::streamsize>(text.size()));
     stream.close();
     if(!stream)
     {
+      std::filesystem::remove(temporary, error);
       throw exception_t{
         std::format("arude::config: cannot write '{}'.", temporary.string()), config_error::io_error, loc};
     }
   }
-  auto error = std::error_code{};
-  std::filesystem::rename(temporary, path, error);
+  std::filesystem::rename(temporary, target, error);
   if(error)
   {
     std::filesystem::remove(temporary, error);
-    throw exception_t{std::format("arude::config: cannot replace '{}'.", path.string()), config_error::io_error, loc};
+    throw exception_t{std::format("arude::config: cannot replace '{}'.", target.string()), config_error::io_error, loc};
   }
 }
 

@@ -25,6 +25,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 
 namespace file_io_test
@@ -267,4 +268,44 @@ TEST_CASE("load() of a directory is io_error, whatever missing says", "[config][
     config_test::error_of(
       [&] -> void { std::ignore = arude::config::document::load(path, arude::config::if_missing::create); }) ==
     arude::config::config_error::io_error);
+}
+
+TEST_CASE("save() through a symbolic link writes the file it links to and keeps the link", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_symlink"};
+  const auto real = directory.file("real.toml");
+  const auto link = directory.file("link.toml");
+  test_helpers::write_text(real, "# In the real file.\n");
+  auto error = std::error_code{};
+  std::filesystem::create_symlink(real, link, error);
+  if(error)
+  {
+    SKIP("cannot create a symbolic link here: " << error.message());
+  }
+  auto file = arude::config::document::load(link);
+
+  file.set("entry", file_io_test::entry{.number = 5});
+  file.save(link);
+
+  CHECK(std::filesystem::is_symlink(link));
+  CHECK(file_io_test::read_text(real).contains("# In the real file."));
+  CHECK(arude::config::document::load(real).get<file_io_test::entry>("entry").number == 5);
+  CHECK(arude::config::document::load(link).get<file_io_test::entry>("entry").number == 5);
+}
+
+TEST_CASE("save() through a link that leads nowhere is io_error", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_dangling"};
+  const auto link = directory.file("link.toml");
+  auto error = std::error_code{};
+  std::filesystem::create_symlink(directory.file("missing") / "real.toml", link, error);
+  if(error)
+  {
+    SKIP("cannot create a symbolic link here: " << error.message());
+  }
+
+  CHECK(
+    config_test::error_of([&] -> void { arude::config::document{arude::config::file_format::toml}.save(link); }) ==
+    arude::config::config_error::io_error);
+  CHECK(std::filesystem::is_symlink(link));
 }

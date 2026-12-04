@@ -207,7 +207,8 @@ public:
 
   ///
   /// Writes the document to a file: to a temporary file next to it first, then
-  /// renamed over it, so a reader never sees half a file.
+  /// renamed over it, so a reader never sees half a file. Where path is a
+  /// symbolic link, the file it links to is written and the link stays.
   /// \param path Where to write. The format is this document's, whatever the extension.
   /// \throws arude::config::exception_t With io_error.
   ///
