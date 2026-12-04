@@ -253,3 +253,18 @@ TEST_CASE("the file errors name the caller's line, not the library's", "[config]
     CHECK(std::string_view{error.where().file_name()}.contains("test_file_io.cpp"));
   }
 }
+
+TEST_CASE("load() of a directory is io_error, whatever missing says", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_directory"};
+  const auto path = directory.file("looks_like.toml");
+  std::filesystem::create_directory(path);
+
+  CHECK(
+    config_test::error_of([&] -> void { std::ignore = arude::config::document::load(path); }) ==
+    arude::config::config_error::io_error);
+  CHECK(
+    config_test::error_of(
+      [&] -> void { std::ignore = arude::config::document::load(path, arude::config::if_missing::create); }) ==
+    arude::config::config_error::io_error);
+}

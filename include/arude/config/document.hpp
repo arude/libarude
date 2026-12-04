@@ -123,8 +123,10 @@ public:
   /// Reads a document from a file, in the format its extension names.
   /// \param path A .toml, .json or .xml file.
   /// \param missing What to do if the file does not exist.
-  /// \throws arude::config::exception_t With unsupported_format, not_found,
-  ///         io_error or invalid_payload.
+  /// \throws arude::config::exception_t With unsupported_format for the
+  ///         extension, not_found for a missing file unless missing says to
+  ///         create it, io_error where the file cannot be read, a directory
+  ///         included, and invalid_payload where it does not parse.
   ///
   [[nodiscard]] static auto load(
     const std::filesystem::path& path,

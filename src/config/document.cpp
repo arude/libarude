@@ -82,12 +82,32 @@ auto stored_version(const rfl::Generic& fields) -> std::optional<std::uint32_t>
 ///
 auto read_file(const std::filesystem::path& path, const std::source_location loc) -> std::string
 {
+  const auto cannot_read = [&path, &loc] -> exception_t
+  { return exception_t{std::format("arude::config: cannot read '{}'.", path.string()), config_error::io_error, loc}; };
+  // A directory opens as a stream on some platforms and fails on its first read.
+  if(auto error = std::error_code{}; std::filesystem::is_directory(path, error))
+  {
+    throw cannot_read();
+  }
   auto stream = std::ifstream{path, std::ios::binary};
   if(!stream)
   {
-    throw exception_t{std::format("arude::config: cannot read '{}'.", path.string()), config_error::io_error, loc};
+    throw cannot_read();
   }
-  return std::string{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+  try
+  {
+    auto text = std::string{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+    if(stream.bad())
+    {
+      throw cannot_read();
+    }
+    return text;
+  }
+  catch(const std::ios_base::failure&)
+  {
+    // libstdc++'s file buffer throws a read error rather than report it.
+    throw cannot_read();
+  }
 }
 
 } // namespace
@@ -136,7 +156,16 @@ auto document::load(const std::filesystem::path& path, const if_missing missing,
   auto error = std::error_code{};
   if(!std::filesystem::exists(path, error))
   {
-    if(missing == if_missing::create && !error)
+    if(error)
+    {
+      // Whether the file is there could not be told, which is not the same
+      // as its not being there: if_missing::create must not stand in for it.
+      throw exception_t{
+        std::format("arude::config: cannot tell whether '{}' exists: {}", path.string(), error.message()),
+        config_error::io_error,
+        loc};
+    }
+    if(missing == if_missing::create)
     {
       return document{format};
     }
