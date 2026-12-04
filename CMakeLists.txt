@@ -535,6 +535,21 @@ if(BUILD_TESTING)
     exec_unjoined_scope_owner_terminates
     PROPERTIES PASS_REGULAR_EXPRESSION "forgetful was destroyed without calling join_queued_work\\(\\)")
 
+  # A strand destroyed where it cannot wait for its work must end the process
+  # in the same way: with work still queued, or from work running on it. One
+  # program, told which case to run.
+  add_executable(${PROJECT_NAME}_test_exec_abandoned_strand test/exec_terminate/test_abandoned_strand.cpp)
+  set_target_properties(${PROJECT_NAME}_test_exec_abandoned_strand PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                                                              CXX_STANDARD_REQUIRED ON
+                                                                              CXX_EXTENSIONS OFF)
+  target_link_libraries(${PROJECT_NAME}_test_exec_abandoned_strand PRIVATE ${PROJECT_NAME})
+  add_test(NAME exec_strand_with_queued_work_terminates COMMAND ${PROJECT_NAME}_test_exec_abandoned_strand queued)
+  set_tests_properties(exec_strand_with_queued_work_terminates
+                       PROPERTIES PASS_REGULAR_EXPRESSION "destroyed with work still waiting in its queue")
+  add_test(NAME exec_strand_from_own_work_terminates COMMAND ${PROJECT_NAME}_test_exec_abandoned_strand own_work)
+  set_tests_properties(exec_strand_from_own_work_terminates
+                       PROPERTIES PASS_REGULAR_EXPRESSION "destroyed from work running on it")
+
   # The signals' default thread policy, built the other way round from the
   # library. The mismatch check in arude/sigslot/thread_policy.hpp means this
   # cannot link the library, so it takes the headers alone; sigslot needs

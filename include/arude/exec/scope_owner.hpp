@@ -119,7 +119,8 @@ namespace arude::exec::scope_owner_ // Protection from unintended ADL.
 ///
 /// \tparam TSelf The deriving class, named when its dtor forgets the join.
 /// \tparam TSource Where schedulers come from: the process-wide context by
-///         default, or a source_ref to a context or pool the class is given.
+///         default, a source_ref to a context or pool the class is given, or
+///         a strand_source, to limit how much of the work runs at once.
 ///
 /// \note A class further down that queues work using members of its own has
 /// to call join_queued_work() first in its own dtor too. A second call is
@@ -233,22 +234,22 @@ private: // Structors
   explicit scope_owner(TSource source) noexcept(std::is_nothrow_move_constructible_v<TSource>);
 
   ///
+  /// Ctor that builds the source in place, for one that cannot be moved, such
+  /// as a strand_source.
+  /// \param tag Selects this ctor.
+  /// \param args What the source's ctor takes.
+  /// \throws What the source's ctor throws.
+  ///
+  explicit scope_owner(std::in_place_t tag, auto&&... args)
+    requires std::constructible_from<TSource, decltype(args)...>;
+
+  ///
   /// Dtor, which ends the process unless the scope was joined first.
   /// The one exception is a deriving class whose ctor throws before it has
   /// queued anything: its dtor never runs, and there is no work to join.
   /// \see the class description.
   ///
   ~scope_owner() noexcept;
-
-private: // Methods
-  ///
-  /// A scheduler from the source, handing it the call site where it takes
-  /// one, as global_source does.
-  /// \param prio The priority to queue at.
-  /// \param location The call site a failure reports.
-  /// \return The scheduler.
-  ///
-  [[nodiscard]] auto scheduler_for(priority prio, std::source_location location) -> decltype(auto);
 
 private: // Variables
   // A stateless source, as global_source is, takes no room.
@@ -341,7 +342,8 @@ auto scope_owner<TSelf, TSource>::queue(
   -> void
 {
   stdexec::spawn(
-    detail::make_queued<TSelf>(scheduler_for(prio, location), std::forward<decltype(work)>(work)), scope.token());
+    detail::make_queued<TSelf>(detail::scheduler_from(source_, prio, location), std::forward<decltype(work)>(work)),
+    scope.token());
 }
 
 ///
@@ -381,6 +383,15 @@ scope_owner<TSelf, TSource>::scope_owner(TSource source) noexcept(std::is_nothro
 ///
 ///
 template<typename TSelf, scheduler_source_c TSource>
+scope_owner<TSelf, TSource>::scope_owner([[maybe_unused]] const std::in_place_t tag, auto&&... args)
+  requires std::constructible_from<TSource, decltype(args)...>
+  : source_(std::forward<decltype(args)>(args)...)
+{
+}
+
+///
+///
+template<typename TSelf, scheduler_source_c TSource>
 scope_owner<TSelf, TSource>::~scope_owner() noexcept
 {
   // Unwound before anything was queued, as when the deriving class's ctor
@@ -391,22 +402,6 @@ scope_owner<TSelf, TSource>::~scope_owner() noexcept
   if(!scope_.is_joined() && !unwound_unused)
   {
     detail::unjoined_scope_owner(type_name<TSelf>());
-  }
-}
-
-///
-///
-template<typename TSelf, scheduler_source_c TSource>
-auto scope_owner<TSelf, TSource>::scheduler_for(const priority prio, const std::source_location location)
-  -> decltype(auto)
-{
-  if constexpr(requires { source_.scheduler(prio, location); })
-  {
-    return source_.scheduler(prio, location);
-  }
-  else
-  {
-    return source_.scheduler(prio);
   }
 }
 
