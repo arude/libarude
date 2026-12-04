@@ -135,6 +135,22 @@ auto xml_elements(const std::size_t level) -> std::string
 }
 
 ///
+/// \return Section a, whose field x holds arrays down to a number at level.
+///
+auto json_arrays(const std::size_t level) -> std::string
+{
+  return R"({"a": {"x": )" + repeat("[", level - 2) + "1" + repeat("]", level - 2) + "}}";
+}
+
+///
+/// \return Section a, whose field x holds objects down to a number at level.
+///
+auto json_objects(const std::size_t level) -> std::string
+{
+  return R"({"a": {"x": )" + repeat(R"({"y": )", level - 2) + "1" + repeat("}", level - 2) + "}}";
+}
+
+///
 /// \return Every way each format nests.
 ///
 auto shapes() -> std::vector<shape>
@@ -146,6 +162,8 @@ auto shapes() -> std::vector<shape>
     {.format = file_format::toml,          .name = "a dotted key",         .build = toml_dotted_key},
     {.format = file_format::toml,        .name = "a table header",       .build = toml_table_header},
     {.format = file_format::toml, .name = "an array-table header", .build = toml_array_table_header},
+    {.format = file_format::json,                .name = "arrays",             .build = json_arrays},
+    {.format = file_format::json,               .name = "objects",            .build = json_objects},
     { .format = file_format::xml,                 .name = "items",               .build = xml_items},
     { .format = file_format::xml,              .name = "elements",            .build = xml_elements},
   };

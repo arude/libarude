@@ -266,9 +266,21 @@ auto make_json_backend(const std::string_view text) -> std::unique_ptr<backend>
     builder["collectComments"] = true;
     builder["allowComments"] = true;
     builder["rejectDupKeys"] = true;
+    // JsonCpp counts the document itself as a level, which max_depth does not.
+    builder["stackLimit"] = Json::Value{static_cast<Json::UInt>(max_depth + 1)};
     const auto reader = std::unique_ptr<Json::CharReader>{builder.newCharReader()};
     auto errors = std::string{};
-    if(!reader->parse(text.data(), text.data() + text.size(), &root, &errors))
+    auto parsed = false;
+    try
+    {
+      parsed = reader->parse(text.data(), text.data() + text.size(), &root, &errors);
+    }
+    catch(const Json::Exception& error)
+    {
+      // JsonCpp throws, rather than reports, a document past stackLimit.
+      throw exception_t{std::format("arude::config: invalid JSON: {}", error.what()), config_error::invalid_payload};
+    }
+    if(!parsed)
     {
       throw exception_t{std::format("arude::config: invalid JSON: {}", errors), config_error::invalid_payload};
     }
