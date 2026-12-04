@@ -317,3 +317,34 @@ TEST_CASE("XML writes the same text when nothing changed", "[config][preservatio
 
   CHECK(arude::config::document::parse(once, arude::config::file_format::xml).to_string() == once);
 }
+
+TEST_CASE("XML erasing a section takes the comments in front of it, and no others", "[config][preservation]")
+{
+  auto file = arude::config::document::parse(preservation_test::xml_text, arude::config::file_format::xml);
+
+  CHECK(file.erase("owned"));
+  const auto text = file.to_string();
+  INFO(text);
+
+  CHECK_FALSE(text.contains("About owned."));
+  CHECK_FALSE(text.contains("About count."));
+  CHECK_FALSE(text.contains("<owned>"));
+  CHECK(text.contains("<!-- About foreign. -->"));
+  CHECK(text.contains("<!-- End of foreign. -->"));
+  CHECK(text.contains("<!-- File header. -->"));
+}
+
+TEST_CASE("XML erasing the first section keeps a comment that is not next to it", "[config][preservation]")
+{
+  auto file = arude::config::document::parse(
+    "<config><!-- About first. --><first/><!-- Between. --><x/><!-- About second. --><second/></config>",
+    arude::config::file_format::xml);
+
+  file.erase("second");
+  const auto text = file.to_string();
+  INFO(text);
+
+  CHECK_FALSE(text.contains("About second."));
+  CHECK(text.contains("Between."));
+  CHECK(text.contains("About first."));
+}

@@ -413,7 +413,21 @@ auto xml_backend::section(const std::string_view name, const rfl::Generic& field
 ///
 auto xml_backend::erase(const std::string_view name) -> bool
 {
-  return root().remove_child(std::string{name}.c_str());
+  auto parent = root();
+  const auto element = parent.child(std::string{name}.c_str());
+  if(element.empty())
+  {
+    return false;
+  }
+  // The comments right in front of a section are about it, as TOML and JSON
+  // see them, so they go with it.
+  for(auto before = element.previous_sibling(); !before.empty() && before.type() == pugi::node_comment;)
+  {
+    const auto comment = before;
+    before = before.previous_sibling();
+    parent.remove_child(comment);
+  }
+  return parent.remove_child(element);
 }
 
 ///
