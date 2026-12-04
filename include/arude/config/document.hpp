@@ -119,7 +119,8 @@ public:
   /// \param format The format the text is in.
   /// \throws arude::config::exception_t With invalid_payload if the text does not parse.
   ///
-  [[nodiscard]] static auto parse(std::string_view text, file_format format) -> document;
+  [[nodiscard]] static auto parse(
+    std::string_view text, file_format format, std::source_location loc = std::source_location::current()) -> document;
 
   ///
   /// Reads a document from a file, in the format its extension names.
@@ -151,15 +152,21 @@ public:
   ///
   /// \param name Name of a section.
   /// \return Whether the document has a section of that name.
+  /// \throws arude::config::exception_t With invalid_payload if it has an
+  ///         entry of that name that is not a section, such as a top-level
+  ///         TOML key holding a number.
   ///
-  [[nodiscard]] auto contains(std::string_view name) const -> bool;
+  [[nodiscard]] auto contains(std::string_view name, std::source_location loc = std::source_location::current()) const
+    -> bool;
 
   ///
   /// \param name Name of a section.
   /// \return The version the section is stored at, or nothing if there is no
   ///         such section or it has no readable version.
+  /// \throws arude::config::exception_t As contains() does.
   ///
-  [[nodiscard]] auto version(std::string_view name) const -> std::optional<std::uint32_t>;
+  [[nodiscard]] auto version(std::string_view name, std::source_location loc = std::source_location::current()) const
+    -> std::optional<std::uint32_t>;
 
   ///
   /// Reads a section, upgrading it from an older version if T allows that.
@@ -167,10 +174,11 @@ public:
   /// \param name Name of the section.
   /// \throws arude::config::exception_t With not_found if there is no such
   ///         section, invalid_version if its version cannot be read as T, and
-  ///         invalid_payload if its fields do not match T.
+  ///         invalid_payload if its fields do not match T or the entry is not
+  ///         a section. An exception from T's upgrade chain is passed on.
   ///
   template<section_c T>
-  [[nodiscard]] auto get(std::string_view name) const -> T;
+  [[nodiscard]] auto get(std::string_view name, std::source_location loc = std::source_location::current()) const -> T;
 
   ///
   /// Like get(), but returns a default constructed T if there is no such section.
@@ -179,7 +187,8 @@ public:
   /// \throws arude::config::exception_t As get() does, except for not_found.
   ///
   template<section_c T>
-  [[nodiscard]] auto get_or_default(std::string_view name) const -> T;
+  [[nodiscard]] auto
+  get_or_default(std::string_view name, std::source_location loc = std::source_location::current()) const -> T;
 
   ///
   /// Writes a section at T::version, replacing any section of that name.
@@ -193,7 +202,7 @@ public:
   ///         unsigned value larger than the largest std::int64_t.
   ///
   template<section_c T>
-  auto set(std::string_view name, const T& value) -> void;
+  auto set(std::string_view name, const T& value, std::source_location loc = std::source_location::current()) -> void;
 
   ///
   /// Removes a section.
@@ -229,6 +238,16 @@ private:
   [[nodiscard]] auto fields(std::string_view name) const -> std::optional<rfl::Generic>;
 
   ///
+  /// Reads a section that is there.
+  /// \tparam T The section type.
+  /// \param name Name of the section.
+  /// \param fields Its fields.
+  /// \return The section, upgraded to T.
+  ///
+  template<section_c T>
+  [[nodiscard]] auto read(std::string_view name, const rfl::Generic& fields) const -> T;
+
+  ///
   /// \return The version a section is stored at.
   /// \throws arude::config::exception_t With invalid_version if it has none.
   ///
@@ -249,34 +268,49 @@ private:
 ///
 ///
 template<section_c T>
-auto document::get(const std::string_view name) const -> T
+auto document::get(const std::string_view name, const std::source_location loc) const -> T
 {
-  const auto found = fields(name);
-  if(!found.has_value())
-  {
-    throw exception_t{std::format("arude::config: there is no section '{}'.", name), config_error::not_found};
-  }
-  return detail::read_section<T>(*found, required_version(name, *found), backend_->text_scalars(), name);
+  return detail::at_call_site(
+    loc,
+    [this, name] -> T
+    {
+      const auto found = fields(name);
+      if(!found.has_value())
+      {
+        throw exception_t{std::format("arude::config: there is no section '{}'.", name), config_error::not_found};
+      }
+      return read<T>(name, *found);
+    });
 }
 
 ///
 ///
 template<section_c T>
-auto document::get_or_default(const std::string_view name) const -> T
+auto document::get_or_default(const std::string_view name, const std::source_location loc) const -> T
 {
-  if(!contains(name))
-  {
-    return T{};
-  }
-  return get<T>(name);
+  return detail::at_call_site(
+    loc,
+    [this, name] -> T
+    {
+      const auto found = fields(name);
+      return found.has_value() ? read<T>(name, *found) : T{};
+    });
 }
 
 ///
 ///
 template<section_c T>
-auto document::set(const std::string_view name, const T& value) -> void
+auto document::set(const std::string_view name, const T& value, const std::source_location loc) -> void
 {
-  store(name, detail::encode(value, name), T::version);
+  detail::at_call_site(loc, [this, name, &value] -> void { store(name, detail::encode(value, name), T::version); });
+}
+
+///
+///
+template<section_c T>
+auto document::read(const std::string_view name, const rfl::Generic& fields) const -> T
+{
+  return detail::read_section<T>(fields, required_version(name, fields), backend_->text_scalars(), name);
 }
 
 } // namespace arude::config

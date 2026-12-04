@@ -167,9 +167,9 @@ auto document::operator=(const document& other) -> document&
 
 ///
 ///
-auto document::parse(const std::string_view text, const file_format format) -> document
+auto document::parse(const std::string_view text, const file_format format, const std::source_location loc) -> document
 {
-  return document{format, make_backend(text, format)};
+  return detail::at_call_site(loc, [text, format] -> document { return document{format, make_backend(text, format)}; });
 }
 
 ///
@@ -196,7 +196,7 @@ auto document::load(const std::filesystem::path& path, const if_missing missing,
     }
     throw exception_t{std::format("arude::config: '{}' does not exist.", path.string()), config_error::not_found, loc};
   }
-  return parse(read_file(path, loc), format);
+  return parse(read_file(path, loc), format, loc);
 }
 
 ///
@@ -235,17 +235,23 @@ auto document::format() const -> file_format
 
 ///
 ///
-auto document::contains(const std::string_view name) const -> bool
+auto document::contains(const std::string_view name, const std::source_location loc) const -> bool
 {
-  return fields(name).has_value();
+  return detail::at_call_site(loc, [this, name] -> bool { return fields(name).has_value(); });
 }
 
 ///
 ///
-auto document::version(const std::string_view name) const -> std::optional<std::uint32_t>
+auto document::version(const std::string_view name, const std::source_location loc) const
+  -> std::optional<std::uint32_t>
 {
-  const auto found = fields(name);
-  return found ? stored_version(*found) : std::nullopt;
+  return detail::at_call_site(
+    loc,
+    [this, name] -> std::optional<std::uint32_t>
+    {
+      const auto found = fields(name);
+      return found ? stored_version(*found) : std::nullopt;
+    });
 }
 
 ///

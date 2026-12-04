@@ -6,9 +6,10 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
-/// The error kinds arude::config reports, the exception that carries them, and
-/// the link-time check that the library and its consumer agree on that
-/// exception's base class.
+/// The error kinds arude::config reports, the exception that carries them,
+/// at_call_site() for reporting them where the caller is, and the link-time
+/// check that the library and its consumer agree on that exception's base
+/// class.
 ///
 #pragma once
 
@@ -16,6 +17,9 @@
 #include "arude/exception.hpp"
 
 #include <cstdint>
+#include <source_location>
+#include <type_traits>
+#include <utility>
 
 namespace arude::config
 {
@@ -61,6 +65,36 @@ enum class config_error : std::uint8_t
 using exception_t = exception<config_error>;
 
 } // namespace arude::config
+
+namespace arude::config::detail
+{
+
+///
+/// Calls call, rethrowing an exception_t it throws as one naming loc.
+/// The public members of document take the caller's location, but most of
+/// their errors are found deep in a backend or in reflect-cpp's parser; this
+/// is what reports them at the caller's line, as a helper's exception is
+/// reported. The message, the error and the stacktrace are kept.
+///
+/// \tparam Call A callable taking no arguments.
+/// \param loc The location to report.
+/// \param call What to call.
+/// \return What call returns.
+///
+template<typename Call>
+auto at_call_site(const std::source_location loc, Call&& call) -> std::invoke_result_t<Call>
+{
+  try
+  {
+    return std::forward<Call>(call)();
+  }
+  catch(const exception_t& error)
+  {
+    throw exception_t{error.str(), error.data(), loc, error.stack()};
+  }
+}
+
+} // namespace arude::config::detail
 
 namespace arude::config::detail
 {

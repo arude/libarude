@@ -451,3 +451,42 @@ TEST_CASE("a moved-from document is an empty one in the same format", "[config][
   // NOLINTEND(bugprone-use-after-move)
   CHECK(target.get<document_api_test::point>("point").x == 1);
 }
+
+TEST_CASE("every error names the caller's line, not the library's", "[config][document]")
+{
+  auto file = arude::config::document::parse("scalar = 1\n[newer]\nversion = 9\n", arude::config::file_format::toml);
+  const auto at_caller = [](const auto& call) -> bool
+  {
+    try
+    {
+      call();
+    }
+    catch(const arude::config::exception_t& error)
+    {
+      return std::string_view{error.where().file_name()}.contains("test_document_api.cpp");
+    }
+    return false;
+  };
+
+  CHECK(at_caller([] -> void { std::ignore = arude::config::document::parse("[", arude::config::file_format::toml); }));
+  CHECK(at_caller([&] -> void { std::ignore = file.contains("scalar"); }));
+  CHECK(at_caller([&] -> void { std::ignore = file.version("scalar"); }));
+  CHECK(at_caller([&] -> void { std::ignore = file.get<document_api_test::point>("missing"); }));
+  CHECK(at_caller([&] -> void { std::ignore = file.get<document_api_test::point>("newer"); }));
+  CHECK(at_caller([&] -> void { std::ignore = file.get_or_default<document_api_test::point>("scalar"); }));
+  CHECK(at_caller([&] -> void { file.set("newer", document_api_test::point{}); }));
+}
+
+TEST_CASE("an error keeps its message and error when it is reported at the caller", "[config][document]")
+{
+  try
+  {
+    std::ignore = arude::config::document::parse("{", arude::config::file_format::json);
+    FAIL("parse() did not throw");
+  }
+  catch(const arude::config::exception_t& error)
+  {
+    CHECK(error.data() == arude::config::config_error::invalid_payload);
+    CHECK(error.str().contains("invalid JSON"));
+  }
+}
