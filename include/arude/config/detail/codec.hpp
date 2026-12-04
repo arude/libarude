@@ -428,6 +428,16 @@ template<section_c T>
 [[nodiscard]] auto read_section(
   const rfl::Generic& fields, const std::uint32_t found, const bool text_scalars, const std::string_view name) -> T
 {
+  // Without this, a type that means to be upgradable and gets upgrade()'s
+  // signature or the versions wrong is read as one that is not, and the
+  // mistake shows only when an older file is met, as invalid_version.
+  if constexpr(requires { typename T::previous_t; })
+  {
+    static_assert(
+      upgradable_c<T>,
+      "A section that names previous_t must be upgradable_c: previous_t is a section_c with a lower "
+      "version, and T has static auto upgrade(const previous_t&) -> T.");
+  }
   if(found == T::version)
   {
     auto result = decode<T>(fields, text_scalars);
