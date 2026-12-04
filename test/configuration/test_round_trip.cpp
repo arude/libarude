@@ -188,6 +188,50 @@ TEST_CASE("a floating point field round-trips", "[config][round_trip]")
   CHECK(round_trip_test::round_trip(format, section) == section);
 }
 
+TEST_CASE("a double with more than six significant digits round-trips", "[config][round_trip]")
+{
+  const auto format = GENERATE(from_range(config_test::all_formats));
+  const auto value = GENERATE(123456.789, 1234567.0, 3.14159265358979, -0.000123456789, 98765432101234.0);
+  INFO(config_test::name_of(format));
+  INFO(value);
+  const auto section = round_trip_test::holder<double>{.value = value};
+
+  CHECK(round_trip_test::round_trip(format, section) == section);
+}
+
+TEST_CASE("TOML and XML round-trip every double exactly", "[config][round_trip]")
+{
+  const auto format = GENERATE(arude::config::file_format::toml, arude::config::file_format::xml);
+  const auto value = GENERATE(
+    0.1 + 0.2,
+    1.0 / 3.0,
+    std::numeric_limits<double>::max(),
+    std::numeric_limits<double>::min(),
+    std::numeric_limits<double>::denorm_min(),
+    std::numeric_limits<double>::lowest(),
+    9007199254740993.0);
+  INFO(config_test::name_of(format));
+  INFO(value);
+  const auto section = round_trip_test::holder<double>{.value = value};
+
+  CHECK(round_trip_test::round_trip(format, section) == section);
+}
+
+TEST_CASE("TOML writes a double with no more digits than it needs", "[config][round_trip]")
+{
+  auto file = arude::config::document{arude::config::file_format::toml};
+
+  file.set("a", round_trip_test::holder<double>{.value = 0.1});
+  file.set("b", round_trip_test::holder<double>{.value = 100.0});
+  file.set("c", round_trip_test::holder<double>{.value = 1e22});
+  const auto text = file.to_string();
+  INFO(text);
+
+  CHECK(text.contains("value = 0.1\n"));
+  CHECK(text.contains("value = 100.0\n"));
+  CHECK(text.contains("value = 1e+22\n"));
+}
+
 TEST_CASE("a float field round-trips", "[config][round_trip]")
 {
   const auto format = GENERATE(from_range(config_test::all_formats));

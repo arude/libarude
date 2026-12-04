@@ -17,6 +17,9 @@
 #include <toml.hpp>
 
 #include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -95,6 +98,39 @@ auto to_generic(const value_t& value) -> rfl::Generic
 // NOLINTEND(misc-no-recursion)
 
 ///
+/// \param number A floating point value.
+/// \return The value, written with as many significant digits as it takes to
+///         read back as the same double. toml11 writes six unless told
+///         otherwise, which turned 123456.789 into 123457.0.
+///
+auto floating_value(const double number) -> value_t
+{
+  auto value = value_t{number};
+  if(!std::isfinite(number))
+  {
+    return value;
+  }
+  // std::to_chars writes the shortest text that reads back as the same
+  // double; its significant digits are the precision to ask toml11 for.
+  auto buffer = std::array<char, 32>{};
+  auto* const end = std::to_chars(buffer.data(), buffer.data() + buffer.size(), number).ptr;
+  auto digits = std::size_t{0};
+  for(const auto c : std::string_view{buffer.data(), end})
+  {
+    if(c == 'e')
+    {
+      break;
+    }
+    if((c >= '1' && c <= '9') || (c == '0' && digits > 0))
+    {
+      ++digits;
+    }
+  }
+  value.as_floating_fmt().prec = std::max(digits, std::size_t{1});
+  return value;
+}
+
+///
 /// \return The value, or nothing for null, which TOML cannot hold.
 ///
 // Recursive over the section, so as deep as its type nests.
@@ -137,6 +173,10 @@ auto from_generic(const rfl::Generic& generic) -> std::optional<value_t>
       else if constexpr(std::same_as<content_t, std::nullopt_t>)
       {
         return std::nullopt;
+      }
+      else if constexpr(std::same_as<content_t, double>)
+      {
+        return floating_value(content);
       }
       else
       {
