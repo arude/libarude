@@ -1,0 +1,198 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+/// How deep a file may nest: as deep as detail::max_depth and no deeper, and a
+/// hostile file nested far deeper is refused rather than overflowing the stack.
+///
+/// The level of a value is the length of its path from the top of the file:
+/// section "a" is at level 1, its field "x" at level 2, and so on.
+///
+
+#include "helpers/config_test.hpp"
+
+#include "arude/config/config_error.hpp"
+#include "arude/config/detail/backend.hpp"
+#include "arude/config/document.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <cstddef>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace nesting_test
+{
+namespace
+{
+
+using arude::config::detail::max_depth;
+
+///
+/// Far deeper than any stack holds, were each level a frame.
+///
+inline constexpr auto hostile_depth = std::size_t{100'000};
+
+///
+/// \return text, count times over.
+///
+auto repeat(const std::string_view text, const std::size_t count) -> std::string
+{
+  auto result = std::string{};
+  result.reserve(text.size() * count);
+  for(auto i = std::size_t{0}; i < count; ++i)
+  {
+    result += text;
+  }
+  return result;
+}
+
+///
+/// \return The error parsing text in format throws, or nothing if it parses.
+///
+auto parse_error(const std::string& text, const arude::config::file_format format)
+  -> std::optional<arude::config::config_error>
+{
+  return config_test::error_of([&text, format] -> void { std::ignore = arude::config::document::parse(text, format); });
+}
+
+///
+/// A TOML document builder: the deepest value it writes is at the level it is given.
+///
+using toml_builder_t = std::function<auto(std::size_t)->std::string>;
+
+///
+/// \return Section a, whose field x holds arrays down to a number at level.
+///
+auto toml_arrays(const std::size_t level) -> std::string
+{
+  return "[a]\nx = " + repeat("[", level - 2) + "1" + repeat("]", level - 2) + "\n";
+}
+
+///
+/// \return Section a, whose field x holds inline tables down to a number at level.
+///
+auto toml_inline_tables(const std::size_t level) -> std::string
+{
+  return "[a]\nx = " + repeat("{y = ", level - 2) + "1" + repeat("}", level - 2) + "\n";
+}
+
+///
+/// \return Section a, with a dotted key down to a number at level.
+///
+auto toml_dotted_key(const std::size_t level) -> std::string
+{
+  return "[a]\nx" + repeat(".y", level - 2) + " = 1\n";
+}
+
+///
+/// \return A table header nesting tables below section a, then a number at level.
+///
+auto toml_table_header(const std::size_t level) -> std::string
+{
+  return "[a" + repeat(".b", level - 2) + "]\nz = 1\n";
+}
+
+///
+/// \return An array-table header below section a, whose element holds a number at level.
+///
+auto toml_array_table_header(const std::size_t level) -> std::string
+{
+  return "[[a" + repeat(".b", level - 3) + "]]\nz = 1\n";
+}
+
+///
+/// \return Every way TOML nests, each with its name.
+///
+auto toml_builders() -> std::vector<std::pair<std::string_view, toml_builder_t>>
+{
+  return {
+    {               "arrays",             toml_arrays},
+    {        "inline tables",      toml_inline_tables},
+    {         "a dotted key",         toml_dotted_key},
+    {       "a table header",       toml_table_header},
+    {"an array-table header", toml_array_table_header},
+  };
+}
+
+} // namespace
+} // namespace nesting_test
+
+TEST_CASE("TOML reads a value as deep as max_depth, however it nests", "[config][nesting]")
+{
+  for(const auto& [name, build] : nesting_test::toml_builders())
+  {
+    INFO(name);
+    const auto file = arude::config::document::parse(build(nesting_test::max_depth), arude::config::file_format::toml);
+    CHECK(file.contains("a"));
+  }
+}
+
+TEST_CASE("TOML refuses a value one level deeper than max_depth, however it nests", "[config][nesting]")
+{
+  for(const auto& [name, build] : nesting_test::toml_builders())
+  {
+    INFO(name);
+    const auto text = build(nesting_test::max_depth + 1);
+    CHECK(
+      nesting_test::parse_error(text, arude::config::file_format::toml) ==
+      arude::config::config_error::invalid_payload);
+  }
+}
+
+TEST_CASE("TOML refuses a hostile file nested far deeper without overflowing the stack", "[config][nesting]")
+{
+  for(const auto& [name, build] : nesting_test::toml_builders())
+  {
+    INFO(name);
+    const auto text = build(nesting_test::hostile_depth);
+    CHECK(
+      nesting_test::parse_error(text, arude::config::file_format::toml) ==
+      arude::config::config_error::invalid_payload);
+  }
+}
+
+TEST_CASE("TOML reports the depth as the one error, not the errors that follow from it", "[config][nesting]")
+{
+  const auto text = nesting_test::toml_arrays(nesting_test::hostile_depth);
+  try
+  {
+    std::ignore = arude::config::document::parse(text, arude::config::file_format::toml);
+    FAIL("The document parsed.");
+  }
+  catch(const arude::config::exception_t& error)
+  {
+    CHECK_THAT(error.str(), Catch::Matchers::ContainsSubstring("nested too deeply"));
+    CHECK_THAT(error.str(), !Catch::Matchers::ContainsSubstring("missing closing"));
+  }
+}
+
+TEST_CASE("TOML refuses a file deeper than max_depth however its levels add up", "[config][nesting]")
+{
+  // Header keys, dotted keys, inline tables and arrays, none deep alone.
+  static constexpr auto quarter = std::size_t{nesting_test::max_depth / 4};
+  const auto text = "[a" +
+                    nesting_test::repeat(".b", quarter) +
+                    "]\nx" +
+                    nesting_test::repeat(".y", quarter) +
+                    " = " +
+                    nesting_test::repeat("{z = ", quarter) +
+                    nesting_test::repeat("[", quarter) +
+                    "1" +
+                    nesting_test::repeat("]", quarter) +
+                    nesting_test::repeat("}", quarter) +
+                    "\n";
+  CHECK(
+    nesting_test::parse_error(text, arude::config::file_format::toml) == arude::config::config_error::invalid_payload);
+}

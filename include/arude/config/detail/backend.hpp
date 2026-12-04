@@ -17,6 +17,7 @@
 
 #include <rfl/Generic.hpp>
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,6 +25,20 @@
 
 namespace arude::config::detail
 {
+
+///
+/// How deep a file may nest. A value's level is the length of its path from
+/// the top of the file: a section is at level 1, and each field or array
+/// element one level below the value holding it. A file with a value deeper
+/// than this is refused, because the parsers recurse once per level and would
+/// otherwise overflow the stack on a short hostile file.
+///
+/// No real configuration comes near it. It is kept this low because toml11
+/// takes about 8 KB of stack a level even optimised, and a file at the limit
+/// must still parse on a 512 KB thread stack, the default for a secondary
+/// thread on macOS.
+///
+inline constexpr auto max_depth = std::size_t{32};
 
 ///
 /// One parsed file in one format.

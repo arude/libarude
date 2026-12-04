@@ -194,8 +194,19 @@ if(NOT ARUDE_NO_CONFIG)
 
   # The parsed file is held in one of these three, chosen because each keeps
   # the comments of what it parses. They are included by src/config alone and
-  # never by a header, so they are private dependencies. toml11 is header-only.
-  CPMAddPackage("gh:ToruNiina/toml11@4.4.0")
+  # never by a header, so they are private dependencies. toml11 is header-only,
+  # and patched to refuse a file nested too deeply to parse without overflowing
+  # the stack; the patch says why, and UPDATE_DISCONNECTED is there for the
+  # reason given for reflect-cpp above. EXCLUDE_FROM_ALL and SYSTEM are what the
+  # one-line form implies, so its headers' warnings stay out of ours.
+  CPMAddPackage(
+    NAME toml11
+    GITHUB_REPOSITORY ToruNiina/toml11
+    VERSION 4.4.0
+    EXCLUDE_FROM_ALL YES
+    SYSTEM YES
+    UPDATE_DISCONNECTED YES
+    PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/toml11-nesting-depth.patch")
   CPMAddPackage(
     NAME pugixml
     GITHUB_REPOSITORY zeux/pugixml

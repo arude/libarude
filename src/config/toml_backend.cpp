@@ -32,8 +32,17 @@
 #include <utility>
 #include <variant>
 
+// toml11 stops at max_depth only with cmake/patches/toml11-nesting-depth.patch
+// applied. Without it, as when a consumer fetched toml11 first and CPM reused
+// that copy, a short hostile file would overflow the stack.
+#if !(defined TOML11_MAX_NESTING_DEPTH)
+  #error "libarude needs toml11 with cmake/patches/toml11-nesting-depth.patch applied."
+#endif // #if !(defined TOML11_MAX_NESTING_DEPTH)
+
 namespace arude::config::detail
 {
+
+static_assert(TOML11_MAX_NESTING_DEPTH == max_depth, "toml11 must refuse a file at the depth the other formats do.");
 
 namespace
 {
