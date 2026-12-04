@@ -86,6 +86,27 @@ public:
   virtual auto erase(std::string_view name) -> bool = 0;
 
   ///
+  /// \return The whole file as one rfl::Generic object: its top-level
+  ///         entries as fields, as a single-part document reads them.
+  /// \throws arude::config::exception_t If the top level is not an object,
+  ///         such as an XML root element holding only text.
+  ///
+  [[nodiscard]] virtual auto root() const -> rfl::Generic = 0;
+
+  ///
+  /// Replaces every top-level entry with the fields of an object. Comments on
+  /// keys that exist in both are kept, as is the comment heading the file.
+  /// \param fields An rfl::Generic object; null values are left out.
+  ///
+  virtual auto root(const rfl::Generic& fields) -> void = 0;
+
+  ///
+  /// Removes every top-level entry, keeping the comment heading the file.
+  /// \return Whether there was any to remove.
+  ///
+  virtual auto clear() -> bool = 0;
+
+  ///
   /// \return The whole file as text.
   ///
   [[nodiscard]] virtual auto render() const -> std::string = 0;

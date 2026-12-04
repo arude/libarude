@@ -335,3 +335,22 @@ TEST_CASE("set() refuses a section too deep to read back, and leaves the documen
     arude::config::config_error::invalid_payload);
   CHECK(file.to_string() == before);
 }
+
+// In a single-part document the struct's fields are at level 1, a level
+// higher than in a section, so its root node is at level 1 and the last
+// node's children array at level 2n. TOML reads that array only below
+// max_depth, which allows as long a chain as in a section.
+TEST_CASE("set() in a single-part document writes as deep as every format reads back", "[config][nesting]")
+{
+  static constexpr auto longest = std::size_t{(nesting_test::max_depth - 1) / 2};
+  const auto format = GENERATE(from_range(config_test::all_formats));
+  INFO(config_test::name_of(format));
+  auto file = arude::config::document{format, arude::config::part_mode::single};
+  file.set(nesting_tree_test::chain(longest));
+  const auto read = arude::config::document::parse(file.to_string(), format, arude::config::part_mode::single)
+                      .get<nesting_tree_test::tree>();
+  CHECK(nesting_tree_test::length(read) == longest);
+  CHECK(
+    config_test::error_of([&file] -> void { file.set(nesting_tree_test::chain(longest + 1)); }) ==
+    arude::config::config_error::invalid_payload);
+}

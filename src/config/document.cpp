@@ -170,8 +170,9 @@ auto readable_depth(const rfl::Generic& value, const std::size_t level) -> bool
 
 ///
 ///
-document::document(const file_format format)
+document::document(const file_format format, const part_mode parts)
   : format_{format}
+  , parts_{parts}
   , backend_{make_backend({}, format)}
 {
 }
@@ -180,6 +181,7 @@ document::document(const file_format format)
 ///
 document::document(const document& other)
   : format_{other.format_}
+  , parts_{other.parts_}
   , backend_{other.backend_ != nullptr ? other.backend_->clone() : nullptr}
 {
 }
@@ -192,20 +194,25 @@ auto document::operator=(const document& other) -> document&
   {
     backend_ = other.backend_ != nullptr ? other.backend_->clone() : nullptr;
     format_ = other.format_;
+    parts_ = other.parts_;
   }
   return *this;
 }
 
 ///
 ///
-auto document::parse(const std::string_view text, const file_format format, const std::source_location loc) -> document
+auto document::parse(
+  const std::string_view text, const file_format format, const part_mode parts, const std::source_location loc)
+  -> document
 {
-  return detail::at_call_site(loc, [text, format] -> document { return document{format, make_backend(text, format)}; });
+  return detail::at_call_site(
+    loc, [text, format, parts] -> document { return document{format, parts, make_backend(text, format)}; });
 }
 
 ///
 ///
-auto document::load(const std::filesystem::path& path, const if_missing missing, const std::source_location loc)
+auto document::load(
+  const std::filesystem::path& path, const if_missing missing, const part_mode parts, const std::source_location loc)
   -> document
 {
   const auto format = format_of(path, loc);
@@ -223,11 +230,11 @@ auto document::load(const std::filesystem::path& path, const if_missing missing,
     }
     if(missing == if_missing::create)
     {
-      return document{format};
+      return document{format, parts};
     }
     throw exception_t{std::format("arude::config: '{}' does not exist.", path.string()), config_error::not_found, loc};
   }
-  return parse(read_file(path, loc), format, loc);
+  return parse(read_file(path, loc), format, parts, loc);
 }
 
 ///
@@ -266,9 +273,35 @@ auto document::format() const -> file_format
 
 ///
 ///
+auto document::parts() const -> part_mode
+{
+  return parts_;
+}
+
+///
+///
 auto document::contains(const std::string_view name, const std::source_location loc) const -> bool
 {
-  return detail::at_call_site(loc, [this, name] -> bool { return fields(name).has_value(); });
+  return detail::at_call_site(
+    loc,
+    [this, name] -> bool
+    {
+      require(part_mode::multiple);
+      return fields(name).has_value();
+    });
+}
+
+///
+///
+auto document::contains(const std::source_location loc) const -> bool
+{
+  return detail::at_call_site(
+    loc,
+    [this] -> bool
+    {
+      require(part_mode::single);
+      return fields().has_value();
+    });
 }
 
 ///
@@ -280,6 +313,7 @@ auto document::version(const std::string_view name, const std::source_location l
     loc,
     [this, name] -> std::optional<std::uint32_t>
     {
+      require(part_mode::multiple);
       const auto found = fields(name);
       return found ? stored_version(*found) : std::nullopt;
     });
@@ -287,9 +321,42 @@ auto document::version(const std::string_view name, const std::source_location l
 
 ///
 ///
-auto document::erase(const std::string_view name) -> bool
+auto document::version(const std::source_location loc) const -> std::optional<std::uint32_t>
 {
-  return backend_ != nullptr && backend_->erase(name);
+  return detail::at_call_site(
+    loc,
+    [this] -> std::optional<std::uint32_t>
+    {
+      require(part_mode::single);
+      const auto found = fields();
+      return found ? stored_version(*found) : std::nullopt;
+    });
+}
+
+///
+///
+auto document::erase(const std::string_view name, const std::source_location loc) -> bool
+{
+  return detail::at_call_site(
+    loc,
+    [this, name] -> bool
+    {
+      require(part_mode::multiple);
+      return backend_ != nullptr && backend_->erase(name);
+    });
+}
+
+///
+///
+auto document::erase(const std::source_location loc) -> bool
+{
+  return detail::at_call_site(
+    loc,
+    [this] -> bool
+    {
+      require(part_mode::single);
+      return backend_ != nullptr && backend_->clear();
+    });
 }
 
 ///
@@ -330,10 +397,26 @@ auto document::save(const std::filesystem::path& path, const std::source_locatio
 
 ///
 ///
-document::document(const file_format format, std::unique_ptr<detail::backend> backend)
+document::document(const file_format format, const part_mode parts, std::unique_ptr<detail::backend> backend)
   : format_{format}
+  , parts_{parts}
   , backend_{std::move(backend)}
 {
+}
+
+///
+///
+auto document::require(const part_mode expected) const -> void
+{
+  if(parts_ == expected)
+  {
+    return;
+  }
+  throw exception_t{
+    expected == part_mode::multiple
+      ? "arude::config: a single-part document has no sections; call this without a section name."
+      : "arude::config: a multi-part document holds sections; name the section.",
+    config_error::wrong_part_mode};
 }
 
 ///
@@ -341,6 +424,19 @@ document::document(const file_format format, std::unique_ptr<detail::backend> ba
 auto document::fields(const std::string_view name) const -> std::optional<rfl::Generic>
 {
   return backend_ != nullptr ? backend_->section(name) : std::nullopt;
+}
+
+///
+///
+auto document::fields() const -> std::optional<rfl::Generic>
+{
+  if(backend_ == nullptr)
+  {
+    return std::nullopt;
+  }
+  auto root = backend_->root();
+  const auto* const object = std::get_if<rfl::Generic::Object>(&root.get());
+  return object != nullptr && object->size() != 0 ? std::optional{std::move(root)} : std::nullopt;
 }
 
 ///
@@ -358,7 +454,12 @@ auto document::required_version(const std::string_view name, const rfl::Generic&
 
 ///
 ///
-auto document::store(const std::string_view name, const rfl::Generic& fields, const std::uint32_t version) -> void
+auto document::versioned(
+  const std::string_view name,
+  const rfl::Generic& fields,
+  const std::uint32_t version,
+  const std::optional<rfl::Generic>& existing,
+  const std::size_t level) -> rfl::Generic
 {
   const auto* const object = std::get_if<rfl::Generic::Object>(&fields.get());
   if(object == nullptr || object->get(std::string{version_key}))
@@ -367,7 +468,7 @@ auto document::store(const std::string_view name, const rfl::Generic& fields, co
       std::format("arude::config: section '{}' must be a struct without a field named '{}'.", name, version_key),
       config_error::invalid_payload};
   }
-  if(!readable_depth(fields, 1))
+  if(!readable_depth(fields, level))
   {
     throw exception_t{
       std::format(
@@ -376,11 +477,7 @@ auto document::store(const std::string_view name, const rfl::Generic& fields, co
         detail::max_depth),
       config_error::invalid_payload};
   }
-  if(backend_ == nullptr)
-  {
-    backend_ = make_backend({}, format_);
-  }
-  if(const auto existing = backend_->section(name); existing.has_value())
+  if(existing.has_value())
   {
     if(const auto stored = stored_version(*existing); stored.has_value() && *stored > version)
     {
@@ -390,13 +487,40 @@ auto document::store(const std::string_view name, const rfl::Generic& fields, co
         config_error::invalid_version};
     }
   }
-  auto versioned = rfl::Generic::Object{};
-  versioned.insert(std::string{version_key}, rfl::Generic{static_cast<std::int64_t>(version)});
+  auto result = rfl::Generic::Object{};
+  result.insert(std::string{version_key}, rfl::Generic{static_cast<std::int64_t>(version)});
   for(const auto& [key, value] : *object)
   {
-    versioned.insert(key, value);
+    result.insert(key, value);
   }
-  backend_->section(name, rfl::Generic{versioned});
+  return result;
+}
+
+///
+///
+auto document::store(const std::string_view name, const rfl::Generic& fields, const std::uint32_t version) -> void
+{
+  auto& backend = writable_backend();
+  backend.section(name, versioned(name, fields, version, backend.section(name), 1));
+}
+
+///
+///
+auto document::store(const rfl::Generic& fields, const std::uint32_t version) -> void
+{
+  auto& backend = writable_backend();
+  backend.root(versioned(single_part_name, fields, version, this->fields(), 0));
+}
+
+///
+///
+auto document::writable_backend() -> detail::backend&
+{
+  if(backend_ == nullptr)
+  {
+    backend_ = make_backend({}, format_);
+  }
+  return *backend_;
 }
 
 } // namespace arude::config

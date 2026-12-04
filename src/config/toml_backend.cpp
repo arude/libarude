@@ -319,6 +319,9 @@ public:
   [[nodiscard]] auto section(std::string_view name) const -> std::optional<rfl::Generic> override;
   auto section(std::string_view name, const rfl::Generic& fields) -> void override;
   auto erase(std::string_view name) -> bool override;
+  [[nodiscard]] auto root() const -> rfl::Generic override;
+  auto root(const rfl::Generic& fields) -> void override;
+  auto clear() -> bool override;
   [[nodiscard]] auto render() const -> std::string override;
 
 private:
@@ -386,6 +389,32 @@ auto toml_backend::section(const std::string_view name, const rfl::Generic& fiel
 auto toml_backend::erase(const std::string_view name) -> bool
 {
   return root_.as_table().erase(std::string{name}) != 0;
+}
+
+///
+///
+auto toml_backend::root() const -> rfl::Generic
+{
+  return to_generic(root_);
+}
+
+///
+///
+auto toml_backend::root(const rfl::Generic& fields) -> void
+{
+  auto fresh = from_generic(fields).value_or(value_t{toml::ordered_table{}});
+  carry(root_, fresh);
+  root_ = std::move(fresh);
+}
+
+///
+///
+auto toml_backend::clear() -> bool
+{
+  auto& table = root_.as_table();
+  const auto had_entries = !table.empty();
+  table.clear();
+  return had_entries;
 }
 
 ///

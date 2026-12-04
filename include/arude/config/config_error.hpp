@@ -56,7 +56,13 @@ enum class config_error : std::uint8_t
   ///
   /// The file extension names no supported format.
   ///
-  unsupported_format
+  unsupported_format,
+
+  ///
+  /// A member for the other part mode was called: a section name given to a
+  /// single-part document, or none to a multi-part one.
+  ///
+  wrong_part_mode
 };
 
 ///

@@ -66,9 +66,14 @@ host = ""
   than its chain reaches, and `set()` refuses to replace a newer section.
 - **Fields.** Every field is required unless it is a `std::optional`. Enums are
   written by name.
+- **One struct per file.** A document made, parsed or loaded with
+  `part_mode::single` holds one struct, its `version` and fields at the top
+  level, read and written by the members that take no section name:
+  `file.get<network_v2>()`, `file.set(network)`. Calling a member of the other
+  mode throws, rather than guessing what was meant.
 - **Errors.** Every error is an `arude::config::exception_t` carrying a
   `config_error`: `not_found`, `io_error`, `invalid_payload`,
-  `invalid_version` or `unsupported_format`.
+  `invalid_version`, `unsupported_format` or `wrong_part_mode`.
 - **Without files.** `document::parse()` and `to_string()` work on text, for a
   program that fetches it some other way.
 

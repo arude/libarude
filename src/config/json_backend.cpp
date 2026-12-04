@@ -177,6 +177,9 @@ public:
   [[nodiscard]] auto section(std::string_view name) const -> std::optional<rfl::Generic> override;
   auto section(std::string_view name, const rfl::Generic& fields) -> void override;
   auto erase(std::string_view name) -> bool override;
+  [[nodiscard]] auto root() const -> rfl::Generic override;
+  auto root(const rfl::Generic& fields) -> void override;
+  auto clear() -> bool override;
   [[nodiscard]] auto render() const -> std::string override;
 
 private:
@@ -238,6 +241,32 @@ auto json_backend::section(const std::string_view name, const rfl::Generic& fiel
 auto json_backend::erase(const std::string_view name) -> bool
 {
   return root_.removeMember(name.data(), name.data() + name.size(), nullptr);
+}
+
+///
+///
+auto json_backend::root() const -> rfl::Generic
+{
+  return to_generic(root_);
+}
+
+///
+///
+auto json_backend::root(const rfl::Generic& fields) -> void
+{
+  auto fresh = from_generic(fields);
+  carry(root_, fresh);
+  root_ = std::move(fresh);
+}
+
+///
+///
+auto json_backend::clear() -> bool
+{
+  const auto had_members = !root_.empty();
+  // Clears the members only; the comments on the document stay.
+  root_.clear();
+  return had_members;
 }
 
 ///

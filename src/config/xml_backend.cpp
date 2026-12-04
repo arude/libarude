@@ -364,13 +364,16 @@ public:
   [[nodiscard]] auto section(std::string_view name) const -> std::optional<rfl::Generic> override;
   auto section(std::string_view name, const rfl::Generic& fields) -> void override;
   auto erase(std::string_view name) -> bool override;
+  [[nodiscard]] auto root() const -> rfl::Generic override;
+  auto root(const rfl::Generic& fields) -> void override;
+  auto clear() -> bool override;
   [[nodiscard]] auto render() const -> std::string override;
 
 private:
   ///
   /// \return The root element, which holds the sections.
   ///
-  [[nodiscard]] auto root() const -> pugi::xml_node;
+  [[nodiscard]] auto root_element() const -> pugi::xml_node;
 
   pugi::xml_document document_;
 };
@@ -432,7 +435,7 @@ auto xml_backend::text_scalars() const -> bool
 ///
 auto xml_backend::section(const std::string_view name) const -> std::optional<rfl::Generic>
 {
-  const auto element = root().child(std::string{name}.c_str());
+  const auto element = root_element().child(std::string{name}.c_str());
   if(!element)
   {
     return std::nullopt;
@@ -458,7 +461,7 @@ auto xml_backend::section(const std::string_view name, const rfl::Generic& field
   auto scratch = pugi::xml_document{};
   auto fresh = scratch.append_child(key.c_str());
   fill(fresh, fields);
-  auto parent = root();
+  auto parent = root_element();
   if(const auto old = parent.child(key.c_str()); !old.empty())
   {
     carry(old, fresh);
@@ -475,7 +478,7 @@ auto xml_backend::section(const std::string_view name, const rfl::Generic& field
 ///
 auto xml_backend::erase(const std::string_view name) -> bool
 {
-  auto parent = root();
+  auto parent = root_element();
   const auto element = parent.child(std::string{name}.c_str());
   if(element.empty())
   {
@@ -494,6 +497,49 @@ auto xml_backend::erase(const std::string_view name) -> bool
 
 ///
 ///
+auto xml_backend::root() const -> rfl::Generic
+{
+  auto fields = to_generic(root_element());
+  if(const auto* const text = std::get_if<std::string>(&fields.get()); text != nullptr && is_blank(*text))
+  {
+    return rfl::Generic::Object{};
+  }
+  if(!std::holds_alternative<rfl::Generic::Object>(fields.get()))
+  {
+    throw exception_t{"arude::config: the root element does not hold fields.", config_error::invalid_payload};
+  }
+  return fields;
+}
+
+///
+///
+auto xml_backend::root(const rfl::Generic& fields) -> void
+{
+  const auto old = root_element();
+  auto scratch = pugi::xml_document{};
+  // The root element keeps its name, which a hand-written file may have chosen.
+  auto fresh = scratch.append_child(old.name());
+  fill(fresh, fields);
+  carry(old, fresh);
+  document_.insert_copy_after(fresh, old);
+  document_.remove_child(old);
+}
+
+///
+///
+auto xml_backend::clear() -> bool
+{
+  auto element = root_element();
+  const auto had_elements = !element.find_child(is_element).empty();
+  while(!element.first_child().empty())
+  {
+    element.remove_child(element.first_child());
+  }
+  return had_elements;
+}
+
+///
+///
 auto xml_backend::render() const -> std::string
 {
   auto writer = string_writer{};
@@ -503,7 +549,7 @@ auto xml_backend::render() const -> std::string
 
 ///
 ///
-auto xml_backend::root() const -> pugi::xml_node
+auto xml_backend::root_element() const -> pugi::xml_node
 {
   return document_.document_element();
 }

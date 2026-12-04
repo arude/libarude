@@ -241,6 +241,7 @@ using ::arude::config::document;
 using ::arude::config::exception_t;
 using ::arude::config::file_format;
 using ::arude::config::if_missing;
+using ::arude::config::part_mode;
 using ::arude::config::section_c;
 using ::arude::config::upgradable_c;
 

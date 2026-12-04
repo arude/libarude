@@ -586,6 +586,12 @@ SCENARIO("the module exports the configuration interface", "[module][config]")
         REQUIRE(arude::config::document{format}.format() == format);
       }
     }
+    THEN("a single-part document can be made")
+    {
+      const auto file = arude::config::document{arude::config::file_format::toml, arude::config::part_mode::single};
+      REQUIRE(file.parts() == arude::config::part_mode::single);
+      REQUIRE_FALSE(file.contains());
+    }
   }
 }
 
