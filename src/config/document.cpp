@@ -149,7 +149,7 @@ document::document(const file_format format)
 ///
 document::document(const document& other)
   : format_{other.format_}
-  , backend_{other.backend_->clone()}
+  , backend_{other.backend_ != nullptr ? other.backend_->clone() : nullptr}
 {
 }
 
@@ -159,7 +159,7 @@ auto document::operator=(const document& other) -> document&
 {
   if(this != &other)
   {
-    backend_ = other.backend_->clone();
+    backend_ = other.backend_ != nullptr ? other.backend_->clone() : nullptr;
     format_ = other.format_;
   }
   return *this;
@@ -252,14 +252,15 @@ auto document::version(const std::string_view name) const -> std::optional<std::
 ///
 auto document::erase(const std::string_view name) -> bool
 {
-  return backend_->erase(name);
+  return backend_ != nullptr && backend_->erase(name);
 }
 
 ///
 ///
 auto document::to_string() const -> std::string
 {
-  return backend_->render();
+  // A moved-from document has no backend, and is an empty one.
+  return backend_ != nullptr ? backend_->render() : make_backend({}, format_)->render();
 }
 
 ///
@@ -302,7 +303,7 @@ document::document(const file_format format, std::unique_ptr<detail::backend> ba
 ///
 auto document::fields(const std::string_view name) const -> std::optional<rfl::Generic>
 {
-  return backend_->section(name);
+  return backend_ != nullptr ? backend_->section(name) : std::nullopt;
 }
 
 ///
@@ -328,6 +329,10 @@ auto document::store(const std::string_view name, const rfl::Generic& fields, co
     throw exception_t{
       std::format("arude::config: section '{}' must be a struct without a field named '{}'.", name, version_key),
       config_error::invalid_payload};
+  }
+  if(backend_ == nullptr)
+  {
+    backend_ = make_backend({}, format_);
   }
   if(const auto existing = backend_->section(name); existing.has_value())
   {

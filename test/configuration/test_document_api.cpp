@@ -419,3 +419,35 @@ TEST_CASE("config_error formats as its name", "[config][document]")
   CHECK(std::format("{}", arude::config::config_error::invalid_version) == "invalid_version");
   CHECK(std::format("{}", arude::config::config_error::unsupported_format) == "unsupported_format");
 }
+
+TEST_CASE("a moved-from document is an empty one in the same format", "[config][document]")
+{
+  const auto format = GENERATE(from_range(config_test::all_formats));
+  INFO(config_test::name_of(format));
+  auto source = arude::config::document{format};
+  source.set("point", document_api_test::point{.x = 1});
+  auto target = std::move(source);
+
+  // NOLINTBEGIN(bugprone-use-after-move): using the moved-from document is what is tested.
+  CHECK(source.format() == format);
+  CHECK_FALSE(source.contains("point"));
+  CHECK_FALSE(source.version("point").has_value());
+  CHECK_FALSE(source.erase("point"));
+  CHECK(source.get_or_default<document_api_test::point>("point") == document_api_test::point{});
+  CHECK(
+    config_test::error_of([&] -> void { std::ignore = source.get<document_api_test::point>("point"); }) ==
+    arude::config::config_error::not_found);
+  CHECK(source.to_string() == arude::config::document{format}.to_string());
+
+  const auto copy = source;
+  CHECK(copy.to_string() == source.to_string());
+  auto assigned = arude::config::document{format};
+  assigned.set("other", document_api_test::point{});
+  assigned = source;
+  CHECK_FALSE(assigned.contains("other"));
+
+  source.set("point", document_api_test::point{.x = 2});
+  CHECK(source.get<document_api_test::point>("point").x == 2);
+  // NOLINTEND(bugprone-use-after-move)
+  CHECK(target.get<document_api_test::point>("point").x == 1);
+}

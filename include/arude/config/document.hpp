@@ -92,7 +92,8 @@ public:
   document(const document& other);
 
   ///
-  /// Defaulted move.
+  /// Defaulted move. The moved-from document is an empty one in the same
+  /// format, and can be used as any other.
   ///
   document(document&& other) noexcept = default;
 
@@ -107,7 +108,8 @@ public:
   auto operator=(const document& other) -> document&;
 
   ///
-  /// Defaulted move.
+  /// Defaulted move. The moved-from document is left as the move constructor
+  /// leaves it.
   ///
   auto operator=(document&& other) noexcept -> document& = default;
 
@@ -238,6 +240,9 @@ private:
   auto store(std::string_view name, const rfl::Generic& fields, std::uint32_t version) -> void;
 
   file_format format_ = file_format::toml;
+
+  // Null only once moved from, and then an empty document: read as one, and
+  // given a backend by the first write.
   std::unique_ptr<detail::backend> backend_;
 };
 
