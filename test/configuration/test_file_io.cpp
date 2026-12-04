@@ -1,0 +1,255 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+/// Documents on disk: the format a file name implies, load(), and save().
+///
+
+#include "arude/config/config_error.hpp"
+#include "arude/config/document.hpp"
+#include "test/configuration/helpers/config_test.hpp"
+#include "test/helpers/temp_directory.hpp"
+#include "test/helpers/write_text.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <ios>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <tuple>
+
+namespace file_io_test
+{
+namespace
+{
+
+///
+/// A small section.
+///
+struct entry
+{
+  static constexpr auto version = std::uint32_t{1};
+
+  auto operator==(const entry&) const -> bool = default;
+
+  std::int32_t number = 0;
+  std::string text;
+};
+
+///
+/// A file name and the format it implies.
+///
+struct named
+{
+  std::string_view name;
+  arude::config::file_format format = arude::config::file_format::toml;
+};
+
+///
+/// \param path A file.
+/// \return Everything in it.
+///
+auto read_text(const std::filesystem::path& path) -> std::string
+{
+  auto stream = std::ifstream{path, std::ios::binary};
+  return std::string{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+}
+
+} // namespace
+} // namespace file_io_test
+
+TEST_CASE("format_of() reads the extension, whatever its case", "[config][file]")
+{
+  const auto [name, format] = GENERATE(
+    file_io_test::named{.name = "a.toml", .format = arude::config::file_format::toml},
+    file_io_test::named{.name = "a.json", .format = arude::config::file_format::json},
+    file_io_test::named{.name = "a.xml", .format = arude::config::file_format::xml},
+    file_io_test::named{.name = "A.TOML", .format = arude::config::file_format::toml},
+    file_io_test::named{.name = "a.Json", .format = arude::config::file_format::json},
+    file_io_test::named{.name = "dir.xml/a.json", .format = arude::config::file_format::json},
+    file_io_test::named{.name = "a.xml.toml", .format = arude::config::file_format::toml});
+  INFO(name);
+
+  CHECK(arude::config::document::format_of(name) == format);
+}
+
+TEST_CASE("format_of() refuses any other extension", "[config][file]")
+{
+  const auto name = GENERATE(
+    std::string_view{"a.ini"},
+    std::string_view{"a"},
+    std::string_view{"a.toml.bak"},
+    std::string_view{".toml"},
+    std::string_view{"a.tom"},
+    std::string_view{"dir.toml/a"});
+  INFO(name);
+
+  CHECK(
+    config_test::error_of([&] -> void { std::ignore = arude::config::document::format_of(name); }) ==
+    arude::config::config_error::unsupported_format);
+}
+
+TEST_CASE("load() of a missing file fails, or makes an empty document if asked to", "[config][file]")
+{
+  const auto extension = GENERATE(std::string_view{".toml"}, std::string_view{".json"}, std::string_view{".xml"});
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_missing"};
+  const auto path = directory.file(std::string{"missing"} + std::string{extension});
+
+  CHECK(
+    config_test::error_of([&] -> void { std::ignore = arude::config::document::load(path); }) ==
+    arude::config::config_error::not_found);
+  CHECK(
+    config_test::error_of(
+      [&] -> void { std::ignore = arude::config::document::load(path, arude::config::if_missing::fail); }) ==
+    arude::config::config_error::not_found);
+
+  const auto file = arude::config::document::load(path, arude::config::if_missing::create);
+  CHECK(file.format() == arude::config::document::format_of(path));
+  CHECK_FALSE(file.contains("entry"));
+  CHECK_FALSE(std::filesystem::exists(path));
+}
+
+TEST_CASE("load() checks the extension before looking for the file", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_extension"};
+  const auto path = directory.file("settings.ini");
+
+  CHECK(
+    config_test::error_of(
+      [&] -> void { std::ignore = arude::config::document::load(path, arude::config::if_missing::create); }) ==
+    arude::config::config_error::unsupported_format);
+
+  test_helpers::write_text(path, "[entry]\nversion = 1\n");
+  CHECK(
+    config_test::error_of([&] -> void { std::ignore = arude::config::document::load(path); }) ==
+    arude::config::config_error::unsupported_format);
+}
+
+TEST_CASE("load() of a file that does not parse is invalid_payload", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_broken"};
+  const auto path = directory.file("broken.json");
+  test_helpers::write_text(path, "{ not json");
+
+  CHECK(
+    config_test::error_of([&] -> void { std::ignore = arude::config::document::load(path); }) ==
+    arude::config::config_error::invalid_payload);
+}
+
+TEST_CASE("load() of an empty file is an empty document", "[config][file]")
+{
+  const auto extension = GENERATE(std::string_view{".toml"}, std::string_view{".json"}, std::string_view{".xml"});
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_empty"};
+  const auto path = directory.file(std::string{"empty"} + std::string{extension});
+  test_helpers::write_text(path, "");
+
+  CHECK_FALSE(arude::config::document::load(path).contains("entry"));
+}
+
+TEST_CASE("save() and load() round-trip a document in every format", "[config][file]")
+{
+  const auto extension = GENERATE(std::string_view{".toml"}, std::string_view{".json"}, std::string_view{".xml"});
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_round_trip"};
+  const auto path = directory.file(std::string{"settings"} + std::string{extension});
+  auto file = arude::config::document::load(path, arude::config::if_missing::create);
+
+  file.set("entry", file_io_test::entry{.number = 7, .text = "saved"});
+  file.save(path);
+
+  CHECK(file_io_test::read_text(path) == file.to_string());
+  CHECK(
+    arude::config::document::load(path).get<file_io_test::entry>("entry") ==
+    file_io_test::entry{.number = 7, .text = "saved"});
+}
+
+TEST_CASE("save() replaces an existing file and leaves no temporary file behind", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_replace"};
+  const auto path = directory.file("settings.toml");
+  test_helpers::write_text(path, "# Hand written.\n[other]\nversion = 2\nkept = true\n");
+  auto file = arude::config::document::load(path);
+
+  file.set("entry", file_io_test::entry{.number = 1});
+  file.save(path);
+  const auto text = file_io_test::read_text(path);
+  INFO(text);
+
+  CHECK(text.contains("# Hand written."));
+  CHECK(text.contains("kept = true"));
+  CHECK(text.contains("[entry]"));
+  auto count = 0;
+  for([[maybe_unused]] const auto& item : std::filesystem::directory_iterator{directory.path()})
+  {
+    ++count;
+  }
+  CHECK(count == 1);
+}
+
+TEST_CASE("save() writes the document's own format whatever the extension", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_format"};
+  const auto path = directory.file("settings.toml");
+  auto file = arude::config::document{arude::config::file_format::json};
+  file.set("entry", file_io_test::entry{});
+
+  file.save(path);
+
+  CHECK(file_io_test::read_text(path) == file.to_string());
+  CHECK(
+    config_test::error_of([&] -> void { std::ignore = arude::config::document::load(path); }) ==
+    arude::config::config_error::invalid_payload);
+}
+
+TEST_CASE("save() into a directory that does not exist is io_error and creates nothing", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_no_dir"};
+  const auto path = directory.path() / "missing" / "settings.toml";
+  const auto file = arude::config::document{arude::config::file_format::toml};
+
+  CHECK(config_test::error_of([&] -> void { file.save(path); }) == arude::config::config_error::io_error);
+  CHECK_FALSE(std::filesystem::exists(directory.path() / "missing"));
+}
+
+TEST_CASE("the file errors name the caller's line, not the library's", "[config][file]")
+{
+  const auto directory = test_helpers::temp_directory{"arude_config_file_io_location"};
+
+  try
+  {
+    std::ignore = arude::config::document::load(directory.file("missing.toml"));
+    FAIL("load() did not throw");
+  }
+  catch(const arude::config::exception_t& error)
+  {
+    CHECK(std::string_view{error.where().file_name()}.contains("test_file_io.cpp"));
+  }
+
+  try
+  {
+    std::ignore = arude::config::document::format_of("settings.ini");
+    FAIL("format_of() did not throw");
+  }
+  catch(const arude::config::exception_t& error)
+  {
+    CHECK(std::string_view{error.where().file_name()}.contains("test_file_io.cpp"));
+  }
+
+  try
+  {
+    arude::config::document{arude::config::file_format::toml}.save(directory.path() / "missing" / "a.toml");
+    FAIL("save() did not throw");
+  }
+  catch(const arude::config::exception_t& error)
+  {
+    CHECK(std::string_view{error.where().file_name()}.contains("test_file_io.cpp"));
+  }
+}
