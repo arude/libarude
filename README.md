@@ -152,9 +152,11 @@ Requires CMake 4.2 or newer, Ninja, and a C++23-capable compiler — Clang 21 is
 what the project is developed against. The first configure downloads
 [magic_enum](https://github.com/Neargye/magic_enum),
 [spdlog](https://github.com/gabime/spdlog),
-[reflect-cpp](https://github.com/getml/reflect-cpp) and Catch2 through
+[reflect-cpp](https://github.com/getml/reflect-cpp),
+[standalone Asio](https://github.com/chriskohlhoff/asio) and Catch2 through
 [CPM](https://github.com/cpm-cmake/CPM.cmake), so it needs network access; later
-ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp.
+ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp, and `-DARUDE_NET=OFF`
+skips Asio.
 
 Of those, only Catch2 is test-only. magic_enum and spdlog are MIT licensed, and
 reflect-cpp comes with the configuration support. magic_enum and reflect-cpp
@@ -164,6 +166,12 @@ is the back end behind the logging, compiled into libarude and linked into a
 consumer, but no header of libarude includes it, so a consumer never sees its
 headers or its compile definitions. Its symbols are still in the link, so a
 consumer cannot link a second spdlog library beside it.
+
+Asio is the standalone release, not Boost's, and nothing of Boost is fetched.
+It is under the Boost Software License. Nothing in libarude uses it yet, so it
+is not linked into the library: it is the `libarude_net_asio` target, which
+carries its headers, `ASIO_STANDALONE`, `ASIO_NO_DEPRECATED` and the threading
+library.
 
 spdlog formats through `std::format`, not through fmt. Nothing of fmt is
 compiled or included, and no fmt package is fetched; the bundled copy still
@@ -244,6 +252,7 @@ speed mid-run; results will be noisy.
 | `BUILD_TESTING` | `ON` | `OFF` skips the Catch2 download and the test target |
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp download, and with it `arude/config.hpp` |
+| `ARUDE_NET` | `ON` | `OFF` skips the standalone Asio download, its `libarude_net_asio` target and its test |
 | `ARUDE_HTTPS` | `OFF` | `ON` adds the HTTPS configuration transport: downloads cpp-httplib and needs a TLS backend on the machine |
 | `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |
 | `ARUDE_ENABLE_COVERAGE` | `OFF` | Adds `--coverage` instrumentation, for the coverage job |
