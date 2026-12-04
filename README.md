@@ -256,7 +256,7 @@ speed mid-run; results will be noisy.
 | `BUILD_TESTING` | `ON` | `OFF` skips the Catch2 download and the test target |
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp, toml11, pugixml and JsonCpp downloads, and with them `arude/config.hpp` |
-| `ARUDE_BUILD_CONFIG_EXAMPLES` | `OFF` | `ON` builds `examples/config`, reading a configuration from an https:// address. Fetches Asio and needs OpenSSL 3 installed |
+| `ARUDE_BUILD_CONFIG_EXAMPLES` | `OFF` | `ON` builds `examples/config`: a TOML file, XML in memory, and an https:// address. The last fetches Asio and needs OpenSSL 3 installed, and is left out without it |
 | `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |
 | `ARUDE_ENABLE_COVERAGE` | `OFF` | Adds `--coverage` instrumentation, for the coverage job |
 | `CMAKE_BUILD_TYPE` | — | `Debug` or `Release` |

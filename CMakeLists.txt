@@ -398,22 +398,6 @@ if(ARUDE_BUILD_MODULE)
   target_link_libraries(${PROJECT_NAME}_module PUBLIC ${PROJECT_NAME})
 endif()
 
-# ---- Configuration examples ----
-
-# A section read from an https:// address; see examples/config/README.md. Off
-# by default: it fetches Asio and needs OpenSSL, and the library itself uses
-# neither.
-option(ARUDE_BUILD_CONFIG_EXAMPLES "Build the configuration examples (fetches Asio, needs OpenSSL)" OFF)
-
-if(ARUDE_BUILD_CONFIG_EXAMPLES AND ARUDE_NO_CONFIG)
-  message(FATAL_ERROR "libarude: ARUDE_BUILD_CONFIG_EXAMPLES needs the configuration support, "
-                      "which ARUDE_NO_CONFIG has switched off.")
-endif()
-
-if(ARUDE_BUILD_CONFIG_EXAMPLES)
-  add_subdirectory(examples/config)
-endif()
-
 # ---- Tests ----
 
 # Catch2 is a test-only dependency: the library itself must not link it.
@@ -603,6 +587,23 @@ if(BUILD_TESTING)
     )
     catch_discover_tests(${PROJECT_NAME}_test_module)
   endif()
+endif()
+
+# ---- Configuration examples ----
+
+# Reading and writing configurations: a TOML file, XML in memory, and a section
+# from an https:// address; see examples/config/README.md. After the tests,
+# because each example also runs as one. Off by default: the HTTPS example
+# fetches Asio and needs OpenSSL, which the library itself does not use.
+option(ARUDE_BUILD_CONFIG_EXAMPLES "Build the configuration examples (HTTPS fetches Asio, needs OpenSSL)" OFF)
+
+if(ARUDE_BUILD_CONFIG_EXAMPLES AND ARUDE_NO_CONFIG)
+  message(FATAL_ERROR "libarude: ARUDE_BUILD_CONFIG_EXAMPLES needs the configuration support, "
+                      "which ARUDE_NO_CONFIG has switched off.")
+endif()
+
+if(ARUDE_BUILD_CONFIG_EXAMPLES)
+  add_subdirectory(examples/config)
 endif()
 
 # ---- Benchmarks ----

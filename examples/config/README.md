@@ -1,4 +1,45 @@
-# Configuration example: a section from an https:// address
+# Configuration examples
+
+| Example | Format | Storage | Parts |
+| --- | --- | --- | --- |
+| `toml_file_example.cpp` | TOML | A file | Multiple: sections |
+| `xml_memory_example.cpp` | XML | Bytes in memory, standing in for an EEPROM | Single: one struct |
+| `https_config_example.cpp` | Any | An https:// address | Multiple |
+
+## Building
+
+Off by default:
+
+```sh
+cmake -S . -B build -G Ninja -DARUDE_BUILD_CONFIG_EXAMPLES=ON
+ninja -C build arude_toml_file_example arude_xml_memory_example
+```
+
+The first two need nothing but the library, and run to the end on their own,
+so each is a CTest test as well (`ctest -R _example$`). The HTTPS one needs
+OpenSSL 3, and is left out with a note where CMake does not find it.
+
+## A TOML file, in sections
+
+`toml_file_example.cpp` is a program's settings file. It starts as an older
+release left it, with a section another program owns and comments, and the
+program loads it, reads one section upgraded from version 1, adds another, and
+saves back to the file it loaded. The other program's section and the comments
+come through.
+
+## XML in memory, one struct
+
+`xml_memory_example.cpp` keeps one struct, a sensor's calibration, on a device
+holding bytes, as an EEPROM does. arude::config never touches the device: a
+connector reads it once, the document is the cache while the program works,
+and the connector writes back only when the program says so, and only if a
+byte changed. Setting a value that is already there writes nothing.
+
+An EEPROM reads back its whole capacity, `0xFF` where erased. That byte never
+occurs in UTF-8, so the connector cuts the content at the first one before
+parsing.
+
+## A section from an https:// address
 
 `https_config_example.cpp` fetches a configuration over HTTPS and reads its
 `example` section into a struct. `fetch()` in it does the network part with
@@ -16,21 +57,11 @@ else from the response's `Content-Type`. The server's certificate is checked
 against the system's store and against the host name; Asio checks neither
 unless told to.
 
-## Building
-
-Off by default, as it fetches Asio and needs OpenSSL 3, which the library
-itself does not use:
-
-```sh
-cmake -S . -B build -G Ninja -DARUDE_BUILD_CONFIG_EXAMPLES=ON
-ninja -C build arude_https_config_example
-```
-
 OpenSSL comes from the system: `libssl-dev` on Debian and Ubuntu, `openssl@3`
 from Homebrew on macOS (pass `-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)`),
 and `vcpkg install openssl` on Windows.
 
-## Trying it
+### Trying it
 
 Against a local server with a certificate of its own, passed as the second
 argument in place of the system's store:
@@ -50,7 +81,7 @@ port:  8443
 peers: ["a.example.com", "b.example.com"]
 ```
 
-## Why OpenSSL is not fetched by CPM
+### Why OpenSSL is not fetched by CPM
 
 CPM adds a dependency by running its CMake build inside ours. OpenSSL has no
 CMake build: it is configured by a Perl script, `Configure`, and then built
