@@ -306,7 +306,7 @@ public:
   explicit toml_backend(value_t root);
 
   [[nodiscard]] auto clone() const -> std::unique_ptr<backend> override;
-  [[nodiscard]] auto text_scalars() const -> bool override { return false; }
+  [[nodiscard]] auto text_scalars() const -> bool override;
   [[nodiscard]] auto section(std::string_view name) const -> std::optional<rfl::Generic> override;
   auto section(std::string_view name, const rfl::Generic& fields) -> void override;
   auto erase(std::string_view name) -> bool override;
@@ -328,6 +328,13 @@ toml_backend::toml_backend(value_t root)
 auto toml_backend::clone() const -> std::unique_ptr<backend>
 {
   return std::make_unique<toml_backend>(root_);
+}
+
+///
+///
+auto toml_backend::text_scalars() const -> bool
+{
+  return false;
 }
 
 ///

@@ -173,7 +173,7 @@ public:
   explicit json_backend(Json::Value root);
 
   [[nodiscard]] auto clone() const -> std::unique_ptr<backend> override;
-  [[nodiscard]] auto text_scalars() const -> bool override { return false; }
+  [[nodiscard]] auto text_scalars() const -> bool override;
   [[nodiscard]] auto section(std::string_view name) const -> std::optional<rfl::Generic> override;
   auto section(std::string_view name, const rfl::Generic& fields) -> void override;
   auto erase(std::string_view name) -> bool override;
@@ -195,6 +195,13 @@ json_backend::json_backend(Json::Value root)
 auto json_backend::clone() const -> std::unique_ptr<backend>
 {
   return std::make_unique<json_backend>(root_);
+}
+
+///
+///
+auto json_backend::text_scalars() const -> bool
+{
+  return false;
 }
 
 ///

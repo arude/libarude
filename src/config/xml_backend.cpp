@@ -281,7 +281,7 @@ public:
   ///
   /// \return Everything written so far.
   ///
-  [[nodiscard]] auto text() && -> std::string { return std::move(text_); }
+  [[nodiscard]] auto text() && -> std::string;
 
 private:
   std::string text_;
@@ -292,6 +292,13 @@ private:
 auto string_writer::write(const void* const data, const std::size_t size) -> void
 {
   text_.append(static_cast<const char*>(data), size);
+}
+
+///
+///
+auto string_writer::text() && -> std::string
+{
+  return std::move(text_);
 }
 
 ///
@@ -315,7 +322,7 @@ public:
   auto operator=(xml_backend&&) -> xml_backend& = delete;
 
   [[nodiscard]] auto clone() const -> std::unique_ptr<backend> override;
-  [[nodiscard]] auto text_scalars() const -> bool override { return true; }
+  [[nodiscard]] auto text_scalars() const -> bool override;
   [[nodiscard]] auto section(std::string_view name) const -> std::optional<rfl::Generic> override;
   auto section(std::string_view name, const rfl::Generic& fields) -> void override;
   auto erase(std::string_view name) -> bool override;
@@ -364,6 +371,13 @@ xml_backend::xml_backend(const xml_backend& other)
 auto xml_backend::clone() const -> std::unique_ptr<backend>
 {
   return std::make_unique<xml_backend>(*this);
+}
+
+///
+///
+auto xml_backend::text_scalars() const -> bool
+{
+  return true;
 }
 
 ///
