@@ -68,9 +68,15 @@ auto parse_error(const std::string& text, const arude::config::file_format forma
 }
 
 ///
-/// A TOML document builder: the deepest value it writes is at the level it is given.
+/// One way a file can nest: it writes a file whose deepest value is at the
+/// level it is given.
 ///
-using toml_builder_t = std::function<auto(std::size_t)->std::string>;
+struct shape
+{
+  arude::config::file_format format = arude::config::file_format::toml;
+  std::string_view name;
+  std::function<auto(std::size_t)->std::string> build;
+};
 
 ///
 /// \return Section a, whose field x holds arrays down to a number at level.
@@ -113,53 +119,68 @@ auto toml_array_table_header(const std::size_t level) -> std::string
 }
 
 ///
-/// \return Every way TOML nests, each with its name.
+/// \return Section a, whose field x holds item elements down to a number at level.
 ///
-auto toml_builders() -> std::vector<std::pair<std::string_view, toml_builder_t>>
+auto xml_items(const std::size_t level) -> std::string
 {
+  return "<config><a><x>" + repeat("<item>", level - 2) + "1" + repeat("</item>", level - 2) + "</x></a></config>";
+}
+
+///
+/// \return Section a, whose field x holds elements down to a number at level.
+///
+auto xml_elements(const std::size_t level) -> std::string
+{
+  return "<config><a><x>" + repeat("<y>", level - 2) + "1" + repeat("</y>", level - 2) + "</x></a></config>";
+}
+
+///
+/// \return Every way each format nests.
+///
+auto shapes() -> std::vector<shape>
+{
+  using arude::config::file_format;
   return {
-    {               "arrays",             toml_arrays},
-    {        "inline tables",      toml_inline_tables},
-    {         "a dotted key",         toml_dotted_key},
-    {       "a table header",       toml_table_header},
-    {"an array-table header", toml_array_table_header},
+    {.format = file_format::toml,                .name = "arrays",             .build = toml_arrays},
+    {.format = file_format::toml,         .name = "inline tables",      .build = toml_inline_tables},
+    {.format = file_format::toml,          .name = "a dotted key",         .build = toml_dotted_key},
+    {.format = file_format::toml,        .name = "a table header",       .build = toml_table_header},
+    {.format = file_format::toml, .name = "an array-table header", .build = toml_array_table_header},
+    { .format = file_format::xml,                 .name = "items",               .build = xml_items},
+    { .format = file_format::xml,              .name = "elements",            .build = xml_elements},
   };
 }
 
 } // namespace
 } // namespace nesting_test
 
-TEST_CASE("TOML reads a value as deep as max_depth, however it nests", "[config][nesting]")
+TEST_CASE("a value as deep as max_depth is read, however the file nests", "[config][nesting]")
 {
-  for(const auto& [name, build] : nesting_test::toml_builders())
+  for(const auto& [format, name, build] : nesting_test::shapes())
   {
-    INFO(name);
-    const auto file = arude::config::document::parse(build(nesting_test::max_depth), arude::config::file_format::toml);
+    INFO(config_test::name_of(format) << ": " << name);
+    const auto file = arude::config::document::parse(build(nesting_test::max_depth), format);
     CHECK(file.contains("a"));
   }
 }
 
-TEST_CASE("TOML refuses a value one level deeper than max_depth, however it nests", "[config][nesting]")
+TEST_CASE("a value one level deeper than max_depth is refused, however the file nests", "[config][nesting]")
 {
-  for(const auto& [name, build] : nesting_test::toml_builders())
+  for(const auto& [format, name, build] : nesting_test::shapes())
   {
-    INFO(name);
+    INFO(config_test::name_of(format) << ": " << name);
     const auto text = build(nesting_test::max_depth + 1);
-    CHECK(
-      nesting_test::parse_error(text, arude::config::file_format::toml) ==
-      arude::config::config_error::invalid_payload);
+    CHECK(nesting_test::parse_error(text, format) == arude::config::config_error::invalid_payload);
   }
 }
 
-TEST_CASE("TOML refuses a hostile file nested far deeper without overflowing the stack", "[config][nesting]")
+TEST_CASE("a hostile file nested far deeper is refused without overflowing the stack", "[config][nesting]")
 {
-  for(const auto& [name, build] : nesting_test::toml_builders())
+  for(const auto& [format, name, build] : nesting_test::shapes())
   {
-    INFO(name);
+    INFO(config_test::name_of(format) << ": " << name);
     const auto text = build(nesting_test::hostile_depth);
-    CHECK(
-      nesting_test::parse_error(text, arude::config::file_format::toml) ==
-      arude::config::config_error::invalid_payload);
+    CHECK(nesting_test::parse_error(text, format) == arude::config::config_error::invalid_payload);
   }
 }
 
@@ -195,4 +216,16 @@ TEST_CASE("TOML refuses a file deeper than max_depth however its levels add up",
                     "\n";
   CHECK(
     nesting_test::parse_error(text, arude::config::file_format::toml) == arude::config::config_error::invalid_payload);
+}
+
+TEST_CASE("XML refuses a deep section whether or not it is read", "[config][nesting]")
+{
+  // The deep section is b; a, which a program would read, is shallow.
+  const auto text = "<config><a><version>1</version></a><b><x>" +
+                    nesting_test::repeat("<y>", nesting_test::max_depth) +
+                    "1" +
+                    nesting_test::repeat("</y>", nesting_test::max_depth) +
+                    "</x></b></config>";
+  CHECK(
+    nesting_test::parse_error(text, arude::config::file_format::xml) == arude::config::config_error::invalid_payload);
 }

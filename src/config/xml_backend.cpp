@@ -268,6 +268,44 @@ auto carry(const pugi::xml_node old, pugi::xml_node fresh) -> void
 // NOLINTEND(misc-no-recursion)
 
 ///
+/// Looks for an element deeper than max_depth, a child of the root element
+/// being at level 1. A walker, because pugixml walks the tree without
+/// recursing, and the point is not to recurse as deep as the file nests.
+///
+class depth_check final : public pugi::xml_tree_walker
+{
+public:
+  ///
+  /// Stops the walk at the first element too deep.
+  ///
+  auto for_each(pugi::xml_node& node) -> bool override;
+
+  ///
+  /// \return Whether the walk found an element too deep.
+  ///
+  [[nodiscard]] auto too_deep() const -> bool;
+
+private:
+  bool too_deep_ = false;
+};
+
+///
+///
+auto depth_check::for_each(pugi::xml_node& node) -> bool
+{
+  // The walk starts at the document, so the root element is at depth 0.
+  too_deep_ = is_element(node) && std::cmp_greater(depth(), max_depth);
+  return !too_deep_;
+}
+
+///
+///
+auto depth_check::too_deep() const -> bool
+{
+  return too_deep_;
+}
+
+///
 /// Collects pugixml's output in a string.
 ///
 class string_writer final : public pugi::xml_writer
@@ -354,6 +392,16 @@ xml_backend::xml_backend(const std::string_view text)
   {
     throw exception_t{
       std::format("arude::config: invalid XML at offset {}: {}", result.offset, result.description()),
+      config_error::invalid_payload};
+  }
+  // Reading a section converts it recursively, so a file too deep for that
+  // is refused whole, as TOML and JSON refuse one.
+  auto check = depth_check{};
+  document_.traverse(check);
+  if(check.too_deep())
+  {
+    throw exception_t{
+      std::format("arude::config: invalid XML: nested more than {} levels deep.", max_depth),
       config_error::invalid_payload};
   }
 }
