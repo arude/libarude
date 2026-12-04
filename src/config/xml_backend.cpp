@@ -92,6 +92,22 @@ auto to_generic(const pugi::xml_node node) -> rfl::Generic
 // NOLINTEND(misc-no-recursion)
 
 ///
+/// \throws arude::config::exception_t If name cannot be an XML element name.
+///
+auto check_name(const std::string_view name) -> void
+{
+  const auto is_start = [](const char c) -> bool
+  { return std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+  const auto is_rest = [&is_start](const char c) -> bool
+  { return is_start(c) || std::isdigit(static_cast<unsigned char>(c)) != 0 || c == '-' || c == '.'; };
+  if(name.empty() || !is_start(name.front()) || !std::ranges::all_of(name, is_rest))
+  {
+    throw exception_t{
+      std::format("arude::config: '{}' is not a valid XML element name.", name), config_error::invalid_payload};
+  }
+}
+
+///
 /// Sets the text of an empty element to a scalar; null leaves it empty.
 ///
 auto set_scalar(pugi::xml_node element, const auto& content) -> void
@@ -128,10 +144,21 @@ auto fill(pugi::xml_node element, const rfl::Generic& generic) -> void
       using content_t = std::remove_cvref_t<decltype(content)>;
       if constexpr(std::same_as<content_t, rfl::Generic::Object>)
       {
+        // Read back, an element whose children are all items is an array.
+        if(content.size() == 1 && content.begin()->first == item_name)
+        {
+          throw exception_t{
+            std::format(
+              "arude::config: XML cannot tell an object whose only field is '{}' from an "
+              "array.",
+              item_name),
+            config_error::invalid_payload};
+        }
         for(const auto& [key, value] : content)
         {
           if(!value.is_null())
           {
+            check_name(key);
             fill(element.append_child(key.c_str()), value);
           }
         }
@@ -237,22 +264,6 @@ auto carry(const pugi::xml_node old, pugi::xml_node fresh) -> void
   }
 }
 // NOLINTEND(misc-no-recursion)
-
-///
-/// \throws arude::config::exception_t If name cannot be an XML element name.
-///
-auto check_name(const std::string_view name) -> void
-{
-  const auto is_start = [](const char c) -> bool
-  { return std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '_'; };
-  const auto is_rest = [&is_start](const char c) -> bool
-  { return is_start(c) || std::isdigit(static_cast<unsigned char>(c)) != 0 || c == '-' || c == '.'; };
-  if(name.empty() || !is_start(name.front()) || !std::ranges::all_of(name, is_rest))
-  {
-    throw exception_t{
-      std::format("arude::config: '{}' is not a valid XML element name.", name), config_error::invalid_payload};
-  }
-}
 
 ///
 /// Collects pugixml's output in a string.

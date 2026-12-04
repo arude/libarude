@@ -567,3 +567,38 @@ TEST_CASE("an array with empty optionals is refused by TOML and XML, which canno
   };
   CHECK(round_trip_test::round_trip(format, present) == present);
 }
+
+TEST_CASE(
+  "XML refuses a field or key that cannot be an element name, rather than write broken XML", "[config][round_trip]")
+{
+  const auto key = GENERATE(as<std::string>{}, "with space", "9digit", "", "a:b", "a<b");
+  INFO(key);
+  auto file = arude::config::document{arude::config::file_format::xml};
+  const auto before = file.to_string();
+  const auto section = round_trip_test::holder<std::map<std::string, std::int32_t>>{.value = {{key, 1}}};
+
+  CHECK(
+    config_test::error_of([&] -> void { file.set("section", section); }) ==
+    arude::config::config_error::invalid_payload);
+  CHECK(file.to_string() == before);
+
+  for(const auto format : {arude::config::file_format::toml, arude::config::file_format::json})
+  {
+    CHECK(round_trip_test::round_trip(format, section) == section);
+  }
+}
+
+TEST_CASE("XML refuses an object whose only key is item, which would read back as an array", "[config][round_trip]")
+{
+  auto file = arude::config::document{arude::config::file_format::xml};
+  const auto section = round_trip_test::holder<std::map<std::string, std::int32_t>>{.value = {{"item", 1}}};
+
+  CHECK(
+    config_test::error_of([&] -> void { file.set("section", section); }) ==
+    arude::config::config_error::invalid_payload);
+
+  const auto with_others = round_trip_test::holder<std::map<std::string, std::int32_t>>{
+    .value = {{"item", 1}, {"other", 2}}
+  };
+  CHECK(round_trip_test::round_trip(arude::config::file_format::xml, with_others) == with_others);
+}
