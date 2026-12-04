@@ -26,11 +26,13 @@
 #include <memory>
 #include <optional>
 #include <source_location>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace arude::config
 {
@@ -239,6 +241,20 @@ auto document::parse(
 
 ///
 ///
+auto document::parse(
+  const std::span<const std::byte> bytes,
+  const file_format format,
+  const part_mode parts,
+  const std::source_location loc) -> document
+{
+  // A char may alias any object, so reading the bytes as chars is defined.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto text = std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+  return parse(text, format, parts, loc);
+}
+
+///
+///
 auto document::load(
   const std::filesystem::path& path, const if_missing missing, const part_mode parts, const std::source_location loc)
   -> document
@@ -404,6 +420,15 @@ auto document::to_string() const -> std::string
 {
   // A moved-from document has no backend, and is an empty one.
   return backend_ != nullptr ? backend_->render() : make_backend({}, format_)->render();
+}
+
+///
+///
+auto document::to_bytes() const -> std::vector<std::byte>
+{
+  const auto text = to_string();
+  const auto bytes = std::as_bytes(std::span{text});
+  return {bytes.begin(), bytes.end()};
 }
 
 ///

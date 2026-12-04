@@ -74,8 +74,12 @@ host = ""
 - **Errors.** Every error is an `arude::config::exception_t` carrying a
   `config_error`: `not_found`, `io_error`, `invalid_payload`,
   `invalid_version`, `unsupported_format` or `wrong_part_mode`.
-- **Without files.** `document::parse()` and `to_string()` work on text, for a
-  program that fetches it some other way.
+- **Without files.** `document::parse()` takes text or bytes, and
+  `to_string()` and `to_bytes()` give them back, for storage that is not a
+  file: an EEPROM, a network, a buffer. The document is the cache in between;
+  rewriting a part with the value it holds changes no byte, so comparing
+  `to_bytes()` with what was read says whether there is anything to write.
+  `test/configuration/test_in_memory.cpp` shows such a connector.
 
 What each format keeps when a section is rewritten:
 

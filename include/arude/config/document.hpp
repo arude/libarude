@@ -44,8 +44,10 @@
 #include <memory>
 #include <optional>
 #include <source_location>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace arude::config
 {
@@ -158,6 +160,22 @@ public:
   ///
   [[nodiscard]] static auto parse(
     std::string_view text,
+    file_format format,
+    part_mode parts = part_mode::multiple,
+    std::source_location loc = std::source_location::current()) -> document;
+
+  ///
+  /// Parses a document from bytes, as storage other than a file holds them:
+  /// a device, a network connection, a buffer.
+  /// \param bytes The file content, the UTF-8 text parse(text) takes; empty
+  ///        for an empty document. Padding a fixed-size storage adds after
+  ///        the content is the caller's to cut off.
+  /// \param format The format the bytes are in.
+  /// \param parts Whether the bytes hold sections or one struct.
+  /// \throws arude::config::exception_t With invalid_payload if the bytes do not parse.
+  ///
+  [[nodiscard]] static auto parse(
+    std::span<const std::byte> bytes,
     file_format format,
     part_mode parts = part_mode::multiple,
     std::source_location loc = std::source_location::current()) -> document;
@@ -329,6 +347,14 @@ public:
   /// \return The whole document as text.
   ///
   [[nodiscard]] auto to_string() const -> std::string;
+
+  ///
+  /// \return The whole document as bytes, the UTF-8 text to_string() returns,
+  ///         for storage that holds bytes. Rewriting a part with the value it
+  ///         holds leaves them unchanged, so comparing them with the bytes
+  ///         read tells whether there is anything to write.
+  ///
+  [[nodiscard]] auto to_bytes() const -> std::vector<std::byte>;
 
   ///
   /// Writes the document back to the file it was loaded from, as save(path) writes.
