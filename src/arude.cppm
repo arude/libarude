@@ -21,8 +21,8 @@
 /// The configuration support is carried under the same guard the headers use.
 /// ARUDE_NO_CONFIG is a PUBLIC compile definition of the library target, so it
 /// arrives here from the build that decided it, and the module offers what the
-/// build has: with the support declined, reflect-cpp and toml++ were never
-/// fetched, the header cannot compile, and there are no names to export.
+/// build has: with the support declined, reflect-cpp was never fetched, the
+/// header cannot compile, and there are no names to export.
 ///
 /// The execution support in arude/exec.hpp is left out altogether. Including
 /// stdexec in this fragment is enough to crash clang 21 while it generates
@@ -53,10 +53,11 @@ module;
 #include "arude/type_traits.hpp"
 
 // Out of the sorted group above because it is conditional, and guarded exactly
-// as arude/arude.hpp guards it. This pulls reflect-cpp's and toml++'s headers
-// into the fragment as well, and cpp-httplib's where the build has the HTTPS
-// transport, which is what a module consumer of the configuration interface
-// needs and costs a header consumer nothing.
+// as arude/arude.hpp guards it. This pulls reflect-cpp's headers into the
+// fragment as well, which is what a module consumer of the configuration
+// interface needs, since document::get() and set() reflect the consumer's
+// section types in the consumer's own translation unit, and it costs a header
+// consumer nothing.
 #if !(defined ARUDE_NO_CONFIG)
   #include "arude/config.hpp"
 #endif // #if !(defined ARUDE_NO_CONFIG)
@@ -88,20 +89,13 @@ using exception_base_formatter_t = std::formatter<arude::exception_base>;
 namespace arude::config::detail
 {
 
-// Reachability anchors, for the reason given above. The reflector is the one
-// that matters most: it is what stores a binary payload as base64, and it is
-// found by name lookup where a configuration holding one is parsed, which
-// happens in the consumer's translation unit rather than here. Discarded, it
-// would take a configuration with a payload down with it and leave the rest of
-// the interface working.
-//
-// The second anchors one instantiation of the formatter arude/enum.hpp carries
-// for every enum, which is the instantiation the library's own error reports
-// need. It cannot do more than that: what the fragment holds is a partial
-// specialization, a using-declaration can only name an instantiation of one,
-// and so a module consumer formatting an enum of its own is relying on that
-// partial specialization surviving the prune rather than on anything here.
-using binary_reflector_t = rfl::Reflector<arude::config::binary>;
+// Reachability anchor, for the reason given above. It anchors one
+// instantiation of the formatter arude/enum.hpp carries for every enum, which
+// is the instantiation an exception report of the configuration support's
+// errors needs. It cannot do more than that: what the fragment holds is a
+// partial specialization, a using-declaration can only name an instantiation
+// of one, and so a module consumer formatting an enum of its own is relying on
+// that partial specialization surviving the prune rather than on anything here.
 using config_errors_formatter_t = std::formatter<arude::config::config_error>;
 
 } // namespace arude::config::detail
@@ -242,52 +236,19 @@ using ::arude::detail::source_location_formatter_t;
 export namespace arude::config
 {
 
-using ::arude::config::as_bytes;
-using ::arude::config::as_text;
-using ::arude::config::base64_decode;
-using ::arude::config::base64_decoded_size;
-using ::arude::config::base64_encode;
-using ::arude::config::base64_encoded_size;
-using ::arude::config::binary;
-using ::arude::config::byte_range_c;
 using ::arude::config::config_error;
-using ::arude::config::config_file;
-using ::arude::config::config_member;
-using ::arude::config::configuration_c;
-using ::arude::config::downgradable_configuration_c;
+using ::arude::config::document;
 using ::arude::config::exception_t;
-using ::arude::config::from_toml;
-using ::arude::config::from_toml_migrated;
-using ::arude::config::has_previous_configuration_c;
-using ::arude::config::is_set;
-using ::arude::config::load_policy;
-using ::arude::config::migrate;
-using ::arude::config::path_transport_c;
-using ::arude::config::to_toml;
-using ::arude::config::toml_format;
-using ::arude::config::toml_version;
-using ::arude::config::transport_c;
-using ::arude::config::transport_file;
-using ::arude::config::upgradable_configuration_c;
-using ::arude::config::version_of;
-using ::arude::config::version_t;
-using ::arude::config::versioned;
-
-  // The HTTPS transport is exported only where the build has it, on the same
-  // condition arude/config.hpp includes it on.
-  #if (defined ARUDE_HTTPS)
-
-using ::arude::config::transport_https;
-using ::arude::config::transport_https_options;
-
-  #endif // #if (defined ARUDE_HTTPS)
+using ::arude::config::file_format;
+using ::arude::config::if_missing;
+using ::arude::config::section_c;
+using ::arude::config::upgradable_c;
 
 } // namespace arude::config
 
 export namespace arude::config::detail
 {
 
-using ::arude::config::detail::binary_reflector_t;
 using ::arude::config::detail::config_errors_formatter_t;
 
 } // namespace arude::config::detail

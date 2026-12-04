@@ -1,0 +1,295 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+#include "arude/config/document.hpp"
+
+#include "arude/config/config_error.hpp"
+#include "arude/config/detail/backend.hpp"
+#include "arude/config/detail/codec.hpp"
+
+#include <rfl/Generic.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <ios>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <source_location>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <variant>
+
+namespace arude::config
+{
+
+namespace
+{
+
+inline constexpr auto version_key = std::string_view{"version"};
+
+///
+///
+auto make_backend(const std::string_view text, const file_format format) -> std::unique_ptr<detail::backend>
+{
+  switch(format)
+  {
+  case file_format::toml: return detail::make_toml_backend(text);
+  case file_format::json: return detail::make_json_backend(text);
+  case file_format::xml: return detail::make_xml_backend(text);
+  }
+  throw exception_t{"arude::config: unknown file format.", config_error::unsupported_format};
+}
+
+///
+///
+auto stored_version(const rfl::Generic& fields) -> std::optional<std::uint32_t>
+{
+  const auto* const object = std::get_if<rfl::Generic::Object>(&fields.get());
+  if(object == nullptr)
+  {
+    return std::nullopt;
+  }
+  const auto value = object->get(std::string{version_key});
+  if(!value)
+  {
+    return std::nullopt;
+  }
+  if(const auto* const number = std::get_if<std::int64_t>(&value->get()))
+  {
+    return std::in_range<std::uint32_t>(*number) ? std::optional{static_cast<std::uint32_t>(*number)} : std::nullopt;
+  }
+  if(const auto* const text = std::get_if<std::string>(&value->get()))
+  {
+    const auto number = detail::number_from_text<std::uint32_t>(*text);
+    return number ? std::optional{number.value()} : std::nullopt;
+  }
+  return std::nullopt;
+}
+
+///
+///
+auto read_file(const std::filesystem::path& path, const std::source_location loc) -> std::string
+{
+  auto stream = std::ifstream{path, std::ios::binary};
+  if(!stream)
+  {
+    throw exception_t{std::format("arude::config: cannot read '{}'.", path.string()), config_error::io_error, loc};
+  }
+  return std::string{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+}
+
+} // namespace
+
+///
+///
+document::document(const file_format format)
+  : format_{format}
+  , backend_{make_backend({}, format)}
+{
+}
+
+///
+///
+document::document(const document& other)
+  : format_{other.format_}
+  , backend_{other.backend_->clone()}
+{
+}
+
+///
+///
+auto document::operator=(const document& other) -> document&
+{
+  if(this != &other)
+  {
+    backend_ = other.backend_->clone();
+    format_ = other.format_;
+  }
+  return *this;
+}
+
+///
+///
+auto document::parse(const std::string_view text, const file_format format) -> document
+{
+  return document{format, make_backend(text, format)};
+}
+
+///
+///
+auto document::load(const std::filesystem::path& path, const if_missing missing, const std::source_location loc)
+  -> document
+{
+  const auto format = format_of(path, loc);
+  auto error = std::error_code{};
+  if(!std::filesystem::exists(path, error))
+  {
+    if(missing == if_missing::create && !error)
+    {
+      return document{format};
+    }
+    throw exception_t{std::format("arude::config: '{}' does not exist.", path.string()), config_error::not_found, loc};
+  }
+  return parse(read_file(path, loc), format);
+}
+
+///
+///
+auto document::format_of(const std::filesystem::path& path, const std::source_location loc) -> file_format
+{
+  auto extension = path.extension().string();
+  std::ranges::transform(
+    extension,
+    extension.begin(),
+    [](const char c) -> char { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+  if(extension == ".toml")
+  {
+    return file_format::toml;
+  }
+  if(extension == ".json")
+  {
+    return file_format::json;
+  }
+  if(extension == ".xml")
+  {
+    return file_format::xml;
+  }
+  throw exception_t{
+    std::format("arude::config: '{}' is not a .toml, .json or .xml file.", path.string()),
+    config_error::unsupported_format,
+    loc};
+}
+
+///
+///
+auto document::format() const -> file_format
+{
+  return format_;
+}
+
+///
+///
+auto document::contains(const std::string_view name) const -> bool
+{
+  return fields(name).has_value();
+}
+
+///
+///
+auto document::version(const std::string_view name) const -> std::optional<std::uint32_t>
+{
+  const auto found = fields(name);
+  return found ? stored_version(*found) : std::nullopt;
+}
+
+///
+///
+auto document::erase(const std::string_view name) -> bool
+{
+  return backend_->erase(name);
+}
+
+///
+///
+auto document::to_string() const -> std::string
+{
+  return backend_->render();
+}
+
+///
+///
+auto document::save(const std::filesystem::path& path, const std::source_location loc) const -> void
+{
+  const auto text = to_string();
+  auto temporary = path;
+  temporary += ".tmp";
+  {
+    auto stream = std::ofstream{temporary, std::ios::binary | std::ios::trunc};
+    stream.write(text.data(), static_cast<std::streamsize>(text.size()));
+    stream.close();
+    if(!stream)
+    {
+      throw exception_t{
+        std::format("arude::config: cannot write '{}'.", temporary.string()), config_error::io_error, loc};
+    }
+  }
+  auto error = std::error_code{};
+  std::filesystem::rename(temporary, path, error);
+  if(error)
+  {
+    std::filesystem::remove(temporary, error);
+    throw exception_t{std::format("arude::config: cannot replace '{}'.", path.string()), config_error::io_error, loc};
+  }
+}
+
+///
+///
+document::document(const file_format format, std::unique_ptr<detail::backend> backend)
+  : format_{format}
+  , backend_{std::move(backend)}
+{
+}
+
+///
+///
+auto document::fields(const std::string_view name) const -> std::optional<rfl::Generic>
+{
+  return backend_->section(name);
+}
+
+///
+///
+auto document::required_version(const std::string_view name, const rfl::Generic& fields) -> std::uint32_t
+{
+  const auto found = stored_version(fields);
+  if(!found.has_value())
+  {
+    throw exception_t{
+      std::format("arude::config: section '{}' has no valid version.", name), config_error::invalid_version};
+  }
+  return *found;
+}
+
+///
+///
+auto document::store(const std::string_view name, const rfl::Generic& fields, const std::uint32_t version) -> void
+{
+  const auto* const object = std::get_if<rfl::Generic::Object>(&fields.get());
+  if(object == nullptr || object->get(std::string{version_key}))
+  {
+    throw exception_t{
+      std::format("arude::config: section '{}' must be a struct without a field named '{}'.", name, version_key),
+      config_error::invalid_payload};
+  }
+  if(const auto existing = backend_->section(name); existing.has_value())
+  {
+    if(const auto stored = stored_version(*existing); stored.has_value() && *stored > version)
+    {
+      throw exception_t{
+        std::format(
+          "arude::config: section '{}' has version {}, newer than {}; it is not replaced.", name, *stored, version),
+        config_error::invalid_version};
+    }
+  }
+  auto versioned = rfl::Generic::Object{};
+  versioned.insert(std::string{version_key}, rfl::Generic{static_cast<std::int64_t>(version)});
+  for(const auto& [key, value] : *object)
+  {
+    versioned.insert(key, value);
+  }
+  backend_->section(name, rfl::Generic{versioned});
+}
+
+} // namespace arude::config

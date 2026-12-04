@@ -113,7 +113,7 @@ CheckOptions:
   # standard library map is incomplete, std::chrono::days among them. Our own
   # umbrella headers say what they export with IWYU pragmas instead.
   - key: misc-include-cleaner.IgnoreHeaders
-    value: 'bits/.*;benchmark/.*;catch2/.*;exec/.*;openssl/.*;rfl/.*;rfl\.hpp;spdlog/.*;stdexec/.*;toml\+\+/.*'
+    value: 'bits/.*;benchmark/.*;catch2/.*;exec/.*;json/.*;rfl/.*;rfl\.hpp;spdlog/.*;stdexec/.*;toml\.hpp;toml11/.*'
 
   # snake_case throughout, per docs/cpp-conventions.md.
   - key: readability-identifier-naming.NamespaceCase

@@ -6,12 +6,17 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
+/// arude::log_config stored as a section of an arude::config::document, in
+/// every format.
+///
 
-#include "arude/config.hpp"
+#include "arude/config/document.hpp"
+#include "arude/config/section.hpp"
 #include "arude/log.hpp"
 #include "arude/log_config.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <string>
 
@@ -61,69 +66,72 @@ auto everything() -> arude::log_config
 
 } // namespace log_config_test
 
-SCENARIO("a log configuration is stored as TOML", "[log][config]")
+TEST_CASE("log_config is a configuration section", "[log][config]")
 {
-  GIVEN("a configuration with every sink and no default values")
-  {
-    const auto config = log_config_test::everything();
+  STATIC_REQUIRE(arude::config::section_c<arude::log_config>);
+}
 
-    WHEN("it is written to TOML and read back")
-    {
-      const auto text = arude::config::to_toml(config);
-      const auto read = arude::config::from_toml<arude::log_config>(text);
+TEST_CASE("log_config round-trips through a document in every format", "[log][config]")
+{
+  const auto format =
+    GENERATE(arude::config::file_format::toml, arude::config::file_format::json, arude::config::file_format::xml);
+  auto file = arude::config::document{format};
 
-      THEN("it writes the same text again")
-      {
-        REQUIRE(arude::config::to_toml(read) == text);
-      }
+  file.set("log", log_config_test::everything());
+  const auto text = file.to_string();
+  INFO(text);
+  const auto read = arude::config::document::parse(text, format).get<arude::log_config>("log");
 
-      THEN("every sink and setting survives")
-      {
-        REQUIRE(read.level == arude::log_level::warn);
-        REQUIRE(read.queue_size == 64);
-        REQUIRE(read.channel_levels.size() == 1);
-        REQUIRE(read.channel_levels.front().channel == "quiet");
-        REQUIRE(read.console.has_value());
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the REQUIRE above checks it.
-        REQUIRE(read.console.value().stream == arude::log_config::console_stream::std_out);
-        REQUIRE(read.files.size() == 2);
-        REQUIRE(read.files.front().directory == "logs/app");
-        REQUIRE(read.files.front().max_file_size == 4096);
-        REQUIRE(read.callback.has_value());
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the REQUIRE above checks it.
-        REQUIRE(read.callback.value().pattern == "%n: %v");
-        REQUIRE(read.syslog.has_value());
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the REQUIRE above checks it.
-        REQUIRE(read.syslog.value().facility == 3 << 3);
-        REQUIRE(read.msvc.has_value());
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the REQUIRE above checks it.
-        REQUIRE_FALSE(read.msvc.value().check_debugger_present);
-        REQUIRE(read.event_log.has_value());
-        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the REQUIRE above checks it.
-        REQUIRE(read.event_log.value().event_id == 4242);
-      }
+  CHECK(read.level == arude::log_level::warn);
+  CHECK(read.pattern == "[%L] %v");
+  CHECK(read.queue_size == 64);
+  REQUIRE(read.channel_levels.size() == 1);
+  CHECK(read.channel_levels.front().channel == "quiet");
+  CHECK(read.channel_levels.front().level == arude::log_level::error);
+  REQUIRE(read.console.has_value());
+  // NOLINTBEGIN(bugprone-unchecked-optional-access): each REQUIRE checks the optional it guards.
+  CHECK(read.console->stream == arude::log_config::console_stream::std_out);
+  CHECK(read.console->pattern == "[console] %v");
+  CHECK_FALSE(read.console->use_color);
+  REQUIRE(read.files.size() == 2);
+  CHECK(read.files.front().directory == "logs/app");
+  CHECK(read.files.front().max_file_size == 4096);
+  CHECK(read.files.front().max_file_count == 3);
+  CHECK_FALSE(read.files.front().rotate_on_open);
+  CHECK_FALSE(read.files.back().pattern.has_value());
+  CHECK(read.files.back().directory == arude::log_config::file_sink{}.directory);
+  REQUIRE(read.callback.has_value());
+  CHECK(read.callback->pattern == "%n: %v");
+  REQUIRE(read.syslog.has_value());
+  CHECK(read.syslog->facility == 3 << 3);
+  CHECK(read.syslog->ident == "app");
+  REQUIRE(read.msvc.has_value());
+  CHECK_FALSE(read.msvc->check_debugger_present);
+  REQUIRE(read.event_log.has_value());
+  CHECK(read.event_log->event_id == 4242);
+  CHECK(read.event_log->source == "App");
+  // NOLINTEND(bugprone-unchecked-optional-access)
+}
 
-      THEN("levels and the console stream are written by name")
-      {
-        REQUIRE(text.contains("level = 'warn'"));
-        REQUIRE(text.contains("stream = 'std_out'"));
-      }
-    }
-  }
+TEST_CASE("log_config writes levels and streams by name", "[log][config]")
+{
+  auto file = arude::config::document{arude::config::file_format::toml};
 
-  GIVEN("TOML that names no console")
-  {
-    const auto text = std::string{"channel_levels = []\nfiles = []\nlevel = 'info'\n"
-                                  "pattern = '%v'\nqueue_size = 64\nversion = 1\n"};
+  file.set("log", log_config_test::everything());
+  const auto text = file.to_string();
+  INFO(text);
 
-    WHEN("it is read")
-    {
-      const auto read = arude::config::from_toml<arude::log_config>(text);
+  CHECK(text.contains("level = \"warn\""));
+  CHECK(text.contains("stream = \"std_out\""));
+}
 
-      THEN("there is no console, although a default configuration has one")
-      {
-        REQUIRE_FALSE(read.console.has_value());
-      }
-    }
-  }
+TEST_CASE("a log_config section that names no console has none", "[log][config]")
+{
+  const auto file = arude::config::document::parse(
+    "[log]\nversion = 1\nchannel_levels = []\nfiles = []\n"
+    "level = \"info\"\npattern = \"%v\"\nqueue_size = 64\n",
+    arude::config::file_format::toml);
+
+  CHECK_FALSE(file.get<arude::log_config>("log").console.has_value());
+  CHECK(arude::log_config{}.console.has_value());
 }
