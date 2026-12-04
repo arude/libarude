@@ -192,6 +192,30 @@ be run directly, which gives Catch2's own filtering and reporting:
 ./build/libarude_test --list-tests    # What is available.
 ```
 
+### Measuring coverage
+
+libarude keeps its line coverage at 95% or above. The coverage workflow
+measures it with GCC and [gcovr](https://gcovr.com); to do the same locally:
+
+```sh
+cmake -S . -B build-coverage -G Ninja -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_BUILD_TYPE=Debug -DARUDE_ENABLE_COVERAGE=ON -DARUDE_BUILD_BENCHMARKS=OFF
+cmake --build build-coverage
+ctest --test-dir build-coverage
+gcovr --root . --exclude '.*/_deps/.*' --exclude 'test/.*' --exclude 'benchmark/.*' \
+  --merge-lines --print-summary --txt build-coverage/coverage.txt build-coverage
+```
+
+`--merge-lines` counts a line once, covered if any template instance ran it.
+Codecov's figure is lower than gcovr's because it also marks down a line whose
+branches were not all taken, which with GCC includes the hidden exception
+edges of most calls; the 95% is gcovr's line figure.
+
+Some lines are fine to leave uncovered: a `catch(...)` that only runs if
+logging or formatting itself throws, code that ends the process (gcov never
+writes its data), defensive checks an earlier check makes unreachable, and
+lines gcov attributes to the wrong line number.
+
 ### Running the benchmarks
 
 Benchmarks use [Google Benchmark](https://github.com/google/benchmark) and build

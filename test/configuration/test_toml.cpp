@@ -537,6 +537,25 @@ SCENARIO("text that is not a configuration says so", "[config][toml]")
     }
   }
 
+  GIVEN("TOML whose version is not an integer")
+  {
+    static constexpr auto text = std::string_view{"version = \"one\"\n"};
+
+    THEN("it is refused, saying why")
+    {
+      try
+      {
+        std::ignore = arude::config::toml_version(text);
+        FAIL("a version that is not an integer should have been refused");
+      }
+      catch(const arude::config::exception_t& ex)
+      {
+        REQUIRE(ex.data() == arude::config::config_error::invalid_payload);
+        REQUIRE(ex.str().contains("declares no configuration version"));
+      }
+    }
+  }
+
   GIVEN("TOML whose unsigned field holds a negative number")
   {
     static constexpr auto text = std::string_view{"version = 2\nname = \"negative\"\nretries = -1\n"};
@@ -1037,6 +1056,43 @@ SCENARIO("a duration's count is converted exactly or refused", "[config][toml]")
     THEN("it reads as the exact value")
     {
       REQUIRE(arude::config::from_toml<toml_test::schedule>(text).timeout == std::chrono::seconds{2});
+    }
+  }
+
+  GIVEN("text holding the duration in each of the other units")
+  {
+    const auto read = [](const std::int64_t count, const std::string_view unit) -> std::chrono::seconds
+    {
+      return arude::config::from_toml<toml_test::schedule>(
+               std::format(
+                 "version = 1\nday = \"2024-01-02\"\ndue = 2026-08-17\n[timeout]\ncount = {}\nunit = \"{}\"\n",
+                 count,
+                 unit))
+        .timeout;
+    };
+
+    THEN("each reads as the exact value, negative counts included")
+    {
+      REQUIRE(read(3'000'000, "microseconds") == std::chrono::seconds{3});
+      REQUIRE(read(2, "minutes") == std::chrono::minutes{2});
+      REQUIRE(read(-1, "hours") == std::chrono::hours{-1});
+      REQUIRE(read(1, "days") == std::chrono::days{1});
+      REQUIRE(read(1, "weeks") == std::chrono::weeks{1});
+      REQUIRE(read(1, "months") == std::chrono::months{1});
+    }
+
+    THEN("a unit that is not one of them is refused, naming it")
+    {
+      try
+      {
+        std::ignore = read(1, "fortnights");
+        FAIL("an unknown unit should have been refused");
+      }
+      catch(const arude::config::exception_t& ex)
+      {
+        REQUIRE(ex.data() == arude::config::config_error::invalid_payload);
+        REQUIRE(ex.str().contains("'fortnights' is not a unit"));
+      }
     }
   }
 

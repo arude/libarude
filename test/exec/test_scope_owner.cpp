@@ -528,6 +528,20 @@ TEST_CASE("Work a scope owner queued may throw without harm", "[exec][scope_owne
   }
 }
 
+TEST_CASE("A sender a scope owner queued may fail with an error that is not an exception", "[exec][scope_owner]")
+{
+  const auto guard = test_helpers::exec_shutdown_guard{};
+  arude::exec::start(1);
+  {
+    auto owner = forwarder{};
+    owner.queue(stdexec::just_error(42));
+
+    auto after = std::atomic<bool>{false};
+    owner.queue([&after]() noexcept -> void { after = true; });
+    wait_for(after);
+  }
+}
+
 TEST_CASE("A scope owner refuses to queue while the global context is down", "[exec][scope_owner]")
 {
   REQUIRE_FALSE(arude::exec::is_running());

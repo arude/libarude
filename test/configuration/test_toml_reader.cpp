@@ -407,6 +407,27 @@ SCENARIO("an integral map key is parsed whole and range checked", "[config][toml
     }
   }
 
+  GIVEN("keys that a signed or an unsigned byte cannot take")
+  {
+    const auto failure_for = [](const std::string_view text) -> arude::config::exception_t
+    {
+      return toml_reader_test::failure_of<arude::config::exception_t>(
+        [text] -> void { std::ignore = toml_reader_test::read(text); });
+    };
+
+    THEN("a signed key out of range, a signed key that is not a number and a malformed negative key are refused")
+    {
+      REQUIRE(failure_for("version = 1\nsigned_levels = {200 = \"x\"}\n")
+                .str()
+                .contains("the key '200' is out of range, as signed char holds -128 to 127."));
+      REQUIRE(failure_for("version = 1\nsigned_levels = {-1abc = \"x\"}\n")
+                .str()
+                .contains("the key '-1abc' is not an integer."));
+      REQUIRE(
+        failure_for("version = 1\nlevels = {-1abc = \"x\"}\n").str().contains("the key '-1abc' is not an integer."));
+    }
+  }
+
   GIVEN("a map whose key fits")
   {
     static constexpr auto text = std::string_view{"version = 1\nlevels = {12 = \"x\"}\nsigned_levels = {-3 = \"y\"}\n"};

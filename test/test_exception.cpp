@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 namespace
 {
@@ -198,6 +199,23 @@ SCENARIO("exception carries a user data payload", "[exception]")
     THEN("formatting through the base is equally safe, since it goes the same way")
     {
       REQUIRE_NOTHROW(std::format("{}", static_cast<const arude::exception_base&>(ex)));
+    }
+  }
+
+  GIVEN("an exception moved into another")
+  {
+    auto ex = arude::exception{"first", formattable_payload{1}};
+    auto other = arude::exception{"second", formattable_payload{2}};
+
+    WHEN("it is move assigned")
+    {
+      ex = std::move(other);
+
+      THEN("the target carries the source's message and payload")
+      {
+        REQUIRE(ex.str() == "second");
+        REQUIRE(ex.data().value == 2);
+      }
     }
   }
 
