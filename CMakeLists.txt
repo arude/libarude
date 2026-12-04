@@ -398,6 +398,22 @@ if(ARUDE_BUILD_MODULE)
   target_link_libraries(${PROJECT_NAME}_module PUBLIC ${PROJECT_NAME})
 endif()
 
+# ---- Configuration examples ----
+
+# A section read from an https:// address; see examples/config/README.md. Off
+# by default: it fetches Asio and needs OpenSSL, and the library itself uses
+# neither.
+option(ARUDE_BUILD_CONFIG_EXAMPLES "Build the configuration examples (fetches Asio, needs OpenSSL)" OFF)
+
+if(ARUDE_BUILD_CONFIG_EXAMPLES AND ARUDE_NO_CONFIG)
+  message(FATAL_ERROR "libarude: ARUDE_BUILD_CONFIG_EXAMPLES needs the configuration support, "
+                      "which ARUDE_NO_CONFIG has switched off.")
+endif()
+
+if(ARUDE_BUILD_CONFIG_EXAMPLES)
+  add_subdirectory(examples/config)
+endif()
+
 # ---- Tests ----
 
 # Catch2 is a test-only dependency: the library itself must not link it.
