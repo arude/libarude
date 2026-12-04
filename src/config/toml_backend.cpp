@@ -158,10 +158,14 @@ auto from_generic(const rfl::Generic& generic) -> std::optional<value_t>
         auto array = value_t{toml::ordered_array{}};
         for(const auto& element : content)
         {
-          if(auto converted = from_generic(element); converted.has_value())
+          // Left out, the element would shift every one after it.
+          auto converted = from_generic(element);
+          if(!converted.has_value())
           {
-            array.as_array().push_back(std::move(*converted));
+            throw exception_t{
+              "arude::config: TOML cannot hold an empty element of an array.", config_error::invalid_payload};
           }
+          array.as_array().push_back(std::move(*converted));
         }
         const auto& elements = array.as_array();
         if(!elements.empty() && std::ranges::all_of(elements, [](const value_t& e) -> bool { return e.is_table(); }))

@@ -92,6 +92,30 @@ auto to_generic(const pugi::xml_node node) -> rfl::Generic
 // NOLINTEND(misc-no-recursion)
 
 ///
+/// Sets the text of an empty element to a scalar; null leaves it empty.
+///
+auto set_scalar(pugi::xml_node element, const auto& content) -> void
+{
+  using content_t = std::remove_cvref_t<decltype(content)>;
+  if constexpr(std::same_as<content_t, std::string>)
+  {
+    if(!content.empty())
+    {
+      element.text().set(content.c_str());
+    }
+  }
+  else if constexpr(std::same_as<content_t, bool>)
+  {
+    element.text().set(content ? "true" : "false");
+  }
+  else if constexpr(std::same_as<content_t, std::int64_t> || std::same_as<content_t, double>)
+  {
+    // std::format writes the shortest text that reads back as the same number.
+    element.text().set(std::format("{}", content).c_str());
+  }
+}
+
+///
 /// Fills an empty element with the content of generic.
 ///
 // Recursive over the section, so as deep as its type nests.
@@ -116,24 +140,19 @@ auto fill(pugi::xml_node element, const rfl::Generic& generic) -> void
       {
         for(const auto& value : content)
         {
+          // An empty item is an empty string, object or array, so it cannot
+          // also stand for nothing.
+          if(value.is_null())
+          {
+            throw exception_t{
+              "arude::config: XML cannot hold an empty element of an array.", config_error::invalid_payload};
+          }
           fill(element.append_child(item_name), value);
         }
       }
-      else if constexpr(std::same_as<content_t, std::string>)
+      else
       {
-        if(!content.empty())
-        {
-          element.text().set(content.c_str());
-        }
-      }
-      else if constexpr(std::same_as<content_t, bool>)
-      {
-        element.text().set(content ? "true" : "false");
-      }
-      else if constexpr(std::same_as<content_t, std::int64_t> || std::same_as<content_t, double>)
-      {
-        // std::format writes the shortest text that reads back as the same number.
-        element.text().set(std::format("{}", content).c_str());
+        set_scalar(element, content);
       }
     },
     generic.get());

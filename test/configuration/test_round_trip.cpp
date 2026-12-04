@@ -537,3 +537,33 @@ TEST_CASE("the refusal names the field and the value", "[config][round_trip]")
     CHECK(error.str().contains("18446744073709551615"));
   }
 }
+
+TEST_CASE("an array with empty optionals round-trips in JSON", "[config][round_trip]")
+{
+  const auto section = round_trip_test::holder<std::vector<std::optional<std::int32_t>>>{
+    .value = {1, std::nullopt, 3}
+  };
+
+  CHECK(round_trip_test::round_trip(arude::config::file_format::json, section) == section);
+}
+
+TEST_CASE("an array with empty optionals is refused by TOML and XML, which cannot hold them", "[config][round_trip]")
+{
+  const auto format = GENERATE(arude::config::file_format::toml, arude::config::file_format::xml);
+  INFO(config_test::name_of(format));
+  auto file = arude::config::document{format};
+  const auto before = file.to_string();
+  const auto section = round_trip_test::holder<std::vector<std::optional<std::int32_t>>>{
+    .value = {1, std::nullopt, 3}
+  };
+
+  CHECK(
+    config_test::error_of([&] -> void { file.set("section", section); }) ==
+    arude::config::config_error::invalid_payload);
+  CHECK(file.to_string() == before);
+
+  const auto present = round_trip_test::holder<std::vector<std::optional<std::int32_t>>>{
+    .value = {1, 2}
+  };
+  CHECK(round_trip_test::round_trip(format, present) == present);
+}
