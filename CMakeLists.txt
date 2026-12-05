@@ -239,6 +239,12 @@ if(NOT ARUDE_NO_CONFIG)
   # the stack; the patch says why, and UPDATE_DISCONNECTED is there for the
   # reason given for reflect-cpp above. EXCLUDE_FROM_ALL and SYSTEM are what the
   # one-line form implies, so its headers' warnings stay out of ours.
+  #
+  # pugixml and jsoncpp install their headers and static libraries even as
+  # subprojects, unlike toml11, so their install rules are switched off. Being
+  # private, they are compiled into this library and nothing that links it
+  # needs them installed; left on, every application built on libarude would
+  # install both beside itself.
   CPMAddPackage(
     NAME toml11
     GITHUB_REPOSITORY ToruNiina/toml11
@@ -251,7 +257,7 @@ if(NOT ARUDE_NO_CONFIG)
     NAME pugixml
     GITHUB_REPOSITORY zeux/pugixml
     VERSION 1.16
-    OPTIONS "PUGIXML_BUILD_TESTS OFF"
+    OPTIONS "PUGIXML_BUILD_TESTS OFF" "PUGIXML_INSTALL OFF"
   )
   CPMAddPackage(
     NAME jsoncpp
@@ -259,6 +265,7 @@ if(NOT ARUDE_NO_CONFIG)
     VERSION 1.9.8
     GIT_TAG 1.9.8
     OPTIONS "JSONCPP_WITH_TESTS OFF"
+            "JSONCPP_WITH_INSTALL OFF"
             "JSONCPP_WITH_POST_BUILD_UNITTEST OFF"
             "JSONCPP_WITH_PKGCONFIG_SUPPORT OFF"
             "JSONCPP_WITH_CMAKE_PACKAGE OFF"
