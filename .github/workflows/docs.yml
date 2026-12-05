@@ -37,11 +37,11 @@ jobs:
 
       # The lines-of-code page is appended to INPUT here rather than in the
       # Doxyfile, so a local run does not need it to exist. Its JSON goes
-      # beside it for the README badge.
+      # beside it for the README badges.
       - name: Generate
         run: |
           { cat Doxyfile; echo "INPUT += build/loc/loc.md"; } | doxygen -
-          cp build/loc/loc.json docs/html/
+          cp build/loc/*.json docs/html/
 
       # The baseline is zero warnings, so anything in the log is a regression
       # rather than background noise and fails the job. Checked here rather than

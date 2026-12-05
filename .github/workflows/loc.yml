@@ -22,13 +22,15 @@ jobs:
       - name: Report versions
         run: cloc --version
 
-      # Library and examples only, and only their C++: tests, benchmarks and
-      # the files beside the examples are left out. The checkout is clean, so
+      # C++ only. The headline number is the library and its examples; test
+      # code is a number of its own and never part of it. All of it lives under
+      # test/, so counting the directories apart is enough to keep the two
+      # disjoint. Benchmarks are not counted. The checkout is clean, so
       # counting directories sees tracked files only. Module interface units
       # are forced to C++ because older cloc does not know .cppm.
       #
-      # loc.md is the Doxygen page docs.yml adds to the site, and loc.json is
-      # what the README badge reads from there.
+      # loc.md is the Doxygen page docs.yml adds to the site; loc.json and
+      # loc-tests.json are what the README badges read from there.
       - name: Count
         run: |
           count() {
@@ -42,20 +44,31 @@ jobs:
               printf "| %s | %s | %s | %s | %s |\n", lang, $1, $3, $4, $5
             }'
           }
-          code() {
-            count --csv "$@" | awk -F, '$2 == "SUM" { print $5 }'
+          # Files and code lines from the total row.
+          sum() {
+            count --csv "$@" | awk -F, '$2 == "SUM" { printf "%s | %s", $1, $5 }'
           }
 
           mkdir -p loc
           {
+            echo "| Area | Files | Code |"
+            echo "| :-- | --: | --: |"
+            echo "| Library (\`include\`, \`src\`) | $(sum include src) |"
+            echo "| Examples (\`examples\`) | $(sum examples) |"
+            echo "| **Library and examples** | $(sum include src examples) |"
+            echo "| Tests (\`test\`), counted apart | $(sum test) |"
+            echo
+            echo "Library and examples by language:"
+            echo
             echo "| Language | Files | Blank | Comment | Code |"
             echo "| :-- | --: | --: | --: | --: |"
             rows include src examples
             echo
-            echo "| Area | Code |"
-            echo "| :-- | --: |"
-            echo "| Library (\`include\`, \`src\`) | $(code include src) |"
-            echo "| Examples (\`examples\`) | $(code examples) |"
+            echo "Tests by language:"
+            echo
+            echo "| Language | Files | Blank | Comment | Code |"
+            echo "| :-- | --: | --: | --: | --: |"
+            rows test
           } > tables.md
 
           {
@@ -67,14 +80,16 @@ jobs:
           {
             echo "# Lines of code {#loc}"
             echo
-            echo "C++ in the library and its examples, counted by"
+            echo "C++ in the library and its examples, with test code counted"
+            echo "apart and not included in their totals. Counted by"
             echo "[cloc](https://github.com/AlDanial/cloc) $(cloc --version)"
-            echo "at commit ${GITHUB_SHA::7}. Tests and benchmarks are not counted."
+            echo "at commit ${GITHUB_SHA::7}. Benchmarks are not counted."
             echo
             cat tables.md
           } > loc/loc.md
 
           count --json include src examples > loc/loc.json
+          count --json test > loc/loc-tests.json
 
       - uses: actions/upload-artifact@v4
         with:
