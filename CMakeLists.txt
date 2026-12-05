@@ -148,13 +148,19 @@ CPMAddPackage(
   GIT_TAG v0.11.0)
 
 # On Windows stdexec backs its parallel scheduler with the Windows thread pool,
-# which includes <windows.h> into every translation unit that includes
-# <stdexec/execution.hpp>, and with it the min and max macros: std::max then
+# which brings in <windows.h> and with it the min and max macros: std::max then
 # fails to compile anywhere after it, in our sources and in a consumer's.
 # libarude does not use the parallel scheduler, so the definition is taken off
 # the target and stdexec falls back to its portable pool. Setting
 # STDEXEC_ENABLE_WINDOWS_THREAD_POOL off is not enough: stdexec adds the
 # definition whatever the option says.
+#
+# At v0.11.0 this is a precaution, not a fix. <windows.h> arrives only where the
+# parallel scheduler's implementation is compiled inline, which takes
+# STDEXEC_PARALLEL_SCHEDULER_HEADER_ONLY, and that release leaves it to the
+# consumer. On the default branch, from commit ab34f116 onwards, the target
+# defines it, and every translation unit that includes <stdexec/execution.hpp>
+# gets <windows.h>. Keep this block when moving the pin past that commit.
 if(TARGET stdexec)
   get_target_property(stdexec_definitions stdexec INTERFACE_COMPILE_DEFINITIONS)
   if(stdexec_definitions)
