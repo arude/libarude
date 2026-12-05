@@ -388,13 +388,13 @@ SCENARIO("bitwise_operators combine flag enumerations", "[enum]")
     {
       STATIC_REQUIRE(arude::enum_integer(access::read | access::write) == 3U);
       STATIC_REQUIRE(((access::read | access::write) & access::write) == access::write);
-      STATIC_REQUIRE((access::read ^ access::read) == access{});
+      STATIC_REQUIRE(arude::enum_integer(access::read ^ access::read) == 0U);
     }
 
     THEN("complement keeps every bit but the one complemented")
     {
       STATIC_REQUIRE((~access::read & access::write) == access::write);
-      STATIC_REQUIRE((~access::read & access::read) == access{});
+      STATIC_REQUIRE(arude::enum_integer(~access::read & access::read) == 0U);
     }
   }
 
