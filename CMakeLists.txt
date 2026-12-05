@@ -83,7 +83,7 @@ include(cmake/CPM.cmake)
 #
 # Its examples, tests and install rules key off whether it is the top-level
 # project, so as a subproject they are already off and need no overriding here.
-CPMAddPackage("gh:Neargye/magic_enum@0.9.8")
+CPMAddPackage("gh:Neargye/magic_enum@0.10.0")
 
 # Logging is built on spdlog, which is a dependency of the library for the same
 # reason magic_enum is, and so is fetched here rather than behind a switch.

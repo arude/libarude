@@ -65,26 +65,27 @@
 /// | [enum_values][values] | The enumerators, ordered by underlying value. |
 /// | [bitwise_operators][bitwise] | The \|, &, ^, ~ and compound operators for flag enumerations. |
 ///
-/// [cast]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_cast
-/// [contains]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_contains
-/// [count]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_count
-/// [entries]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_entries
-/// [index]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_index
-/// [integer]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_integer
-/// [name]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_name
-/// [names]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_names
-/// [type_name]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_type_name
-/// [value]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_value
-/// [values]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md#enum_values
-/// [bitwise]: https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md
+/// [cast]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_cast
+/// [contains]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_contains
+/// [count]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_count
+/// [entries]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_entries
+/// [index]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_index
+/// [integer]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_integer-and-enum_underlying
+/// [name]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_name
+/// [names]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_names
+/// [type_name]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_type_name
+/// [value]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_value
+/// [values]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#enum_values
+/// [bitwise]: https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#bitwise_operators
 ///
-/// \see https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md
+/// \see https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md
 ///
 #pragma once
 
 #include "arude/exception.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include <magic_enum/magic_enum_bitwise.hpp>
 #include <magic_enum/magic_enum_format.hpp>
 
 #include <format>
@@ -123,7 +124,7 @@ using magic_enum::enum_values;
 /// in with a using-directive at block scope, or qualify the call, wherever a
 /// flag enumeration is combined.
 ///
-/// \see https://github.com/Neargye/magic_enum/blob/v0.9.8/doc/reference.md
+/// \see https://github.com/Neargye/magic_enum/blob/v0.10.0/doc/reference.md#bitwise_operators
 ///
 namespace bitwise_operators
 {
