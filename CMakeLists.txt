@@ -520,7 +520,7 @@ endif()
 include(CTest)
 
 if(BUILD_TESTING)
-  CPMAddPackage("gh:catchorg/Catch2@3.15.3")
+  CPMAddPackage("gh:catchorg/Catch2@3.16.1")
 
   # Catch2 asks only for cxx_std_14, so it compiles at a lower standard than the
   # tests that link it. Its StringMaker<std::string_view> is then declared but
