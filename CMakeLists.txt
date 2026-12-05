@@ -121,6 +121,35 @@ if(TARGET spdlog)
                                           CXX_EXTENSIONS OFF)
 endif()
 
+# ---- Unicode ----
+
+# utfcpp converts between UTF-8, UTF-16 and UTF-32 and validates each, in place
+# of the <codecvt> facets and std::wstring_convert, which C++17 deprecated and
+# C++26 removes. It is fetched unconditionally, like magic_enum, rather than
+# behind a switch, because TagLib, which the planned media metadata reader is
+# to be built on, cannot be built without it. TagLib looks for an installed
+# utfcpp first and falls back to a git submodule of its own; fetching it here,
+# before TagLib is ever added, means TagLib finds this copy and the submodule
+# is never needed. A switch would only offer a build that breaks the moment
+# TagLib arrives. It is header-only and nothing of it is compiled, so fetching
+# it costs a download and nothing more.
+#
+# The package is named utf8cpp, which is the project name utfcpp gives itself
+# and the name TagLib passes to find_package. CPM writes a package
+# configuration under that name, so a find_package(utf8cpp) anywhere later in
+# this build resolves to this copy rather than to whatever is installed, or to
+# nothing. TagLib links utf8::cpp where that target exists and utf8cpp where it
+# does not; utfcpp itself defines utf8cpp, which is enough. The long form is
+# needed only to set that name: the one-line form would call it utfcpp, after
+# the repository. EXCLUDE_FROM_ALL and SYSTEM are what the one-line form
+# implies, so its headers' warnings stay out of ours, as with toml11 below.
+CPMAddPackage(
+  NAME utf8cpp
+  GITHUB_REPOSITORY nemtrif/utfcpp
+  VERSION 5.0.0
+  EXCLUDE_FROM_ALL YES
+  SYSTEM YES)
+
 # ---- Execution ----
 
 # arude/exec/ is built on stdexec, NVIDIA's reference implementation of the
@@ -364,6 +393,17 @@ else()
   target_link_libraries(${PROJECT_NAME} PUBLIC reflectcpp)
   target_link_libraries(${PROJECT_NAME} PRIVATE toml11::toml11 pugixml::pugixml jsoncpp_static)
 endif()
+
+# PUBLIC, because libarude puts no interface of its own over utfcpp: code that
+# converts text or validates it calls utfcpp directly, whether that code is in
+# a header of ours or in a consumer, so a consumer needs its headers on the
+# include path. It is header-only, so that costs a consumer an include
+# directory and nothing in the link.
+#
+# Code of ours includes the header that declares what it calls, such as
+# utf8/cpp17.h, rather than utf8.h: that only includes the others, and
+# misc-include-cleaner rejects it as unused.
+target_link_libraries(${PROJECT_NAME} PUBLIC utf8cpp::utf8cpp)
 
 # PUBLIC, so the library and its consumers are built with the same exception
 # base; see the option above.
