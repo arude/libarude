@@ -24,11 +24,14 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace
@@ -404,6 +407,36 @@ SCENARIO("memory_io ends may run on different executors", "[net][memory_io]")
       CHECK(on_second);
       CHECK(buffer_a.front() == 'y');
       CHECK(buffer_b.front() == 'x');
+    }
+  }
+}
+
+SCENARIO("destroying a context destroys the handlers waiting on a memory_io", "[net][memory_io]")
+{
+  auto token = std::make_shared<int>(0);
+  const auto watch = std::weak_ptr<int>{token};
+  auto ends = std::optional<arude::net::memory_io::pair_t>{};
+
+  GIVEN("a read waiting with a handler that owns something")
+  {
+    {
+      auto context = asio::io_context{};
+      ends = arude::net::memory_io::make_pair(context.get_executor());
+      auto more = std::array<char, 1>{};
+      ends->first->async_read_some(
+        asio::buffer(more), [token = std::move(token)](std::error_code, std::size_t) -> void {});
+      context.poll();
+      REQUIRE_FALSE(watch.expired());
+
+      WHEN("the context is destroyed without running it")
+      {
+      }
+    }
+
+    THEN("the handler, and what it owned, are gone, though the ends remain")
+    {
+      CHECK(watch.expired());
+      CHECK(ends->first->is_open());
     }
   }
 }
