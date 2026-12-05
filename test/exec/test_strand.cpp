@@ -80,7 +80,10 @@ auto occupancy::enter() -> void
 {
   const auto now = current_.fetch_add(1) + 1;
   auto seen = peak_.load();
-  while(seen < now && !peak_.compare_exchange_weak(seen, now)) {}
+  while(seen < now && !peak_.compare_exchange_weak(seen, now))
+  {
+    // A failed exchange reloads seen, so the condition is retested against the latest peak.
+  }
 }
 
 ///
