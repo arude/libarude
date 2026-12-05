@@ -214,7 +214,7 @@ auto statement::is_null(const std::string_view name, const std::source_location 
 ///
 auto statement::step(const std::source_location loc) -> bool
 {
-  return detail::translated("cannot step", sql(), loc, [&]() -> bool { return impl().compiled.executeStep(); });
+  return detail::translated("cannot step", sql(), loc, [&] -> bool { return impl().compiled.executeStep(); });
 }
 
 ///
@@ -225,7 +225,7 @@ auto statement::execute(const std::source_location loc) -> std::size_t
   auto changed = 0;
   try
   {
-    changed = detail::translated("cannot execute", sql(), loc, [&]() -> int { return compiled.exec(); });
+    changed = detail::translated("cannot execute", sql(), loc, [&] -> int { return compiled.exec(); });
   }
   catch(...)
   {
@@ -243,7 +243,7 @@ auto statement::execute(const std::source_location loc) -> std::size_t
 ///
 auto statement::reset(const std::source_location loc) -> statement&
 {
-  detail::translated("cannot reset", sql(), loc, [&]() -> void { impl().compiled.reset(); });
+  detail::translated("cannot reset", sql(), loc, [&] -> void { impl().compiled.reset(); });
   return *this;
 }
 
@@ -251,7 +251,7 @@ auto statement::reset(const std::source_location loc) -> statement&
 ///
 auto statement::clear_bindings(const std::source_location loc) -> statement&
 {
-  detail::translated("cannot clear the bindings of", sql(), loc, [&]() -> void { impl().compiled.clearBindings(); });
+  detail::translated("cannot clear the bindings of", sql(), loc, [&] -> void { impl().compiled.clearBindings(); });
   return *this;
 }
 
@@ -266,21 +266,21 @@ statement::statement(std::unique_ptr<impl_t> impl)
 ///
 auto statement::bind_integer(const int index, const std::int64_t value, const std::source_location loc) -> void
 {
-  detail::translated("cannot bind to", sql(), loc, [&]() -> void { impl().compiled.bind(index, value); });
+  detail::translated("cannot bind to", sql(), loc, [&] -> void { impl().compiled.bind(index, value); });
 }
 
 ///
 ///
 auto statement::bind_real(const int index, const double value, const std::source_location loc) -> void
 {
-  detail::translated("cannot bind to", sql(), loc, [&]() -> void { impl().compiled.bind(index, value); });
+  detail::translated("cannot bind to", sql(), loc, [&] -> void { impl().compiled.bind(index, value); });
 }
 
 ///
 ///
 auto statement::bind_text(const int index, const std::string_view value, const std::source_location loc) -> void
 {
-  detail::translated("cannot bind to", sql(), loc, [&]() -> void { impl().compiled.bind(index, std::string{value}); });
+  detail::translated("cannot bind to", sql(), loc, [&] -> void { impl().compiled.bind(index, std::string{value}); });
 }
 
 ///
@@ -297,14 +297,14 @@ auto statement::bind_blob(const int index, const std::span<const std::byte> valu
     "cannot bind to",
     sql(),
     loc,
-    [&]() -> void { impl().compiled.bind64(index, data, static_cast<std::uint64_t>(value.size())); });
+    [&] -> void { impl().compiled.bind64(index, data, static_cast<std::uint64_t>(value.size())); });
 }
 
 ///
 ///
 auto statement::bind_null(const int index, const std::source_location loc) -> void
 {
-  detail::translated("cannot bind to", sql(), loc, [&]() -> void { impl().compiled.bind(index); });
+  detail::translated("cannot bind to", sql(), loc, [&] -> void { impl().compiled.bind(index); });
 }
 
 ///

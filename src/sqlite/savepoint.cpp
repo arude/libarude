@@ -68,7 +68,7 @@ auto savepoint::active() const -> bool
 auto savepoint::release(const std::source_location loc) -> void
 {
   check_active(*this, "release", loc);
-  detail::translated("cannot release savepoint", {}, loc, [&]() -> void { impl().active->release(); });
+  detail::translated("cannot release savepoint", {}, loc, [&] -> void { impl().active->release(); });
   impl().active.reset();
 }
 
@@ -83,7 +83,7 @@ auto savepoint::rollback(const std::source_location loc) -> void
     "cannot roll back savepoint",
     {},
     loc,
-    [&]() -> void
+    [&] -> void
     {
       impl().active->rollbackTo();
       impl().active->release();

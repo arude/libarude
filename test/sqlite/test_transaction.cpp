@@ -93,7 +93,7 @@ SCENARIO("a transaction lands its changes together or not at all", "[sqlite][tra
   GIVEN("rows inserted in a transaction that goes out of scope")
   {
     {
-      auto work = db.begin();
+      const auto work = db.begin();
       db.execute("INSERT INTO t VALUES (1)");
     }
 
@@ -105,12 +105,12 @@ SCENARIO("a transaction lands its changes together or not at all", "[sqlite][tra
 
   GIVEN("a transaction already active")
   {
-    auto work = db.begin();
+    const auto work = db.begin();
 
     THEN("another cannot begin on the same connection")
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = db.begin(); }) == arude::sqlite::sqlite_error::invalid_sql);
+        sqlite_test::error_of([&] -> void { std::ignore = db.begin(); }) == arude::sqlite::sqlite_error::invalid_sql);
     }
   }
 }
@@ -127,8 +127,8 @@ SCENARIO("a transaction ends once", "[sqlite][transaction]")
 
     THEN("committing or rolling it back again is a misuse")
     {
-      REQUIRE(sqlite_test::error_of([&]() -> void { work.commit(); }) == arude::sqlite::sqlite_error::misuse);
-      REQUIRE(sqlite_test::error_of([&]() -> void { work.rollback(); }) == arude::sqlite::sqlite_error::misuse);
+      REQUIRE(sqlite_test::error_of([&] -> void { work.commit(); }) == arude::sqlite::sqlite_error::misuse);
+      REQUIRE(sqlite_test::error_of([&] -> void { work.rollback(); }) == arude::sqlite::sqlite_error::misuse);
     }
   }
 
@@ -143,7 +143,7 @@ SCENARIO("a transaction ends once", "[sqlite][transaction]")
       REQUIRE(moved.active());
       REQUIRE_FALSE(
         work.active()); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move): the point of the test.
-      REQUIRE(sqlite_test::error_of([&]() -> void { work.commit(); }) == arude::sqlite::sqlite_error::misuse);
+      REQUIRE(sqlite_test::error_of([&] -> void { work.commit(); }) == arude::sqlite::sqlite_error::misuse);
       moved.commit();
       REQUIRE(transaction_test::count_rows(db) == 1);
     }
@@ -189,7 +189,7 @@ SCENARIO("a commit that fails leaves the transaction active", "[sqlite][transact
 
     WHEN("the writer commits")
     {
-      const auto error = sqlite_test::error_of([&]() -> void { work.commit(); });
+      const auto error = sqlite_test::error_of([&] -> void { work.commit(); });
 
       THEN("it is busy, and still active")
       {

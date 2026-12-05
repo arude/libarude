@@ -43,6 +43,15 @@ namespace
 {
 
 ///
+/// \return SQLiteCpp's flags for reading, writing and creating the file.
+///         They are ints, so they are combined as unsigned, as bits should be.
+///
+auto read_write_create() -> int
+{
+  return static_cast<int>(static_cast<unsigned>(SQLite::OPEN_READWRITE) | static_cast<unsigned>(SQLite::OPEN_CREATE));
+}
+
+///
 /// \param mode How to open the file.
 /// \return SQLiteCpp's flags for it.
 ///
@@ -54,7 +63,7 @@ auto flags_of(const open_mode mode) -> int
   case open_mode::read_write: return SQLite::OPEN_READWRITE;
   case open_mode::create: break;
   }
-  return SQLite::OPEN_READWRITE | SQLite::OPEN_CREATE;
+  return read_write_create();
 }
 
 ///
@@ -94,7 +103,7 @@ auto database::open(const std::filesystem::path& path, const open_mode mode, con
     "cannot open",
     path.string(),
     loc,
-    [&]() -> database { return database{std::make_unique<impl_t>(SQLite::Database{path, flags_of(mode)}, path)}; });
+    [&] -> database { return database{std::make_unique<impl_t>(SQLite::Database{path, flags_of(mode)}, path)}; });
 }
 
 ///
@@ -105,10 +114,10 @@ auto database::open_in_memory(const std::source_location loc) -> database
     "cannot open",
     ":memory:",
     loc,
-    []() -> database
+    [] -> database
     {
-      return database{std::make_unique<impl_t>(
-        SQLite::Database{":memory:", SQLite::OPEN_READWRITE | SQLite::OPEN_CREATE}, std::filesystem::path{})};
+      return database{
+        std::make_unique<impl_t>(SQLite::Database{":memory:", read_write_create()}, std::filesystem::path{})};
     });
 }
 
@@ -143,7 +152,7 @@ auto database::busy_timeout(const std::chrono::milliseconds timeout, const std::
     "cannot set the busy timeout",
     {},
     loc,
-    [&]() -> void { impl().connection.setBusyTimeout(static_cast<int>(clamped.count())); });
+    [&] -> void { impl().connection.setBusyTimeout(static_cast<int>(clamped.count())); });
   impl().busy_timeout = clamped;
 }
 
@@ -172,7 +181,7 @@ auto database::table_exists(const std::string_view name, const std::source_locat
     "cannot look for table",
     name,
     loc,
-    [&]() -> bool
+    [&] -> bool
     {
       auto query = SQLite::Statement{
         impl().connection, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1 COLLATE NOCASE"};
@@ -186,7 +195,7 @@ auto database::table_exists(const std::string_view name, const std::source_locat
 ///
 auto database::execute(const std::string_view sql, const std::source_location loc) -> void
 {
-  detail::translated("cannot execute", sql, loc, [&]() -> void { impl().connection.exec(std::string{sql}); });
+  detail::translated("cannot execute", sql, loc, [&] -> void { impl().connection.exec(std::string{sql}); });
 }
 
 ///
@@ -197,7 +206,7 @@ auto database::prepare(const std::string_view sql, const std::source_location lo
     "cannot prepare",
     sql,
     loc,
-    [&]() -> statement
+    [&] -> statement
     { return statement{std::make_unique<statement::impl_t>(SQLite::Statement{impl().connection, std::string{sql}})}; });
 }
 
@@ -210,7 +219,7 @@ auto database::begin(const transaction_mode mode, const std::source_location loc
     "cannot begin a transaction",
     {},
     loc,
-    [&]() -> void { begun->active.emplace(impl().connection, behavior_of(mode)); });
+    [&] -> void { begun->active.emplace(impl().connection, behavior_of(mode)); });
   return transaction{std::move(begun)};
 }
 
@@ -220,10 +229,7 @@ auto database::begin_savepoint(const std::string_view name, const std::source_lo
 {
   auto begun = std::make_unique<savepoint::impl_t>();
   detail::translated(
-    "cannot begin savepoint",
-    name,
-    loc,
-    [&]() -> void { begun->active.emplace(impl().connection, std::string{name}); });
+    "cannot begin savepoint", name, loc, [&] -> void { begun->active.emplace(impl().connection, std::string{name}); });
   return savepoint{std::move(begun)};
 }
 
@@ -235,9 +241,9 @@ auto database::backup_to(const std::filesystem::path& path, const std::source_lo
     "cannot back up to",
     path.string(),
     loc,
-    [&]() -> void
+    [&] -> void
     {
-      auto destination = SQLite::Database{path, SQLite::OPEN_READWRITE | SQLite::OPEN_CREATE};
+      auto destination = SQLite::Database{path, read_write_create()};
       auto copy = SQLite::Backup{destination, impl().connection};
       // Every page in one step. SQLiteCpp throws for most failures, but hands
       // back busy and locked, which a caller stepping a page at a time would

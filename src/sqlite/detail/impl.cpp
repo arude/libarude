@@ -59,9 +59,11 @@ auto error_of(const int code) -> sqlite_error
     return sqlite_error::misuse;
   }
 
-  // The low byte of an extended result code is its primary code.
-  static constexpr auto primary_mask = 0xff;
-  switch(code & primary_mask)
+  // The low byte of an extended result code is its primary code. The code is
+  // not negative here, so the remainder is that byte, without a bit operation
+  // on a signed int.
+  static constexpr auto primary_codes = 256;
+  switch(code % primary_codes)
   {
   case SQLITE_CANTOPEN:
   case SQLITE_NOTADB:

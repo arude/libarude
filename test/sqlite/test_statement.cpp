@@ -160,7 +160,7 @@ SCENARIO("every bindable type binds as the SQLite type it stands for", "[sqlite]
   {
     auto query = db.prepare("SELECT ?");
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { query.bind(1, std::numeric_limits<std::uint64_t>::max()); }) ==
+      sqlite_test::error_of([&] -> void { query.bind(1, std::numeric_limits<std::uint64_t>::max()); }) ==
       arude::sqlite::sqlite_error::out_of_range);
   }
 
@@ -170,16 +170,16 @@ SCENARIO("every bindable type binds as the SQLite type it stands for", "[sqlite]
     for(const auto index : {0, 2})
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { query.bind(index, 1); }) == arude::sqlite::sqlite_error::out_of_range);
+        sqlite_test::error_of([&] -> void { query.bind(index, 1); }) == arude::sqlite::sqlite_error::out_of_range);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { query.bind(index, 1.0); }) == arude::sqlite::sqlite_error::out_of_range);
+        sqlite_test::error_of([&] -> void { query.bind(index, 1.0); }) == arude::sqlite::sqlite_error::out_of_range);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { query.bind(index, "x"); }) == arude::sqlite::sqlite_error::out_of_range);
+        sqlite_test::error_of([&] -> void { query.bind(index, "x"); }) == arude::sqlite::sqlite_error::out_of_range);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { query.bind(index, std::vector<std::byte>{}); }) ==
+        sqlite_test::error_of([&] -> void { query.bind(index, std::vector<std::byte>{}); }) ==
         arude::sqlite::sqlite_error::out_of_range);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { query.bind(index, nullptr); }) ==
+        sqlite_test::error_of([&] -> void { query.bind(index, nullptr); }) ==
         arude::sqlite::sqlite_error::out_of_range);
     }
   }
@@ -244,16 +244,15 @@ SCENARIO("a column that does not hold what is asked for is reported", "[sqlite][
   {
     auto row = statement_test::echo(db, nullptr);
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = row.get<int>(0); }) ==
+      sqlite_test::error_of([&] -> void { std::ignore = row.get<int>(0); }) == arude::sqlite::sqlite_error::null_value);
+    REQUIRE(
+      sqlite_test::error_of([&] -> void { std::ignore = row.get<double>(0); }) ==
       arude::sqlite::sqlite_error::null_value);
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = row.get<double>(0); }) ==
+      sqlite_test::error_of([&] -> void { std::ignore = row.get<std::string>(0); }) ==
       arude::sqlite::sqlite_error::null_value);
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = row.get<std::string>(0); }) ==
-      arude::sqlite::sqlite_error::null_value);
-    REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = row.get<std::vector<std::byte>>(0); }) ==
+      sqlite_test::error_of([&] -> void { std::ignore = row.get<std::vector<std::byte>>(0); }) ==
       arude::sqlite::sqlite_error::null_value);
   }
 
@@ -261,30 +260,30 @@ SCENARIO("a column that does not hold what is asked for is reported", "[sqlite][
   {
     auto text = statement_test::echo(db, "42");
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = text.get<int>(0); }) ==
+      sqlite_test::error_of([&] -> void { std::ignore = text.get<int>(0); }) ==
       arude::sqlite::sqlite_error::type_mismatch);
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = text.get<double>(0); }) ==
+      sqlite_test::error_of([&] -> void { std::ignore = text.get<double>(0); }) ==
       arude::sqlite::sqlite_error::type_mismatch);
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = text.get<std::vector<std::byte>>(0); }) ==
+      sqlite_test::error_of([&] -> void { std::ignore = text.get<std::vector<std::byte>>(0); }) ==
       arude::sqlite::sqlite_error::type_mismatch);
     auto number = statement_test::echo(db, 42);
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = number.get<std::string>(0); }) ==
+      sqlite_test::error_of([&] -> void { std::ignore = number.get<std::string>(0); }) ==
       arude::sqlite::sqlite_error::type_mismatch);
   }
 
   THEN("an integer that does not fit the type asked for is out of range")
   {
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = statement_test::echo(db, 300).get<std::int8_t>(0); }) ==
+      sqlite_test::error_of([&] -> void { std::ignore = statement_test::echo(db, 300).get<std::int8_t>(0); }) ==
       arude::sqlite::sqlite_error::out_of_range);
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = statement_test::echo(db, -1).get<unsigned>(0); }) ==
+      sqlite_test::error_of([&] -> void { std::ignore = statement_test::echo(db, -1).get<unsigned>(0); }) ==
       arude::sqlite::sqlite_error::out_of_range);
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = statement_test::echo(db, 2).get<bool>(0); }) ==
+      sqlite_test::error_of([&] -> void { std::ignore = statement_test::echo(db, 2).get<bool>(0); }) ==
       arude::sqlite::sqlite_error::out_of_range);
   }
 
@@ -294,13 +293,13 @@ SCENARIO("a column that does not hold what is asked for is reported", "[sqlite][
     for(const auto column : {-1, 2})
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = row.get<int>(column); }) ==
+        sqlite_test::error_of([&] -> void { std::ignore = row.get<int>(column); }) ==
         arude::sqlite::sqlite_error::out_of_range);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = row.is_null(column); }) ==
+        sqlite_test::error_of([&] -> void { std::ignore = row.is_null(column); }) ==
         arude::sqlite::sqlite_error::out_of_range);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = row.column_name(column); }) ==
+        sqlite_test::error_of([&] -> void { std::ignore = row.column_name(column); }) ==
         arude::sqlite::sqlite_error::out_of_range);
     }
   }
@@ -309,9 +308,9 @@ SCENARIO("a column that does not hold what is asked for is reported", "[sqlite][
   {
     auto query = db.prepare("SELECT 1");
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = query.get<int>(0); }) == arude::sqlite::sqlite_error::misuse);
+      sqlite_test::error_of([&] -> void { std::ignore = query.get<int>(0); }) == arude::sqlite::sqlite_error::misuse);
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = query.is_null(0); }) == arude::sqlite::sqlite_error::misuse);
+      sqlite_test::error_of([&] -> void { std::ignore = query.is_null(0); }) == arude::sqlite::sqlite_error::misuse);
   }
 }
 
@@ -340,10 +339,10 @@ SCENARIO("a statement steps through its rows", "[sqlite][statement]")
     THEN("a name it does not have is out of range, to look up and to bind")
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = query.parameter_index(":max"); }) ==
+        sqlite_test::error_of([&] -> void { std::ignore = query.parameter_index(":max"); }) ==
         arude::sqlite::sqlite_error::out_of_range);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { query.bind(":max", 1); }) == arude::sqlite::sqlite_error::out_of_range);
+        sqlite_test::error_of([&] -> void { query.bind(":max", 1); }) == arude::sqlite::sqlite_error::out_of_range);
     }
 
     WHEN("it is bound by name and stepped to the end")
@@ -369,7 +368,7 @@ SCENARIO("a statement steps through its rows", "[sqlite][statement]")
       THEN("stepping again without a reset is a misuse")
       {
         REQUIRE(
-          sqlite_test::error_of([&]() -> void { std::ignore = query.step(); }) == arude::sqlite::sqlite_error::misuse);
+          sqlite_test::error_of([&] -> void { std::ignore = query.step(); }) == arude::sqlite::sqlite_error::misuse);
       }
 
       THEN("after a reset it runs again, with the binding kept or replaced")
@@ -408,13 +407,13 @@ SCENARIO("a statement steps through its rows", "[sqlite][statement]")
       for(const auto missing : {std::string_view{"age"}, std::string_view{"NAME"}, std::string_view{}})
       {
         REQUIRE(
-          sqlite_test::error_of([&]() -> void { std::ignore = query.column_index(missing); }) ==
+          sqlite_test::error_of([&] -> void { std::ignore = query.column_index(missing); }) ==
           arude::sqlite::sqlite_error::out_of_range);
         REQUIRE(
-          sqlite_test::error_of([&]() -> void { std::ignore = query.get<int>(missing); }) ==
+          sqlite_test::error_of([&] -> void { std::ignore = query.get<int>(missing); }) ==
           arude::sqlite::sqlite_error::out_of_range);
         REQUIRE(
-          sqlite_test::error_of([&]() -> void { std::ignore = query.is_null(missing); }) ==
+          sqlite_test::error_of([&] -> void { std::ignore = query.is_null(missing); }) ==
           arude::sqlite::sqlite_error::out_of_range);
       }
     }
@@ -428,10 +427,10 @@ SCENARIO("a statement steps through its rows", "[sqlite][statement]")
     THEN("it is a type mismatch, too few or too many")
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = query.row<std::string>(); }) ==
+        sqlite_test::error_of([&] -> void { std::ignore = query.row<std::string>(); }) ==
         arude::sqlite::sqlite_error::type_mismatch);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = query.row<std::string, int, int>(); }) ==
+        sqlite_test::error_of([&] -> void { std::ignore = query.row<std::string, int, int>(); }) ==
         arude::sqlite::sqlite_error::type_mismatch);
     }
   }
@@ -467,14 +466,14 @@ SCENARIO("a statement executes and runs again", "[sqlite][statement]")
   THEN("a failed execute() leaves it ready to run again too")
   {
     insert.bind(1, "a").execute();
-    REQUIRE(sqlite_test::error_of([&]() -> void { insert.execute(); }) == arude::sqlite::sqlite_error::constraint);
+    REQUIRE(sqlite_test::error_of([&] -> void { insert.execute(); }) == arude::sqlite::sqlite_error::constraint);
     REQUIRE(insert.bind(1, "c").execute() == 1);
   }
 
   THEN("execute() of a statement that returns rows is a misuse, and leaves it usable")
   {
     auto query = db.prepare("SELECT 1");
-    REQUIRE(sqlite_test::error_of([&]() -> void { query.execute(); }) == arude::sqlite::sqlite_error::misuse);
+    REQUIRE(sqlite_test::error_of([&] -> void { query.execute(); }) == arude::sqlite::sqlite_error::misuse);
     REQUIRE(query.step());
     REQUIRE(query.get<int>(0) == 1);
   }
@@ -483,8 +482,8 @@ SCENARIO("a statement executes and runs again", "[sqlite][statement]")
   {
     insert.bind(1, "a").execute();
     REQUIRE(
-      sqlite_test::error_of([&]() -> void { std::ignore = insert.step(); }) == arude::sqlite::sqlite_error::constraint);
-    REQUIRE(sqlite_test::error_of([&]() -> void { insert.reset(); }) == arude::sqlite::sqlite_error::constraint);
+      sqlite_test::error_of([&] -> void { std::ignore = insert.step(); }) == arude::sqlite::sqlite_error::constraint);
+    REQUIRE(sqlite_test::error_of([&] -> void { insert.reset(); }) == arude::sqlite::sqlite_error::constraint);
     REQUIRE(insert.bind(1, "d").execute() == 1);
   }
 

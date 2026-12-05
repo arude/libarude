@@ -53,7 +53,7 @@ SCENARIO("a savepoint keeps or undoes part of a transaction", "[sqlite][savepoin
   GIVEN("a savepoint that goes out of scope")
   {
     {
-      auto attempt = db.begin_savepoint("attempt");
+      const auto attempt = db.begin_savepoint("attempt");
       REQUIRE(attempt.active());
       db.execute("INSERT INTO t VALUES (2)");
     }
@@ -103,8 +103,8 @@ SCENARIO("a savepoint keeps or undoes part of a transaction", "[sqlite][savepoin
 
     THEN("ending it again is a misuse")
     {
-      REQUIRE(sqlite_test::error_of([&]() -> void { attempt.release(); }) == arude::sqlite::sqlite_error::misuse);
-      REQUIRE(sqlite_test::error_of([&]() -> void { attempt.rollback(); }) == arude::sqlite::sqlite_error::misuse);
+      REQUIRE(sqlite_test::error_of([&] -> void { attempt.release(); }) == arude::sqlite::sqlite_error::misuse);
+      REQUIRE(sqlite_test::error_of([&] -> void { attempt.rollback(); }) == arude::sqlite::sqlite_error::misuse);
     }
   }
 
@@ -156,7 +156,7 @@ SCENARIO("a savepoint outside a transaction is one", "[sqlite][savepoint]")
     THEN("a transaction cannot begin beside it")
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = db.begin(); }) == arude::sqlite::sqlite_error::invalid_sql);
+        sqlite_test::error_of([&] -> void { std::ignore = db.begin(); }) == arude::sqlite::sqlite_error::invalid_sql);
     }
 
     THEN("releasing it commits")
@@ -229,7 +229,7 @@ SCENARIO("a release that fails leaves the savepoint active", "[sqlite][savepoint
 
     WHEN("the savepoint is released, which commits")
     {
-      const auto error = sqlite_test::error_of([&]() -> void { attempt.release(); });
+      const auto error = sqlite_test::error_of([&] -> void { attempt.release(); });
 
       THEN("it is busy, and still active")
       {

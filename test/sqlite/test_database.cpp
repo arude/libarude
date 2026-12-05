@@ -94,7 +94,7 @@ SCENARIO("a database opens in memory", "[sqlite][database]")
   GIVEN("two databases in memory")
   {
     auto first = arude::sqlite::database::open_in_memory();
-    auto second = arude::sqlite::database::open_in_memory();
+    const auto second = arude::sqlite::database::open_in_memory();
 
     WHEN("a table is made in one")
     {
@@ -128,7 +128,7 @@ SCENARIO("a database opens from a file", "[sqlite][database]")
       for(const auto mode : {arude::sqlite::open_mode::read_write, arude::sqlite::open_mode::read_only})
       {
         REQUIRE(
-          sqlite_test::error_of([&]() -> void { std::ignore = arude::sqlite::database::open(file, mode); }) ==
+          sqlite_test::error_of([&] -> void { std::ignore = arude::sqlite::database::open(file, mode); }) ==
           arude::sqlite::sqlite_error::cannot_open);
       }
       REQUIRE_FALSE(std::filesystem::exists(file));
@@ -137,7 +137,7 @@ SCENARIO("a database opens from a file", "[sqlite][database]")
     THEN("a directory that does not exist cannot hold it")
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = arude::sqlite::database::open(dir.file("no/app.db")); }) ==
+        sqlite_test::error_of([&] -> void { std::ignore = arude::sqlite::database::open(dir.file("no/app.db")); }) ==
         arude::sqlite::sqlite_error::cannot_open);
     }
   }
@@ -160,7 +160,7 @@ SCENARIO("a database opens from a file", "[sqlite][database]")
       auto db = arude::sqlite::database::open(file, arude::sqlite::open_mode::read_only);
       REQUIRE(database_test::count_rows(db) == 1);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { db.execute("INSERT INTO t VALUES (1)"); }) ==
+        sqlite_test::error_of([&] -> void { db.execute("INSERT INTO t VALUES (1)"); }) ==
         arude::sqlite::sqlite_error::read_only);
     }
   }
@@ -173,7 +173,7 @@ SCENARIO("a database opens from a file", "[sqlite][database]")
     {
       auto db = arude::sqlite::database::open(file);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = db.table_exists("t"); }) ==
+        sqlite_test::error_of([&] -> void { std::ignore = db.table_exists("t"); }) ==
         arude::sqlite::sqlite_error::cannot_open);
     }
   }
@@ -189,16 +189,16 @@ SCENARIO("a database reports what SQLite refuses", "[sqlite][database]")
     THEN("execute() and prepare() report invalid SQL")
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { db.execute("SELEC 1"); }) == arude::sqlite::sqlite_error::invalid_sql);
+        sqlite_test::error_of([&] -> void { db.execute("SELEC 1"); }) == arude::sqlite::sqlite_error::invalid_sql);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { std::ignore = db.prepare("SELEC 1"); }) ==
+        sqlite_test::error_of([&] -> void { std::ignore = db.prepare("SELEC 1"); }) ==
         arude::sqlite::sqlite_error::invalid_sql);
     }
 
     THEN("the message names the SQL and SQLite's reason, and the caller's line")
     {
       const auto line = std::source_location::current().line() + 1;
-      const auto error = sqlite_test::caught([&]() -> void { std::ignore = db.prepare("SELECT * FROM missing"); });
+      const auto error = sqlite_test::caught([&] -> void { std::ignore = db.prepare("SELECT * FROM missing"); });
       REQUIRE(error.has_value());
       if(!error.has_value())
       {
@@ -217,7 +217,7 @@ SCENARIO("a database reports what SQLite refuses", "[sqlite][database]")
 
     THEN("it is reported as one, with the extended code in the message")
     {
-      const auto error = sqlite_test::caught([&]() -> void { db.execute("INSERT INTO t VALUES (1)"); });
+      const auto error = sqlite_test::caught([&] -> void { db.execute("INSERT INTO t VALUES (1)"); });
       REQUIRE(error.has_value());
       if(!error.has_value())
       {
@@ -231,7 +231,7 @@ SCENARIO("a database reports what SQLite refuses", "[sqlite][database]")
     THEN("a NOT NULL is a constraint too")
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { db.execute("INSERT INTO t VALUES (NULL)"); }) ==
+        sqlite_test::error_of([&] -> void { db.execute("INSERT INTO t VALUES (NULL)"); }) ==
         arude::sqlite::sqlite_error::constraint);
     }
   }
@@ -241,7 +241,7 @@ SCENARIO("a database reports what SQLite refuses", "[sqlite][database]")
     THEN("zeroblob() beyond SQLITE_MAX_LENGTH is out of range")
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { db.execute("SELECT zeroblob(2000000000)"); }) ==
+        sqlite_test::error_of([&] -> void { db.execute("SELECT zeroblob(2000000000)"); }) ==
         arude::sqlite::sqlite_error::out_of_range);
     }
   }
@@ -253,7 +253,7 @@ SCENARIO("a database reports what SQLite refuses", "[sqlite][database]")
     THEN("SQLite's datatype mismatch is a type mismatch")
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { db.execute("INSERT INTO keyed VALUES ('not a number')"); }) ==
+        sqlite_test::error_of([&] -> void { db.execute("INSERT INTO keyed VALUES ('not a number')"); }) ==
         arude::sqlite::sqlite_error::type_mismatch);
     }
   }
@@ -266,8 +266,7 @@ SCENARIO("a database reports what SQLite refuses", "[sqlite][database]")
 
     THEN("the table is locked, which is reported as busy")
     {
-      REQUIRE(
-        sqlite_test::error_of([&]() -> void { db.execute("DROP TABLE t"); }) == arude::sqlite::sqlite_error::busy);
+      REQUIRE(sqlite_test::error_of([&] -> void { db.execute("DROP TABLE t"); }) == arude::sqlite::sqlite_error::busy);
     }
   }
 }
@@ -298,8 +297,7 @@ SCENARIO("a corrupt database is reported as an I/O error", "[sqlite][database]")
       auto db = arude::sqlite::database::open(file);
       REQUIRE(db.table_exists("t"));
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { db.execute("SELECT * FROM t"); }) ==
-        arude::sqlite::sqlite_error::io_error);
+        sqlite_test::error_of([&] -> void { db.execute("SELECT * FROM t"); }) == arude::sqlite::sqlite_error::io_error);
     }
   }
 }
@@ -332,7 +330,7 @@ SCENARIO("a database backs up into a file", "[sqlite][database]")
 
     THEN("the copy replaces it")
     {
-      auto copy = arude::sqlite::database::open(file);
+      const auto copy = arude::sqlite::database::open(file);
       REQUIRE(copy.table_exists("t"));
       REQUIRE_FALSE(copy.table_exists("other"));
     }
@@ -342,11 +340,11 @@ SCENARIO("a database backs up into a file", "[sqlite][database]")
   {
     auto other = arude::sqlite::database::open(file);
     other.execute("CREATE TABLE other (v INTEGER)");
-    auto work = other.begin(arude::sqlite::transaction_mode::immediate);
+    const auto work = other.begin(arude::sqlite::transaction_mode::immediate);
 
     THEN("the copy is busy")
     {
-      REQUIRE(sqlite_test::error_of([&]() -> void { db.backup_to(file); }) == arude::sqlite::sqlite_error::busy);
+      REQUIRE(sqlite_test::error_of([&] -> void { db.backup_to(file); }) == arude::sqlite::sqlite_error::busy);
     }
   }
 
@@ -355,7 +353,7 @@ SCENARIO("a database backs up into a file", "[sqlite][database]")
     THEN("the file cannot be opened")
     {
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { db.backup_to(dir.file("no/copy.db")); }) ==
+        sqlite_test::error_of([&] -> void { db.backup_to(dir.file("no/copy.db")); }) ==
         arude::sqlite::sqlite_error::cannot_open);
     }
   }
@@ -393,7 +391,7 @@ SCENARIO("a database has a busy timeout", "[sqlite][database]")
   WHEN("it is set beyond what SQLite takes")
   {
     const auto error = sqlite_test::error_of(
-      [&]() -> void { db.busy_timeout(std::chrono::milliseconds{std::chrono::milliseconds::rep{INT_MAX} + 1}); });
+      [&] -> void { db.busy_timeout(std::chrono::milliseconds{std::chrono::milliseconds::rep{INT_MAX} + 1}); });
 
     THEN("it is refused, and unchanged")
     {
@@ -417,18 +415,17 @@ SCENARIO("a locked database is reported as busy", "[sqlite][database]")
     THEN("another cannot take it, nor write")
     {
       REQUIRE(
-        sqlite_test::error_of(
-          [&]() -> void { std::ignore = other.begin(arude::sqlite::transaction_mode::immediate); }) ==
+        sqlite_test::error_of([&] -> void { std::ignore = other.begin(arude::sqlite::transaction_mode::immediate); }) ==
         arude::sqlite::sqlite_error::busy);
       REQUIRE(
-        sqlite_test::error_of([&]() -> void { other.execute("INSERT INTO t VALUES (1)"); }) ==
+        sqlite_test::error_of([&] -> void { other.execute("INSERT INTO t VALUES (1)"); }) ==
         arude::sqlite::sqlite_error::busy);
     }
 
     THEN("another can take it once it is released")
     {
       work.commit();
-      auto taken = other.begin(arude::sqlite::transaction_mode::immediate);
+      const auto taken = other.begin(arude::sqlite::transaction_mode::immediate);
       REQUIRE(taken.active());
     }
   }

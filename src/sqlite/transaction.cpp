@@ -68,7 +68,7 @@ auto transaction::active() const -> bool
 auto transaction::commit(const std::source_location loc) -> void
 {
   check_active(*this, "commit", loc);
-  detail::translated("cannot commit", {}, loc, [&]() -> void { impl().active->commit(); });
+  detail::translated("cannot commit", {}, loc, [&] -> void { impl().active->commit(); });
   impl().active.reset();
 }
 
@@ -77,7 +77,7 @@ auto transaction::commit(const std::source_location loc) -> void
 auto transaction::rollback(const std::source_location loc) -> void
 {
   check_active(*this, "rollback", loc);
-  detail::translated("cannot roll back", {}, loc, [&]() -> void { impl().active->rollback(); });
+  detail::translated("cannot roll back", {}, loc, [&] -> void { impl().active->rollback(); });
   impl().active.reset();
 }
 
