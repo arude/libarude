@@ -191,12 +191,14 @@ struct generic_reader : rfl::generic::Reader
   /// \param var The value.
   /// \return The array, or an empty one for blank text with text_scalars.
   ///
+  // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): hiding the base's is the point; see above.
   [[nodiscard]] auto to_array(const InputVarType& var) const noexcept -> rfl::Result<InputArrayType>;
 
   ///
   /// \param var The value.
   /// \return The object, or an empty one for blank text with text_scalars.
   ///
+  // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): hiding the base's is the point; see above.
   [[nodiscard]] auto to_object(const InputVarType& var) const noexcept -> rfl::Result<InputObjectType>;
 
   ///
@@ -208,6 +210,9 @@ struct generic_reader : rfl::generic::Reader
 ///
 ///
 template<class T>
+// The only throw the check finds is std::format_error, from number_from_text()'s std::format; its format string
+// is checked at compile time, so that cannot happen. bad_alloc ends in std::terminate, as for any noexcept.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 auto generic_reader::to_basic_type(const InputVarType& var) const noexcept -> rfl::Result<T>
 {
   using value_t = std::remove_cvref_t<T>;

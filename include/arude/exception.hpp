@@ -82,6 +82,10 @@
 /// formatter specialization for std::source_location.
 ///
 template<>
+// The standard permits a specialisation of a std template only for a program-defined type, which
+// std::source_location is not. It is public interface, exported by the module too, so replacing it is a decision
+// of its own rather than a lint fix.
+// NOLINTNEXTLINE(bugprone-std-namespace-modification)
 struct std::formatter<std::source_location> : formatter<string>
 {
   ///

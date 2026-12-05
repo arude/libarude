@@ -91,7 +91,9 @@ private: // Data
 
   // The depth this guard entered at. Held per instance rather than read back
   // from depth_, so a guard reports on its own level and not on whatever a
-  // deeper call happens to have left behind.
+  // deeper call happens to have left behind. Set in the constructor rather
+  // than here, beside the destructor's matching decrement of depth_.
+  // NOLINTNEXTLINE(modernize-use-default-member-init,cppcoreguidelines-use-default-member-init)
   std::size_t level_;
 };
 

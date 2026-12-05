@@ -85,7 +85,9 @@ protected: // Operators
 ///
 /// \see arude::non_copyable_::noncopyable
 ///
-// NOLINTNEXTLINE(readability-identifier-naming): a _t suffix would rename the type consumers inherit from.
+// A _t suffix would rename the type consumers inherit from, and an alias is what Doxygen documents, where a
+// using-declaration would leave the name consumers use without a page.
+// NOLINTNEXTLINE(readability-identifier-naming,readability-redundant-qualified-alias)
 using noncopyable = non_copyable_::noncopyable;
 
 } // namespace arude
