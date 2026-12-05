@@ -389,6 +389,37 @@ SCENARIO("a statement steps through its rows", "[sqlite][statement]")
     }
   }
 
+  GIVEN("a row read by column name")
+  {
+    auto query = db.prepare("SELECT name, age AS years, name AS name FROM person WHERE name = 'Bob'");
+    REQUIRE(query.step());
+
+    THEN("each name finds its column, the first where two share one")
+    {
+      REQUIRE(query.column_index("name") == 0);
+      REQUIRE(query.column_index("years") == 1);
+      REQUIRE(query.get<std::string>("name") == "Bob");
+      REQUIRE(query.is_null("years"));
+      REQUIRE_FALSE(query.get<std::optional<int>>("years").has_value());
+    }
+
+    THEN("names are matched exactly, and one that is not there is out of range")
+    {
+      for(const auto missing : {std::string_view{"age"}, std::string_view{"NAME"}, std::string_view{}})
+      {
+        REQUIRE(
+          sqlite_test::error_of([&]() -> void { std::ignore = query.column_index(missing); }) ==
+          arude::sqlite::sqlite_error::out_of_range);
+        REQUIRE(
+          sqlite_test::error_of([&]() -> void { std::ignore = query.get<int>(missing); }) ==
+          arude::sqlite::sqlite_error::out_of_range);
+        REQUIRE(
+          sqlite_test::error_of([&]() -> void { std::ignore = query.is_null(missing); }) ==
+          arude::sqlite::sqlite_error::out_of_range);
+      }
+    }
+  }
+
   GIVEN("a row read into the wrong number of values")
   {
     auto query = db.prepare("SELECT name, age FROM person");

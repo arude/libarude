@@ -299,6 +299,7 @@ using ::arude::sqlite::database;
 using ::arude::sqlite::exception_t;
 using ::arude::sqlite::open_mode;
 using ::arude::sqlite::readable_c;
+using ::arude::sqlite::savepoint;
 using ::arude::sqlite::sqlite_error;
 using ::arude::sqlite::statement;
 using ::arude::sqlite::transaction;

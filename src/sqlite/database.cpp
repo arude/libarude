@@ -9,14 +9,20 @@
 #include "arude/sqlite/database.hpp"
 
 #include "arude/pimpl_owner.hpp"
+#include "arude/sqlite/savepoint.hpp"
 #include "arude/sqlite/sqlite_error.hpp"
 #include "arude/sqlite/statement.hpp"
 #include "arude/sqlite/transaction.hpp"
 #include "sqlite/detail/impl.hpp"
 
+#include <SQLiteCpp/Backup.h>
 #include <SQLiteCpp/Database.h>
+#include <SQLiteCpp/Exception.h>
+#include <SQLiteCpp/Savepoint.h>
 #include <SQLiteCpp/Statement.h>
 #include <SQLiteCpp/Transaction.h>
+
+#include <sqlite3.h>
 
 #include <algorithm>
 #include <chrono>
@@ -206,6 +212,42 @@ auto database::begin(const transaction_mode mode, const std::source_location loc
     loc,
     [&]() -> void { begun->active.emplace(impl().connection, behavior_of(mode)); });
   return transaction{std::move(begun)};
+}
+
+///
+///
+auto database::begin_savepoint(const std::string_view name, const std::source_location loc) -> savepoint
+{
+  auto begun = std::make_unique<savepoint::impl_t>();
+  detail::translated(
+    "cannot begin savepoint",
+    name,
+    loc,
+    [&]() -> void { begun->active.emplace(impl().connection, std::string{name}); });
+  return savepoint{std::move(begun)};
+}
+
+///
+///
+auto database::backup_to(const std::filesystem::path& path, const std::source_location loc) -> void
+{
+  detail::translated(
+    "cannot back up to",
+    path.string(),
+    loc,
+    [&]() -> void
+    {
+      auto destination = SQLite::Database{path, SQLite::OPEN_READWRITE | SQLite::OPEN_CREATE};
+      auto copy = SQLite::Backup{destination, impl().connection};
+      // Every page in one step. SQLiteCpp throws for most failures, but hands
+      // back busy and locked, which a caller stepping a page at a time would
+      // retry; with no retry here, they fail too.
+      const auto result = copy.executeStep();
+      if(result != SQLITE_DONE)
+      {
+        throw SQLite::Exception{sqlite3_errstr(result), result};
+      }
+    });
 }
 
 ///

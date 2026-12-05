@@ -199,8 +199,14 @@ while(query.step())
   is a `sqlite_error` — `constraint`, `busy`, `invalid_sql` and so on — and
   whose message keeps SQLite's text, its extended result code, and the
   caller's line.
-- **Lifetime.** A database must outlive its statements and transactions;
-  moving it is fine. A database is used from one thread at a time.
+- **Savepoints.** `db.begin_savepoint("name")` nests, inside a transaction or
+  another savepoint, and rolls back unless released.
+- **Backup.** `db.backup_to(path)` copies the whole database into a file,
+  which is also how an in-memory database is saved.
+- **Columns by name.** `get<T>()` and `is_null()` take a column's name as well
+  as its index.
+- **Lifetime.** A database must outlive its statements, transactions and
+  savepoints; moving it is fine. A database is used from one thread at a time.
 
 SQLiteCpp and SQLite are compiled into libarude and no header includes either.
 

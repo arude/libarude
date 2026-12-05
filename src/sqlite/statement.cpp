@@ -175,6 +175,21 @@ auto statement::column_name(const int column, const std::source_location loc) co
 
 ///
 ///
+auto statement::column_index(const std::string_view name, const std::source_location loc) const -> int
+{
+  for(auto column = 0; column < column_count(); ++column)
+  {
+    if(impl().compiled.getColumnName(column) == name)
+    {
+      return column;
+    }
+  }
+  throw exception_t{
+    std::format("arude::sqlite: '{}' has no column named '{}'.", sql(), name), sqlite_error::out_of_range, loc};
+}
+
+///
+///
 auto statement::has_row() const -> bool
 {
   return impl().compiled.hasRow();
@@ -186,6 +201,13 @@ auto statement::is_null(const int column, const std::source_location loc) const 
 {
   check_readable(impl().compiled, column, loc);
   return impl().compiled.isColumnNull(column);
+}
+
+///
+///
+auto statement::is_null(const std::string_view name, const std::source_location loc) const -> bool
+{
+  return is_null(column_index(name, loc), loc);
 }
 
 ///

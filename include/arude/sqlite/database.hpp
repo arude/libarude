@@ -13,6 +13,7 @@
 #pragma once
 
 #include "arude/pimpl_owner.hpp"
+#include "arude/sqlite/savepoint.hpp"
 #include "arude/sqlite/statement.hpp"
 #include "arude/sqlite/transaction.hpp"
 
@@ -261,6 +262,37 @@ public: // Methods
   [[nodiscard]] auto
   begin(transaction_mode mode = transaction_mode::deferred, std::source_location loc = std::source_location::current())
     -> transaction;
+
+  ///
+  /// Begins a savepoint, which rolls back to where it began when it goes out
+  /// of scope unless it was released. Savepoints nest, inside a transaction
+  /// or inside each other.
+  ///
+  /// \param name The savepoint's name, any text; SQLite quotes it.
+  /// \param loc The caller, reported by an exception.
+  /// \return The savepoint, which must not outlive this database.
+  /// \throws exception_t sqlite_error::busy if beginning it starts a
+  ///         transaction that cannot take its lock, or another error SQLite
+  ///         reports.
+  ///
+  [[nodiscard]] auto begin_savepoint(std::string_view name, std::source_location loc = std::source_location::current())
+    -> savepoint;
+
+  ///
+  /// Copies the whole database into a file.
+  /// The copy is consistent, and replaces whatever database the file held.
+  /// Copying an in-memory database this way is how it is saved; opening the
+  /// file is how it is loaded again.
+  ///
+  /// \param path The file to copy into; created if it does not exist. Its
+  ///        directory must.
+  /// \param loc The caller, reported by an exception.
+  /// \throws exception_t sqlite_error::cannot_open if the file cannot be
+  ///         opened for writing, sqlite_error::busy if another connection is
+  ///         using it, or another error SQLite reports. The file may then hold
+  ///         part of the copy.
+  ///
+  auto backup_to(const std::filesystem::path& path, std::source_location loc = std::source_location::current()) -> void;
 
 private: // Structors
   ///

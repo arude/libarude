@@ -735,6 +735,18 @@ SCENARIO("the module exports the SQLite wrapper", "[module][sqlite]")
       REQUIRE(count.get<int>(0) == 0);
     }
 
+    THEN("a savepoint rolls back unless released, and a column reads by name")
+    {
+      db.execute("CREATE TABLE t (v INTEGER)");
+      {
+        auto attempt = db.begin_savepoint("attempt");
+        db.execute("INSERT INTO t VALUES (1)");
+      }
+      auto count = db.prepare("SELECT count(*) AS n FROM t");
+      REQUIRE(count.step());
+      REQUIRE(count.get<int>("n") == 0);
+    }
+
     THEN("an error carries its kind, which formats as its name")
     {
       try

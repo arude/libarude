@@ -43,13 +43,15 @@
 
 // IWYU pragma: begin_exports
 #include "arude/sqlite/database.hpp"
+#include "arude/sqlite/savepoint.hpp"
 #include "arude/sqlite/sqlite_error.hpp"
 #include "arude/sqlite/statement.hpp"
 #include "arude/sqlite/transaction.hpp"
 // IWYU pragma: end_exports
 
 ///
-/// SQLite databases, the statements prepared on them, and their transactions.
+/// SQLite databases, the statements prepared on them, and their transactions
+/// and savepoints.
 /// Documented here so Doxygen produces a namespace index; without it the API
 /// is only reachable through the per-file pages.
 ///

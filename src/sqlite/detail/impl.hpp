@@ -7,10 +7,11 @@
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
 /// The private half of arude/sqlite/: the implementations of database,
-/// statement and transaction, which hold SQLiteCpp's objects, and translated(),
-/// which turns SQLiteCpp's exceptions into arude::sqlite::exception_t. Shared
-/// by the three source files because each builds another's implementation:
-/// database::prepare() makes a statement, database::begin() a transaction.
+/// statement, transaction and savepoint, which hold SQLiteCpp's objects, and
+/// translated(), which turns SQLiteCpp's exceptions into
+/// arude::sqlite::exception_t. Shared by the source files because database
+/// builds the others' implementations: prepare() makes a statement, begin() a
+/// transaction, begin_savepoint() a savepoint.
 ///
 /// Under src/ rather than include/, so SQLiteCpp stays out of every installed
 /// header; CMakeLists.txt puts src/ on the library's private include path.
@@ -18,11 +19,13 @@
 #pragma once
 
 #include "arude/sqlite/database.hpp"
+#include "arude/sqlite/savepoint.hpp"
 #include "arude/sqlite/statement.hpp"
 #include "arude/sqlite/transaction.hpp"
 
 #include <SQLiteCpp/Database.h>
 #include <SQLiteCpp/Exception.h>
+#include <SQLiteCpp/Savepoint.h>
 #include <SQLiteCpp/Statement.h>
 #include <SQLiteCpp/Transaction.h>
 
@@ -104,6 +107,22 @@ public: // Variables
   /// running later and catching one begun since.
   ///
   std::optional<SQLite::Transaction> active;
+};
+
+///
+/// What a savepoint holds.
+/// A passive holder, for the reason database::impl_t is.
+///
+class savepoint::impl_t final
+{
+public: // Variables
+  ///
+  /// The savepoint while it is active, and nothing once it has ended.
+  /// SQLite::Savepoint rolls back and releases from its dtor unless it was
+  /// released; emptied straight after either ending, it never runs that
+  /// late.
+  ///
+  std::optional<SQLite::Savepoint> active;
 };
 
 } // namespace arude::sqlite

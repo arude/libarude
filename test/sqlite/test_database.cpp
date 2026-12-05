@@ -304,6 +304,63 @@ SCENARIO("a corrupt database is reported as an I/O error", "[sqlite][database]")
   }
 }
 
+SCENARIO("a database backs up into a file", "[sqlite][database]")
+{
+  const auto dir = test_helpers::temp_directory{"arude_sqlite_database_backup"};
+  const auto file = dir.file("copy.db");
+  auto db = arude::sqlite::database::open_in_memory();
+  db.execute("CREATE TABLE t (v INTEGER); INSERT INTO t VALUES (1), (2);");
+
+  GIVEN("no file yet")
+  {
+    db.backup_to(file);
+
+    THEN("the file holds the whole database")
+    {
+      auto copy = arude::sqlite::database::open(file, arude::sqlite::open_mode::read_only);
+      REQUIRE(database_test::count_rows(copy) == 2);
+    }
+  }
+
+  GIVEN("a file holding another database")
+  {
+    {
+      auto other = arude::sqlite::database::open(file);
+      other.execute("CREATE TABLE other (v INTEGER)");
+    }
+    db.backup_to(file);
+
+    THEN("the copy replaces it")
+    {
+      auto copy = arude::sqlite::database::open(file);
+      REQUIRE(copy.table_exists("t"));
+      REQUIRE_FALSE(copy.table_exists("other"));
+    }
+  }
+
+  GIVEN("a file another connection is writing")
+  {
+    auto other = arude::sqlite::database::open(file);
+    other.execute("CREATE TABLE other (v INTEGER)");
+    auto work = other.begin(arude::sqlite::transaction_mode::immediate);
+
+    THEN("the copy is busy")
+    {
+      REQUIRE(sqlite_test::error_of([&]() -> void { db.backup_to(file); }) == arude::sqlite::sqlite_error::busy);
+    }
+  }
+
+  GIVEN("a directory that does not exist")
+  {
+    THEN("the file cannot be opened")
+    {
+      REQUIRE(
+        sqlite_test::error_of([&]() -> void { db.backup_to(dir.file("no/copy.db")); }) ==
+        arude::sqlite::sqlite_error::cannot_open);
+    }
+  }
+}
+
 SCENARIO("a database has a busy timeout", "[sqlite][database]")
 {
   auto db = arude::sqlite::database::open_in_memory();

@@ -266,6 +266,18 @@ public: // Accessors
     -> std::string;
 
   ///
+  /// Returns the index of the column of a given name.
+  ///
+  /// \param name The name, as column_name() gives it, matched exactly. Where
+  ///        two columns share it, the first.
+  /// \param loc The caller, reported by an exception.
+  /// \return The column, from 0.
+  /// \throws exception_t sqlite_error::out_of_range if no column has that name.
+  ///
+  [[nodiscard]] auto
+  column_index(std::string_view name, std::source_location loc = std::source_location::current()) const -> int;
+
+  ///
   /// Reports whether step() has a row ready to read.
   /// \return True between a step() that returned true and the next step(),
   ///         reset() or execute().
@@ -284,6 +296,17 @@ public: // Accessors
   [[nodiscard]] auto is_null(int column, std::source_location loc = std::source_location::current()) const -> bool;
 
   ///
+  /// Reports whether the column of a given name is NULL in the current row.
+  ///
+  /// \param name The column's name, as column_index() takes it.
+  /// \param loc The caller, reported by an exception.
+  /// \return Whether it is NULL.
+  /// \throws exception_t As column_index() and the overload by index do.
+  ///
+  [[nodiscard]] auto is_null(std::string_view name, std::source_location loc = std::source_location::current()) const
+    -> bool;
+
+  ///
   /// Reads a column of the current row.
   ///
   /// \tparam T The type to read it as; readable_c says which types take which
@@ -299,6 +322,18 @@ public: // Accessors
   ///
   template<readable_c T>
   [[nodiscard]] auto get(int column, std::source_location loc = std::source_location::current()) const -> T;
+
+  ///
+  /// Reads the column of a given name from the current row.
+  ///
+  /// \tparam T The type to read it as, as the overload by index takes it.
+  /// \param name The column's name, as column_index() takes it.
+  /// \param loc The caller, reported by an exception.
+  /// \return The value.
+  /// \throws exception_t As column_index() and the overload by index do.
+  ///
+  template<readable_c T>
+  [[nodiscard]] auto get(std::string_view name, std::source_location loc = std::source_location::current()) const -> T;
 
   ///
   /// Reads every column of the current row, in order.
@@ -532,6 +567,14 @@ auto statement::get(const int column, const std::source_location loc) const -> T
   {
     return blob_at(column, loc);
   }
+}
+
+///
+///
+template<readable_c T>
+auto statement::get(const std::string_view name, const std::source_location loc) const -> T
+{
+  return get<T>(column_index(name, loc), loc);
 }
 
 ///
