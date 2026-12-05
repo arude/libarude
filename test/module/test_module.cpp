@@ -19,9 +19,17 @@
 #include <catch2/catch_test_macros.hpp>
 #include <stdexec/execution.hpp>
 
+// Asio is a third-party library, and a module consumer of the networking
+// includes the parts of it it uses, an io_context here, as it would beside a
+// header consumer. It is out of the sorted group because it is conditional.
+#if !(defined ARUDE_NO_NET)
+  #include <asio/io_context.hpp>
+#endif // #if !(defined ARUDE_NO_NET)
+
 #include <array>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
@@ -877,3 +885,42 @@ SCENARIO("the module exports the SQLite wrapper", "[module][sqlite]")
 }
 
 #endif // #if (defined ARUDE_ENABLE_SQLITE)
+
+#if !(defined ARUDE_NO_NET)
+
+SCENARIO("a module consumer runs a com_prot session over a memory_io", "[module][net]")
+{
+  GIVEN("a client and a host linked in memory")
+  {
+    auto context = asio::io_context{};
+    auto client = arude::net::com_prot{context.get_executor()};
+    auto host = arude::net::com_prot{context.get_executor()};
+    auto received = std::vector<std::byte>{};
+    host.on_message(
+      arude::net::message_id_t{7},
+      [&received](arude::net::received_message message) -> void { received = std::move(message.body); });
+    auto [a, b] = arude::net::memory_io::make_pair(context.get_executor());
+    host.host(std::move(b));
+    client.connect(std::move(a));
+
+    WHEN("the client sends a message")
+    {
+      client.send(arude::net::message_id_t{7}, std::vector{std::byte{1}, std::byte{2}}, {.channel = 1});
+      for(auto turns = 0; received.empty() && turns < 1000; ++turns)
+      {
+        context.run_one_for(std::chrono::milliseconds{5});
+      }
+
+      THEN("the host gets it, and the names a consumer needs all came across")
+      {
+        REQUIRE(received == std::vector{std::byte{1}, std::byte{2}});
+        REQUIRE(client.state() == arude::net::com_state::connected);
+        REQUIRE(host.role() == arude::net::com_role::host);
+        STATIC_REQUIRE(arude::net::channel_count == 8);
+        STATIC_REQUIRE(arude::net::max_message_id == 1023);
+      }
+    }
+  }
+}
+
+#endif // #if !(defined ARUDE_NO_NET)
