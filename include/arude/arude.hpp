@@ -38,6 +38,12 @@
 #if !(defined ARUDE_NO_CONFIG)
   #include "arude/config.hpp"
 #endif // #if !(defined ARUDE_NO_CONFIG)
+
+// The SQLite wrapper is opt-in, so the guard goes the other way round:
+// ARUDE_ENABLE_SQLITE is what the build defines to say it was built.
+#if (defined ARUDE_ENABLE_SQLITE)
+  #include "arude/sqlite.hpp"
+#endif // #if (defined ARUDE_ENABLE_SQLITE)
 // IWYU pragma: end_exports
 
 ///

@@ -49,11 +49,16 @@ jobs:
       # A full build, not just a configure: Catch2 generates
       # catch_user_config.hpp at build time, and clang-tidy cannot parse the
       # test translation unit without it.
+      #
+      # The SQLite wrapper is asked for, since every file under src/ and test/
+      # is analysed below, and src/sqlite and test/sqlite are only in the
+      # compilation database when it is built.
       - name: Configure and build
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_BUILD_TYPE=Debug
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DARUDE_ENABLE_SQLITE=ON
           cmake --build build
 
       - name: Analyse
