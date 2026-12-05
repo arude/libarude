@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Under build/, which is ignored, so the generated page never looks like
       # a file someone forgot to commit.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: loc
           path: build/loc
@@ -58,7 +58,7 @@ jobs:
 
       # Runs even when the check above failed, since that is exactly when the
       # generated site is worth looking at.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: html-docs
@@ -66,7 +66,7 @@ jobs:
           retention-days: 14
 
       # Only master is published, and only once the check above has passed.
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         if: github.event_name == 'push'
         with:
           path: docs/html
@@ -92,4 +92,4 @@ jobs:
 
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Pinned to the exact version .clang-format targets. Older clang-format
       # ignores options it does not know silently, so an unpinned install

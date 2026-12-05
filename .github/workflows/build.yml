@@ -85,7 +85,7 @@ jobs:
             cxx: clang++
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # CMakeLists.txt requires 4.2, which is newer than the runner images
       # ship. This also provides Ninja on every platform.
@@ -112,7 +112,7 @@ jobs:
       # row's name, and an index would hand rows each other's caches if they
       # were ever reordered.
       - name: Cache CPM dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ matrix.id }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
