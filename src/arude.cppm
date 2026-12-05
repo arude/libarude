@@ -62,6 +62,10 @@ module;
   #include "arude/config.hpp"
 #endif // #if !(defined ARUDE_NO_CONFIG)
 
+// Named directly by the bitwise operator re-exports below, rather than reached
+// through arude/enum.hpp.
+#include <magic_enum/magic_enum_bitwise.hpp>
+
 export module arude;
 
 namespace arude::detail

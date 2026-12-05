@@ -83,7 +83,7 @@ include(cmake/CPM.cmake)
 #
 # Its examples, tests and install rules key off whether it is the top-level
 # project, so as a subproject they are already off and need no overriding here.
-CPMAddPackage("gh:Neargye/magic_enum@0.9.8")
+CPMAddPackage("gh:Neargye/magic_enum@0.10.0")
 
 # Logging is built on spdlog, which is a dependency of the library for the same
 # reason magic_enum is, and so is fetched here rather than behind a switch.
@@ -382,6 +382,32 @@ endif()
 # PUBLIC for the same reason: magic_enum is header-only, and a header of ours
 # that includes it puts it on every consumer's include path too.
 target_link_libraries(${PROJECT_NAME} PUBLIC magic_enum::magic_enum)
+
+# magic_enum would otherwise take any enumeration with operator| and operator&
+# found by ADL for a set of flags, and refuse to compile one that names a
+# multi-bit value. arude/enum.hpp gives every enum in a consumer a formatter, so
+# that would make std::format of a std::chars_format a compile error anywhere
+# an arude header is included. libarude's own enumerations do not need
+# the detection, and flags stay opt-in per enum, as they were before 0.10.
+# PUBLIC because magic_enum requires its options to match in every translation
+# unit, the module's included; arude/enum.hpp explains the opt-in.
+#
+# The range check goes for the same reason. It fails to compile an enumeration
+# that names a value just past either end of the reflection range, which
+# through that formatter would make std::format of a std::filesystem::perms, or
+# of any uint8_t enum naming 0x80, a compile error. Without it such a value
+# formats as its integer, as before 0.10.
+#
+# Compiler-specific reflection is forced, so magic_enum never switches to C++26
+# standard reflection on its own. libarude builds as C++23 while a consumer may
+# build as C++26, and the two back ends can disagree about an enumeration's
+# count, names and range; the same inline entities compiled both ways in one
+# program would be an ODR violation no linker reports. Revisit once libarude
+# itself targets C++26.
+target_compile_definitions(
+  ${PROJECT_NAME} PUBLIC MAGIC_ENUM_NO_AUTO_IS_FLAGS MAGIC_ENUM_NO_CHECK_OUT_OF_RANGE
+                         MAGIC_ENUM_FORCE_COMPILER_SPECIFIC_REFLECTION
+)
 
 # PUBLIC for the same reason again: the headers in arude/exec/ are senders and
 # schedulers, which are templates a consumer instantiates. The target also

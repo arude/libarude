@@ -12,7 +12,14 @@
 #include "arude/exception.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <magic_enum/magic_enum.hpp>
+#include <magic_enum/magic_enum_bitwise.hpp>
 
+#include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <format>
 #include <string_view>
 #include <tuple>
 
@@ -42,7 +49,84 @@ enum class status : unsigned char
   failed = 2
 };
 
+///
+/// Formatted by a specialization of its own, which has to win over the
+/// formatter arude/enum.hpp brings in for every enumeration.
+///
+enum class shade : std::uint8_t
+{
+  light,
+  dark
+};
+
+///
+/// Single-bit values, combined through arude::bitwise_operators.
+///
+enum class access : std::uint8_t
+{
+  read = 1U << 0U,
+  write = 1U << 1U,
+  execute = 1U << 2U
+};
+
+///
+/// Has operator| and operator& found by ADL, and names a value of two bits.
+/// magic_enum would take it for flags and reject that value, unless detection
+/// is off.
+///
+enum class permission : std::uint8_t
+{
+  none = 0,
+  read = 1U << 0U,
+  write = 1U << 1U,
+  all = read | write
+};
+
+MAGIC_ENUM_DEFINE_BITWISE_OPERATORS(permission);
+
+///
+/// A set of flags that says so, through is_flags below.
+///
+enum class option : std::uint8_t
+{
+  none = 0,
+  verbose = 1U << 0U,
+  quiet = 1U << 1U
+};
+
+///
+/// Names a value one past the default reflection range, which magic_enum's
+/// range check would refuse to compile.
+///
+enum class level : std::uint8_t
+{
+  low = 1,
+  high = 0x80
+};
+
+///
+/// Whether enum_cast_throw takes an argument of type T for colour.
+/// \tparam T Argument type to try.
+///
+template<typename T>
+concept castable_from_c = requires(T value) { arude::enum_cast_throw<colour>(value); };
+
 } // namespace enum_test
+
+template<>
+struct magic_enum::customize::enum_range<enum_test::option>
+{
+  static constexpr bool is_flags = true;
+};
+
+template<>
+struct std::formatter<enum_test::shade> : formatter<string_view>
+{
+  auto format(const enum_test::shade& val, auto& ctx) const -> decltype(ctx.out())
+  {
+    return formatter<string_view>::format(val == enum_test::shade::light ? "pale" : "deep", ctx);
+  }
+};
 
 SCENARIO("enum_c admits enumerations and nothing else", "[enum]")
 {
@@ -137,6 +221,58 @@ SCENARIO("enum_cast_throw converts an underlying integer", "[enum]")
   }
 }
 
+// The parameter used to be the underlying type, so a wider argument narrowed
+// at the call and 257 came back as whatever enumerator 1 is.
+SCENARIO("enum_cast_throw checks an integer before narrowing it", "[enum]")
+{
+  using enum_test::status;
+
+  GIVEN("an integer that does not fit the underlying type")
+  {
+    THEN("it throws rather than wrapping onto an enumerator")
+    {
+      const auto wraps_to_ok = 257;
+      const auto wraps_to_255 = -1;
+
+      REQUIRE_THROWS_AS(arude::enum_cast_throw<status>(wraps_to_ok), arude::exception_base);
+      REQUIRE_THROWS_AS(arude::enum_cast_throw<status>(wraps_to_255), arude::exception_base);
+    }
+
+    THEN("the message reports the value as passed")
+    {
+      try
+      {
+        std::ignore = arude::enum_cast_throw<status>(257);
+        FAIL("enum_cast_throw returned instead of throwing");
+      }
+      catch(const arude::exception_base& ex)
+      {
+        REQUIRE(ex.str().contains("257"));
+      }
+    }
+  }
+
+  GIVEN("an integer of a wider type that does fit")
+  {
+    THEN("it converts like any other")
+    {
+      STATIC_REQUIRE(arude::enum_cast_throw<status>(2LL) == status::failed);
+      STATIC_REQUIRE(arude::enum_cast_throw<status>(std::size_t{1}) == status::ok);
+    }
+  }
+
+  GIVEN("the argument types")
+  {
+    THEN("every integral type is taken but bool")
+    {
+      STATIC_REQUIRE(enum_test::castable_from_c<long long>);
+      STATIC_REQUIRE(enum_test::castable_from_c<unsigned char>);
+      STATIC_REQUIRE(!enum_test::castable_from_c<bool>);
+      STATIC_REQUIRE(!enum_test::castable_from_c<double>);
+    }
+  }
+}
+
 SCENARIO("enum_cast_throw converts a name", "[enum]")
 {
   using enum_test::colour;
@@ -207,6 +343,143 @@ SCENARIO("enum_cast_throw reports the caller's location", "[enum]")
       {
         REQUIRE(std::string_view{ex.where().file_name()}.contains("test_enum.cpp"));
       }
+    }
+  }
+}
+
+SCENARIO("including arude/enum.hpp makes every enumeration formattable", "[enum]")
+{
+  GIVEN("an enumeration with no formatter of its own")
+  {
+    THEN("a declared value formats as its name")
+    {
+      REQUIRE(std::format("{}", enum_test::colour::green) == "green");
+    }
+
+    THEN("a value that names no enumerator formats as its integer")
+    {
+      REQUIRE(std::format("{}", static_cast<enum_test::colour>(42)) == "42");
+    }
+  }
+
+  // What arude/enum.hpp tells a type that wants something else to do, so it
+  // has to keep working whatever magic_enum's formatter turns into.
+  GIVEN("an enumeration with a full std::formatter specialization")
+  {
+    THEN("the specialization takes precedence over the blanket formatter")
+    {
+      REQUIRE(std::format("{}", enum_test::shade::light) == "pale");
+      REQUIRE(std::format("{}", enum_test::shade::dark) == "deep");
+    }
+  }
+}
+
+SCENARIO("bitwise_operators combine flag enumerations", "[enum]")
+{
+  using enum_test::access;
+
+  // The operators are opt-in, so this using-directive is what a caller writes,
+  // at block scope, to combine flags.
+  using namespace arude::bitwise_operators; // NOLINT(google-build-using-namespace): block scope, as enum.hpp asks.
+
+  GIVEN("the binary operators")
+  {
+    THEN("they combine, mask and toggle, at compile time")
+    {
+      STATIC_REQUIRE(arude::enum_integer(access::read | access::write) == 3U);
+      STATIC_REQUIRE(((access::read | access::write) & access::write) == access::write);
+      STATIC_REQUIRE((access::read ^ access::read) == access{});
+    }
+
+    THEN("complement keeps every bit but the one complemented")
+    {
+      STATIC_REQUIRE((~access::read & access::write) == access::write);
+      STATIC_REQUIRE((~access::read & access::read) == access{});
+    }
+  }
+
+  GIVEN("the compound assignments")
+  {
+    THEN("each updates its left operand in place")
+    {
+      auto flags = access::read;
+
+      flags |= access::execute;
+      REQUIRE(flags == (access::read | access::execute));
+
+      flags &= access::execute;
+      REQUIRE(flags == access::execute);
+
+      flags ^= access::write;
+      REQUIRE(flags == (access::write | access::execute));
+    }
+  }
+}
+
+SCENARIO("flags are opt-in", "[enum]")
+{
+  using enum_test::permission;
+
+  // That this compiles at all is half the test: with detection on, the
+  // two-bit all is a static_assert failure inside magic_enum.
+  GIVEN("an enumeration with ADL bitwise operators and no is_flags")
+  {
+    THEN("it reflects as an ordinary enumeration, multi-bit value included")
+    {
+      STATIC_REQUIRE(arude::enum_count<permission>() == 4);
+      STATIC_REQUIRE(arude::enum_name(permission::all) == "all");
+    }
+
+    THEN("a combination it does not name formats as its integer")
+    {
+      REQUIRE(std::format("{}", permission::read | permission::none) == "read");
+      REQUIRE(std::format("{}", static_cast<permission>(4U)) == "4");
+    }
+  }
+
+  // The case that decided it: a standard type with operators of its own and a
+  // two-bit general, which every arude header makes formattable.
+  GIVEN("std::chars_format")
+  {
+    THEN("it still formats, by name")
+    {
+      REQUIRE(std::format("{}", std::chars_format::general) == "general");
+    }
+  }
+
+  GIVEN("an enumeration that declares is_flags")
+  {
+    using enum_test::option;
+    using namespace arude::bitwise_operators; // NOLINT(google-build-using-namespace): block scope, as enum.hpp asks.
+
+    THEN("it reflects its named bits and formats a combination by name")
+    {
+      STATIC_REQUIRE(arude::enum_count<option>() == 3);
+      REQUIRE(std::format("{}", option::verbose | option::quiet) == "verbose|quiet");
+    }
+  }
+}
+
+// That these compile is the test: with the range check on, each is a
+// static_assert failure inside magic_enum.
+SCENARIO("an enumerator outside the reflection range formats as its integer", "[enum]")
+{
+  GIVEN("an enumeration naming a value just past the range")
+  {
+    THEN("the value inside the range formats by name, the one outside by number")
+    {
+      REQUIRE(std::format("{}", enum_test::level::low) == "low");
+      REQUIRE(std::format("{}", enum_test::level::high) == "128");
+    }
+  }
+
+  // owner_write is 0200 by the standard, one past the default range.
+  GIVEN("std::filesystem::perms")
+  {
+    THEN("it still formats")
+    {
+      REQUIRE(std::format("{}", std::filesystem::perms::others_exec) == "others_exec");
+      REQUIRE(std::format("{}", std::filesystem::perms::owner_write) == "128");
     }
   }
 }
