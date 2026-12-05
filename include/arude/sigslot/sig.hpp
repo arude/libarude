@@ -372,7 +372,7 @@ sig<R(Args...), Collector, ThreadPolicy>::~sig()
   // nothing is left, because a callable's destructor may connect a new slot to
   // this very signal, which would otherwise outlive it connected and keep its
   // captures for good.
-  while(auto list = std::exchange(slots_, {}))
+  while(const auto list = std::exchange(slots_, {}))
   {
     disconnect_each(list);
   }
@@ -408,6 +408,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::operator()(Args... args) -> resul
   // Nothing after taking the snapshot touches this signal again, so a slot may
   // destroy it: the range owns its snapshot and the collector is a local.
   auto results = detail::result_range<ThreadPolicy, R(Args...)>{pruned_snapshot(), args...};
+  // NOLINTNEXTLINE(misc-const-correctness): a collector's call operator may be non-const and keep state.
   auto collector = Collector{};
   return std::invoke(collector, results);
 }

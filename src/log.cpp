@@ -1188,7 +1188,7 @@ auto log_state::detach_idle_sink() -> void
 ///
 auto log_state::teardown_locked() -> void
 {
-  for(auto& entry : loggers_)
+  for(const auto& entry : loggers_)
   {
     entry.second->flush();
   }

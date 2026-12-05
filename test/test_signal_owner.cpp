@@ -583,7 +583,7 @@ SCENARIO("a relay announces through its owner's bundle", "[signal_owner]")
   GIVEN("a relay and a copy of it")
   {
     auto widget = signal_owner_test::widget{};
-    auto task = signal_owner_test::widget_task{widget};
+    const auto task = signal_owner_test::widget_task{widget};
     auto copy = task;
 
     WHEN("the copy announces")
@@ -630,7 +630,7 @@ SCENARIO("the erased pointer finds the bundle whatever the owner's layout", "[si
   GIVEN("an owner whose bundle sits behind another base")
   {
     auto padded = signal_owner_test::padded_widget{};
-    auto task = signal_owner_test::widget_task{padded};
+    const auto task = signal_owner_test::widget_task{padded};
 
     THEN("the owner subobject is off offset zero, so the cast is doing work")
     {

@@ -459,7 +459,7 @@ auto xml_backend::section(const std::string_view name, const rfl::Generic& field
   check_name(name);
   const auto key = std::string{name};
   auto scratch = pugi::xml_document{};
-  auto fresh = scratch.append_child(key.c_str());
+  const auto fresh = scratch.append_child(key.c_str());
   fill(fresh, fields);
   auto parent = root_element();
   if(const auto old = parent.child(key.c_str()); !old.empty())
@@ -518,7 +518,7 @@ auto xml_backend::root(const rfl::Generic& fields) -> void
   const auto old = root_element();
   auto scratch = pugi::xml_document{};
   // The root element keeps its name, which a hand-written file may have chosen.
-  auto fresh = scratch.append_child(old.name());
+  const auto fresh = scratch.append_child(old.name());
   fill(fresh, fields);
   carry(old, fresh);
   document_.insert_copy_after(fresh, old);

@@ -198,7 +198,7 @@ SCENARIO("dependent_t defers a member access to the point of instantiation", "[t
 {
   GIVEN("a class template written against a type that was incomplete there")
   {
-    auto target = std::make_shared<type_traits_test::late_type>(42);
+    const auto target = std::make_shared<type_traits_test::late_type>(42);
     const auto held = type_traits_test::holder<int>{target};
 
     THEN("the member access is checked on instantiation, where the type is complete")

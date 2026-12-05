@@ -34,7 +34,7 @@ auto spawn_until_stopped(thread_pool& pool, joining_scope& scope, std::atomic<bo
 {
   // Shared with the task rather than on this frame: the task may still be in
   // notify_all() after wait() below has seen the store and returned.
-  auto entered = std::make_shared<std::atomic<bool>>(false);
+  const auto entered = std::make_shared<std::atomic<bool>>(false);
   stdexec::spawn(
     stdexec::starts_on(
       pool.scheduler(),

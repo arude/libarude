@@ -73,7 +73,7 @@ TEST_CASE("sigslot threads emit while others connect, block and disconnect", "[s
           signal();
           continue;
         }
-        auto connection = signal.connect([&calls] -> void { calls.fetch_add(1, std::memory_order_relaxed); });
+        const auto connection = signal.connect([&calls] -> void { calls.fetch_add(1, std::memory_order_relaxed); });
         {
           const auto block = arude::sigslot::scoped_block{connection};
           signal();
@@ -133,14 +133,14 @@ TEST_CASE("sigslot threads copy connections while the signal goes", "[sigslot][t
         {
           // A copy on purpose: taking and dropping references is what races the signal going.
           // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
-          auto copy = connections[static_cast<std::size_t>(index)];
+          const auto copy = connections[static_cast<std::size_t>(index)];
           std::ignore = copy.connected();
           copy.block();
           copy.unblock();
         }
       });
 
-    for(auto& connection : connections)
+    for(const auto& connection : connections)
     {
       CHECK_FALSE(connection.disconnect());
     }
@@ -259,7 +259,7 @@ TEST_CASE("sigslot threads disconnecting copies of one connection: exactly one s
 {
   for(auto round = 0; round < 200; ++round)
   {
-    auto signal = signal_t{};
+    const auto signal = signal_t{};
     const auto connection = signal.connect([] -> void {});
     auto successes = std::atomic<int>{0};
 

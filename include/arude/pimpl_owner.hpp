@@ -386,6 +386,7 @@ auto pimpl_owner<TSelf, TDeleter>::reset() noexcept -> void
 {
   if(pimpl_ != nullptr)
   {
+    // NOLINTNEXTLINE(misc-const-correctness): a custom TDeleter takes impl_t*, not a pointer to const.
     auto* const impl = static_cast<TSelf::impl_t*>(pimpl_);
 
     if constexpr(std::is_same_v<TDeleter, delete_impl_tag>)

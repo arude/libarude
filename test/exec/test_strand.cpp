@@ -314,7 +314,7 @@ TEST_CASE("A scheduler that completes inline does not nest a strand's slots", "[
 
   auto record = [&completed, &lowest, &highest] noexcept -> void
   {
-    auto marker = 0;
+    const auto marker = 0;
     const auto address = std::bit_cast<std::uintptr_t>(&marker);
     lowest = std::min(lowest, address);
     highest = std::max(highest, address);

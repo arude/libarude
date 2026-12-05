@@ -199,7 +199,7 @@ TEST_CASE("Idle workers steal work queued on another worker", "[exec][thread_poo
   // Every task is queued from inside one worker, so all of them land on that
   // worker's own queue. Each waits until all of them are running at once,
   // which only happens if the other workers take them from that queue.
-  auto spawn_all = [&] noexcept -> void
+  const auto spawn_all = [&] noexcept -> void
   {
     for(auto index = 0; index < worker_count; ++index)
     {

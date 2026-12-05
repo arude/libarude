@@ -84,7 +84,7 @@ struct throw_after_first final
 {
   auto operator()(std::ranges::input_range auto& results) const -> void
   {
-    for([[maybe_unused]] auto& result : results)
+    for([[maybe_unused]] const auto& result : results)
     {
       throw std::runtime_error{"collector failed"};
     }
@@ -292,7 +292,7 @@ TEMPLATE_TEST_CASE(
   {
     auto signal = arude::sigslot::sig<void(), count, TestType>{};
     const auto first_slot = signal.connect([] -> void {});
-    auto blocked_slot = signal.connect([] -> void {});
+    const auto blocked_slot = signal.connect([] -> void {});
     const auto third_slot = signal.connect([] -> void {});
 
     blocked_slot.block();
