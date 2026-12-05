@@ -146,7 +146,7 @@ endif()
 CPMAddPackage(
   NAME utf8cpp
   GITHUB_REPOSITORY nemtrif/utfcpp
-  VERSION 5.0.0
+  VERSION 5.0.1
   EXCLUDE_FROM_ALL YES
   SYSTEM YES)
 
