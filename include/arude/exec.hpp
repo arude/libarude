@@ -45,9 +45,9 @@
 /// using namespace arude at global scope finds exec ambiguous, and qualifies
 /// it.
 ///
-/// \note The arude module does not carry any of this: clang cannot yet compile
-/// stdexec into a module (src/arude.cppm says more). A module consumer
-/// includes this header beside its import.
+/// \note The arude module carries all of this. stdexec's own names are not
+/// re-exported, so a module consumer that writes stdexec::sync_wait includes
+/// stdexec beside its import.
 ///
 
 // IWYU pragma: begin_exports

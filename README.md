@@ -262,7 +262,8 @@ media.start();
   time goes on waiting for metadata; a spinning disk may prefer a low limit.
 - **Across runs.** `start()` takes a listing kept from an earlier run, so the
   first scan reports what changed while nobody was watching rather than
-  everything there. `scan()` and `diff()` do the same without a watch.
+  everything there. `scan()` and `diff()` do the same without a watch. All of
+  it, the watch included, is exported by the `arude` module.
 - **What else is left out.** Symbolic links are reported but never followed.
   A directory that cannot be read is reported through `on_scan_error`, and
   what was beneath it is kept as it was.

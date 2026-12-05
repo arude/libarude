@@ -28,12 +28,14 @@
 /// other way round because the wrapper is opt-in: ARUDE_ENABLE_SQLITE is
 /// defined only by a build that asked for it.
 ///
-/// The execution support in arude/exec.hpp is left out altogether. Including
-/// stdexec in this fragment is enough to crash clang 21 while it generates
-/// code for the module (in stdexec::__var::__visit_alt), before anything is
-/// exported. A module consumer includes arude/exec.hpp as a header beside the
-/// import; the fragment keeps every entity the same one a header consumer
-/// sees, so the two mix. Add it here once clang can compile it.
+/// The execution support in arude/exec.hpp, and arude::fs::watch, which is
+/// built on it, are carried too. They were left out while including stdexec
+/// in this fragment crashed clang while it generated code for the module, in
+/// stdexec::__var::__visit_alt. With stdexec pinned to v0.11.0, clang 21 and
+/// 23 both build it, and test/module/ runs work on a pool, a strand and a
+/// watch through the import. stdexec's own names are not re-exported: a
+/// module consumer that writes stdexec::sync_wait includes stdexec beside the
+/// import, which the fragment makes the same entity a header consumer sees.
 ///
 
 module;
@@ -43,6 +45,12 @@ module;
 #include "arude/enum.hpp"
 #include "arude/exception.hpp"
 #include "arude/exception_report.hpp"
+#include "arude/exec.hpp"
+#include "arude/fs/change.hpp"
+#include "arude/fs/entry.hpp"
+#include "arude/fs/listing.hpp"
+#include "arude/fs/scan_root.hpp"
+#include "arude/fs/watch.hpp"
 #include "arude/function_signature.hpp"
 #include "arude/hello_world.hpp"
 #include "arude/log.hpp"
@@ -240,6 +248,64 @@ using magic_enum::bitwise_operators::operator|=;
 using magic_enum::bitwise_operators::operator~;
 
 } // namespace arude::bitwise_operators
+
+///
+/// The execution support, re-exported.
+///
+export namespace arude::exec
+{
+
+using ::arude::exec::context;
+using ::arude::exec::global_source;
+using ::arude::exec::is_running;
+using ::arude::exec::joining_scope;
+using ::arude::exec::pool_domain;
+using ::arude::exec::pool_env;
+using ::arude::exec::pool_scheduler;
+using ::arude::exec::pool_sender;
+using ::arude::exec::priority;
+using ::arude::exec::scheduler;
+using ::arude::exec::scheduler_source_c;
+using ::arude::exec::scope_owner;
+using ::arude::exec::scope_token;
+using ::arude::exec::shutdown;
+using ::arude::exec::shutdown_kind;
+using ::arude::exec::source_ref;
+using ::arude::exec::start;
+using ::arude::exec::strand;
+using ::arude::exec::strand_env;
+using ::arude::exec::strand_scheduler;
+using ::arude::exec::strand_sender;
+using ::arude::exec::strand_source;
+using ::arude::exec::thread_pool;
+
+} // namespace arude::exec
+
+///
+/// The filesystem support, re-exported.
+///
+export namespace arude::fs
+{
+
+using ::arude::fs::change;
+using ::arude::fs::change_kind;
+using ::arude::fs::diff;
+using ::arude::fs::entry;
+using ::arude::fs::entry_type;
+using ::arude::fs::file_id;
+using ::arude::fs::filter_t;
+using ::arude::fs::list_existing;
+using ::arude::fs::listing_t;
+using ::arude::fs::scan;
+using ::arude::fs::scan_error;
+using ::arude::fs::scan_result;
+using ::arude::fs::scan_root;
+using ::arude::fs::scan_roots_c;
+using ::arude::fs::watch;
+using ::arude::fs::watch_options;
+using ::arude::fs::watch_sigs;
+
+} // namespace arude::fs
 
 export namespace arude::detail
 {

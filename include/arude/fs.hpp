@@ -27,6 +27,8 @@
 /// - arude/fs/change.hpp: what a comparison reports.
 /// - arude/fs/entry.hpp: what a scan records about each entry.
 ///
+/// \note The arude module carries all of this.
+///
 
 // IWYU pragma: begin_exports
 #include "arude/fs/change.hpp"
