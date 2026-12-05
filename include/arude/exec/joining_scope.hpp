@@ -28,7 +28,7 @@ namespace arude::exec
 /// {
 ///   auto scope = arude::exec::joining_scope{};
 ///   stdexec::spawn(stdexec::schedule(arude::exec::scheduler())
-///                    | stdexec::then([]() noexcept { do_work(); }),
+///                    | stdexec::then([] noexcept { do_work(); }),
 ///                  scope.token());
 /// } // Stopped and joined here.
 /// \endcode

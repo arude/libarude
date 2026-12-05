@@ -290,7 +290,7 @@ thread_pool::impl_t::impl_t(const thread_pool& owner, const std::size_t thread_c
   {
     for(auto index = std::size_t{0}; index < thread_count; ++index)
     {
-      threads_.emplace_back([this, index]() -> void { work(index); });
+      threads_.emplace_back([this, index] -> void { work(index); });
     }
   }
   catch(...)
@@ -316,7 +316,7 @@ thread_pool::impl_t::~impl_t() noexcept
 ///
 auto thread_pool::impl_t::enqueue(detail::pool_task& task, const priority prio) noexcept -> void
 {
-  auto& queue = [&]() -> task_queue&
+  auto& queue = [&] -> task_queue&
   {
     if(prio == priority::low)
     {
@@ -385,7 +385,7 @@ auto thread_pool::impl_t::work(const std::size_t index) noexcept -> void
 
     auto lock = std::unique_lock{sleep_mutex_};
     sleepers_.fetch_add(1);
-    wake_.wait(lock, [this]() -> bool { return stopping_.load() || pending_.load() > 0; });
+    wake_.wait(lock, [this] -> bool { return stopping_.load() || pending_.load() > 0; });
     sleepers_.fetch_sub(1);
   }
   current_worker() = worker_identity{};
@@ -395,7 +395,7 @@ auto thread_pool::impl_t::work(const std::size_t index) noexcept -> void
 ///
 auto thread_pool::impl_t::next_task(const std::size_t index, std::size_t& taken) noexcept -> detail::pool_task*
 {
-  auto* const task = [this, index, taken]() -> detail::pool_task*
+  auto* const task = [this, index, taken] -> detail::pool_task*
   {
     // The next task taken is the one whose turn may go to low work. Only a
     // task actually taken advances the count: a worker that wakes and finds

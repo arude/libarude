@@ -499,7 +499,7 @@ TEMPLATE_TEST_CASE(
   auto signal = policy_sig_t<void(), TestType>{};
   auto inner = arude::sigslot::connection{};
   const auto outer = signal.connect(
-    [&]() -> void
+    [&] -> void
     {
       ++outer_calls;
       if(outer_calls == 1)
@@ -762,7 +762,7 @@ TEST_CASE("sigslot sig shared between threads", "[sigslot][sig][threads]")
   for(auto index = 0; index < thread_count; ++index)
   {
     threads.emplace_back(
-      [&signal, &calls]() -> void
+      [&signal, &calls] -> void
       {
         for(auto iteration = 0; iteration < iterations; ++iteration)
         {

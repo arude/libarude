@@ -46,7 +46,7 @@ auto run_threads(const auto& body) -> void
   for(auto index = 0; index < thread_count; ++index)
   {
     threads.emplace_back(
-      [&start, &body, index]() -> void
+      [&start, &body, index] -> void
       {
         start.wait(false);
         body(index);
@@ -242,9 +242,9 @@ TEST_CASE("sigslot disconnect_all closes every slot before destroying any", "[si
     [hold = std::make_unique<hold_on_destruction>(in_destructor, resume_destructor)] -> void { std::ignore = hold; });
   std::ignore = signal.connect([&third_calls] -> void { third_calls.fetch_add(1); });
 
-  auto emitter = std::jthread{[&signal]() -> void { signal(); }};
+  auto emitter = std::jthread{[&signal] -> void { signal(); }};
   in_first.wait();
-  auto disconnector = std::jthread{[&signal]() -> void { signal.disconnect_all(); }};
+  auto disconnector = std::jthread{[&signal] -> void { signal.disconnect_all(); }};
   in_destructor.wait();
 
   resume_emitter.count_down();

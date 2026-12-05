@@ -65,7 +65,7 @@ gate::gate(thread_pool& pool, stdexec::counting_scope& scope)
 {
   stdexec::spawn(
     stdexec::schedule(pool.scheduler()) | stdexec::then(
-                                            [this]() noexcept -> void
+                                            [this] noexcept -> void
                                             {
                                               entered_ = true;
                                               entered_.notify_all();
@@ -129,7 +129,7 @@ auto spawn_entry(thread_pool& pool, const priority prio, stdexec::counting_scope
   -> void
 {
   stdexec::spawn(
-    stdexec::schedule(pool.scheduler(prio)) | stdexec::then([&log, entry]() noexcept -> void { log.add(entry); }),
+    stdexec::schedule(pool.scheduler(prio)) | stdexec::then([&log, entry] noexcept -> void { log.add(entry); }),
     scope.get_token());
 }
 
@@ -142,7 +142,7 @@ TEST_CASE("A pool runs work on its own threads", "[exec][thread_pool]")
   CHECK_FALSE(pool.is_worker_thread());
 
   auto work =
-    stdexec::schedule(pool.scheduler()) | stdexec::then([&pool]() noexcept -> bool { return pool.is_worker_thread(); });
+    stdexec::schedule(pool.scheduler()) | stdexec::then([&pool] noexcept -> bool { return pool.is_worker_thread(); });
   const auto result = stdexec::sync_wait(work);
   REQUIRE(result.has_value());
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the REQUIRE above checks it.
@@ -181,8 +181,7 @@ TEST_CASE("A pool runs everything queued on it", "[exec][thread_pool]")
   {
     const auto prio = index % 3 == 0 ? priority::low : priority::normal;
     stdexec::spawn(
-      stdexec::schedule(pool.scheduler(prio)) | stdexec::then([&done]() noexcept -> void { ++done; }),
-      scope.get_token());
+      stdexec::schedule(pool.scheduler(prio)) | stdexec::then([&done] noexcept -> void { ++done; }), scope.get_token());
   }
   std::ignore = stdexec::sync_wait(scope.join());
   CHECK(done == task_count);
@@ -200,14 +199,14 @@ TEST_CASE("Idle workers steal work queued on another worker", "[exec][thread_poo
   // Every task is queued from inside one worker, so all of them land on that
   // worker's own queue. Each waits until all of them are running at once,
   // which only happens if the other workers take them from that queue.
-  auto spawn_all = [&]() noexcept -> void
+  auto spawn_all = [&] noexcept -> void
   {
     for(auto index = 0; index < worker_count; ++index)
     {
       stdexec::spawn(
         stdexec::schedule(pool.scheduler()) |
           stdexec::then(
-            [&]() noexcept -> void
+            [&] noexcept -> void
             {
               ++arrived;
               const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
@@ -283,8 +282,8 @@ TEST_CASE("Work whose stop was requested before it ran completes stopped", "[exe
 
   stdexec::spawn(
     stdexec::schedule(pool.scheduler()) |
-      stdexec::then([&ran]() noexcept -> void { ran = true; }) |
-      stdexec::upon_stopped([&stopped]() noexcept -> void { stopped = true; }),
+      stdexec::then([&ran] noexcept -> void { ran = true; }) |
+      stdexec::upon_stopped([&stopped] noexcept -> void { stopped = true; }),
     scope.get_token());
   scope.request_stop();
   blocker.open();
@@ -309,15 +308,15 @@ TEST_CASE("Destroying a pool completes what it still holds", "[exec][thread_pool
   {
     stdexec::spawn(
       stdexec::schedule(pool->scheduler()) |
-        stdexec::then([&completed]() noexcept -> void { ++completed; }) |
-        stdexec::upon_stopped([&completed]() noexcept -> void { ++completed; }),
+        stdexec::then([&completed] noexcept -> void { ++completed; }) |
+        stdexec::upon_stopped([&completed] noexcept -> void { ++completed; }),
       scope.get_token());
   }
 
   // The worker is held in the gate while the dtor begins, so most or all of
   // the tasks are still queued when it drains. Whichever way each one goes,
   // every one of them completes exactly once and the scope can be joined.
-  auto destroyer = std::jthread{[&pool]() noexcept -> void { pool = nullptr; }};
+  auto destroyer = std::jthread{[&pool] noexcept -> void { pool = nullptr; }};
   std::this_thread::sleep_for(std::chrono::milliseconds{20});
   blocker.open();
   destroyer.join();

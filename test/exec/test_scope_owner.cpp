@@ -228,7 +228,7 @@ auto hidden::bump() -> void
 {
   auto done = std::atomic<bool>{false};
   queue(
-    [this, &done]() -> void
+    [this, &done] -> void
     {
       ++impl().counter;
       done = true;
@@ -387,7 +387,7 @@ auto tally::queue_work(const int count, const bool record_order) -> void
   for(auto index = 0; index < count; ++index)
   {
     queue(
-      [this, index, record_order]() noexcept -> void
+      [this, index, record_order] noexcept -> void
       {
         const auto now = running_.fetch_add(1) + 1;
         auto seen = peak_.load();
@@ -483,7 +483,7 @@ TEST_CASE("A scope owner queues callables and senders on the global context", "[
     auto sent = std::atomic<bool>{false};
 
     owner.queue(
-      [&called]() -> int
+      [&called] -> int
       {
         called = true;
         return 1;
@@ -505,14 +505,14 @@ TEST_CASE("A scope owner queues into a scope it is given", "[exec][scope_owner]"
     auto ran = std::atomic<bool>{false};
     {
       auto custom = arude::exec::joining_scope{};
-      owner.queue(custom, [&ran]() noexcept -> void { ran = true; });
+      owner.queue(custom, [&ran] noexcept -> void { ran = true; });
       custom.join();
     }
     CHECK(ran);
 
     // Its own scope is untouched by the other one's join.
     auto again = std::atomic<bool>{false};
-    owner.queue([&again]() noexcept -> void { again = true; });
+    owner.queue([&again] noexcept -> void { again = true; });
     wait_for(again);
   }
 }
@@ -523,10 +523,10 @@ TEST_CASE("Work a scope owner queued may throw without harm", "[exec][scope_owne
   arude::exec::start(1);
   {
     auto owner = forwarder{};
-    owner.queue([]() -> void { throw std::runtime_error{"queued work failed on purpose"}; });
+    owner.queue([] -> void { throw std::runtime_error{"queued work failed on purpose"}; });
 
     auto after = std::atomic<bool>{false};
-    owner.queue([&after]() noexcept -> void { after = true; });
+    owner.queue([&after] noexcept -> void { after = true; });
     wait_for(after);
   }
 }
@@ -540,7 +540,7 @@ TEST_CASE("A sender a scope owner queued may fail with an error that is not an e
     owner.queue(stdexec::just_error(42));
 
     auto after = std::atomic<bool>{false};
-    owner.queue([&after]() noexcept -> void { after = true; });
+    owner.queue([&after] noexcept -> void { after = true; });
     wait_for(after);
   }
 }
@@ -551,7 +551,7 @@ TEST_CASE("A scope owner refuses to queue while the global context is down", "[e
   auto owner = forwarder{};
   try
   {
-    owner.queue([]() noexcept -> void {});
+    owner.queue([] noexcept -> void {});
     FAIL("queue() did not throw");
   }
   catch(const arude::exception_base& error)
@@ -611,7 +611,7 @@ TEST_CASE("A strand source on the global context defaults to a strand of one", "
     CHECK(owner.source().limit() == 1);
 
     auto ran = std::atomic<bool>{false};
-    owner.queue([&ran]() noexcept -> void { ran = true; }, priority::low);
+    owner.queue([&ran] noexcept -> void { ran = true; }, priority::low);
     wait_for(ran);
   }
   arude::exec::shutdown();

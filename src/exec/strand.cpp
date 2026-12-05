@@ -174,7 +174,7 @@ strand::~strand() noexcept
     abandoned_strand("with work still waiting in its queue");
   }
   destroying_ = true;
-  idle_.wait(lock, [this]() noexcept -> bool { return running_ == 0; });
+  idle_.wait(lock, [this] noexcept -> bool { return running_ == 0; });
 }
 
 ///

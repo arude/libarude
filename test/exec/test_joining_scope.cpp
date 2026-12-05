@@ -60,8 +60,8 @@ auto spawn_recorded(thread_pool& pool, joining_scope& scope, std::atomic<bool>& 
 {
   stdexec::spawn(
     stdexec::schedule(pool.scheduler()) |
-      stdexec::then([&ran]() noexcept -> void { ran = true; }) |
-      stdexec::upon_stopped([&stopped]() noexcept -> void { stopped = true; }),
+      stdexec::then([&ran] noexcept -> void { ran = true; }) |
+      stdexec::upon_stopped([&stopped] noexcept -> void { stopped = true; }),
     scope.token());
 }
 

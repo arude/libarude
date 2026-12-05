@@ -82,7 +82,7 @@ auto rendezvous::arrive_and_wait() -> bool
   auto lock = std::unique_lock{mutex_};
   ++waiting_;
   arrived_.notify_all();
-  return arrived_.wait_for(lock, patience, [this]() -> bool { return waiting_ >= count_; });
+  return arrived_.wait_for(lock, patience, [this] -> bool { return waiting_ >= count_; });
 }
 
 ///
@@ -228,7 +228,7 @@ TEST_CASE("Bulk passes its predecessor's values to every index and then on", "[e
 
   auto pool = thread_pool{3};
   auto work = stdexec::schedule(pool.scheduler(priority::low)) |
-              stdexec::then([]() -> std::vector<int> { return std::vector<int>(shape); }) |
+              stdexec::then([] -> std::vector<int> { return std::vector<int>(shape); }) |
               stdexec::bulk(
                 stdexec::par,
                 shape,
@@ -274,7 +274,7 @@ TEST_CASE("Bulk over an empty shape sends its values without calling the functio
   auto called = std::atomic<bool>{false};
 
   auto work = stdexec::schedule(pool.scheduler()) |
-              stdexec::then([]() noexcept -> int { return 42; }) |
+              stdexec::then([] noexcept -> int { return 42; }) |
               stdexec::bulk(stdexec::par, 0, [&](int, int) noexcept -> void { called = true; });
   const auto result = stdexec::sync_wait(work);
   REQUIRE(result.has_value());
@@ -317,7 +317,7 @@ TEST_CASE("Bulk whose stop was requested before its chunks ran completes stopped
   // The schedule completes before the stop, so it is bulk's own check that
   // sees it.
   auto work = stdexec::schedule(pool.scheduler()) |
-              stdexec::then([&source]() noexcept -> void { source.request_stop(); }) |
+              stdexec::then([&source] noexcept -> void { source.request_stop(); }) |
               stdexec::bulk(stdexec::par, 8, [&](int) noexcept -> void { called = true; });
   const auto result =
     stdexec::sync_wait(stdexec::write_env(work, stdexec::prop{stdexec::get_stop_token, source.get_token()}));
@@ -340,18 +340,18 @@ TEST_CASE("Destroying a pool completes the bulk chunks it still holds", "[exec][
   stdexec::spawn(
     stdexec::schedule(pool->scheduler()) |
       stdexec::then(
-        [&]() noexcept -> void
+        [&] noexcept -> void
         {
           entered = true;
           entered.notify_all();
           open.wait(false);
         }) |
       stdexec::bulk(stdexec::par, 4, [&](int) noexcept -> void { called = true; }) |
-      stdexec::upon_stopped([&stopped]() noexcept -> void { stopped = true; }),
+      stdexec::upon_stopped([&stopped] noexcept -> void { stopped = true; }),
     scope.get_token());
   entered.wait(false);
 
-  auto destroyer = std::jthread{[&pool]() noexcept -> void { pool = nullptr; }};
+  auto destroyer = std::jthread{[&pool] noexcept -> void { pool = nullptr; }};
   std::this_thread::sleep_for(std::chrono::milliseconds{20});
   open = true;
   open.notify_all();

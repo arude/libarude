@@ -315,7 +315,7 @@ namespace arude::exec
 /// auto pool = arude::exec::thread_pool{4};
 /// auto serial = arude::exec::strand{};
 /// auto scheduler = serial.scheduler(pool.scheduler(arude::exec::priority::low));
-/// stdexec::spawn(stdexec::schedule(scheduler) | stdexec::then([&]() noexcept { ++counter; }),
+/// stdexec::spawn(stdexec::schedule(scheduler) | stdexec::then([&] noexcept { ++counter; }),
 ///                scope.get_token());
 /// \endcode
 ///

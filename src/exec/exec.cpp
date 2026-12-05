@@ -188,7 +188,7 @@ auto global_state::is_running() -> bool
 ///
 auto global_state::stop() noexcept -> void
 {
-  auto* const ctx = [this]() -> context*
+  auto* const ctx = [this] -> context*
   {
     const auto context_lock = std::scoped_lock{context_mutex_};
     return context_.get();

@@ -67,7 +67,7 @@ TEST_CASE("A context runs work spawned into its scope", "[exec][context]")
 {
   auto ctx = context{2};
   auto future = stdexec::spawn_future(
-    stdexec::schedule(ctx.scheduler(priority::low)) | stdexec::then([]() noexcept -> int { return 42; }),
+    stdexec::schedule(ctx.scheduler(priority::low)) | stdexec::then([] noexcept -> int { return 42; }),
     ctx.scope_token());
   const auto result = stdexec::sync_wait(std::move(future));
   REQUIRE(result.has_value());
@@ -86,8 +86,8 @@ TEST_CASE("Shutting a context down completes everything in its scope once", "[ex
     const auto prio = index % 2 == 0 ? priority::low : priority::normal;
     stdexec::spawn(
       stdexec::schedule(ctx.scheduler(prio)) |
-        stdexec::then([&completed]() noexcept -> void { ++completed; }) |
-        stdexec::upon_stopped([&completed]() noexcept -> void { ++completed; }),
+        stdexec::then([&completed] noexcept -> void { ++completed; }) |
+        stdexec::upon_stopped([&completed] noexcept -> void { ++completed; }),
       ctx.scope_token());
   }
 
@@ -108,8 +108,8 @@ TEST_CASE("Shutting a context down stops waiting work and waits for running work
   spawn_until_stopped(ctx, released);
   stdexec::spawn(
     stdexec::schedule(ctx.scheduler()) |
-      stdexec::then([&ran]() noexcept -> void { ran = true; }) |
-      stdexec::upon_stopped([&stopped]() noexcept -> void { stopped = true; }),
+      stdexec::then([&ran] noexcept -> void { ran = true; }) |
+      stdexec::upon_stopped([&stopped] noexcept -> void { stopped = true; }),
     ctx.scope_token());
   ctx.shutdown();
 
@@ -126,9 +126,9 @@ TEST_CASE("A context that has shut down refuses new work but keeps its pool", "[
 
   auto ran = std::atomic<bool>{false};
   stdexec::spawn(
-    stdexec::schedule(ctx.scheduler()) | stdexec::then([&ran]() noexcept -> void { ran = true; }), ctx.scope_token());
+    stdexec::schedule(ctx.scheduler()) | stdexec::then([&ran] noexcept -> void { ran = true; }), ctx.scope_token());
   const auto result = stdexec::sync_wait(
-    stdexec::schedule(ctx.scheduler()) | stdexec::then([&ctx]() noexcept -> bool { return ctx.is_worker_thread(); }));
+    stdexec::schedule(ctx.scheduler()) | stdexec::then([&ctx] noexcept -> bool { return ctx.is_worker_thread(); }));
 
   CHECK_FALSE(ran);
   REQUIRE(result.has_value());
@@ -143,7 +143,7 @@ TEST_CASE("A context refuses to shut down from its own threads", "[exec][context
   auto threw = false;
   std::ignore = stdexec::sync_wait(
     stdexec::schedule(ctx.scheduler()) | stdexec::then(
-                                           [&ctx, &threw]() -> void
+                                           [&ctx, &threw] -> void
                                            {
                                              try
                                              {
