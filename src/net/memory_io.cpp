@@ -13,18 +13,17 @@
 #include "arude/net/memory_io.hpp"
 
 #include "arude/net/com_io.hpp"
+#include "arude/net/detail/shutdown_hooks.hpp"
 
 #include <asio/append.hpp>
 #include <asio/associated_cancellation_slot.hpp>
 #include <asio/buffer.hpp>
 #include <asio/cancellation_type.hpp>
 #include <asio/error.hpp>
-#include <asio/execution/context.hpp>
 #include <asio/execution/outstanding_work.hpp>
 #include <asio/execution_context.hpp>
 #include <asio/post.hpp>
 #include <asio/prefer.hpp>
-#include <asio/query.hpp>
 
 #include <algorithm>
 #include <array>
@@ -218,57 +217,6 @@ auto next_link_id = std::atomic<std::uint64_t>{0};
 
 } // namespace
 
-class memory_link;
-
-namespace
-{
-
-///
-/// Drops the operations waiting on memory links when their execution context shuts down.
-///
-/// Asio requires that destroying a context destroys every handler still
-/// waiting on it. A socket's waiting operations belong to the context's
-/// reactor and go with it; a memory link's belong to the link, so without this
-/// a handler that keeps its owner alive, as com_prot's do, would keep the link
-/// alive in turn, and neither would ever be freed.
-///
-class memory_service final : public asio::execution_context::service
-{
-public: // Constants
-  ///
-  /// The key Asio's service registry finds this service by.
-  ///
-  // Asio's registry keys on a static member by this name, and constructing it cannot throw.
-  // NOLINTNEXTLINE(readability-identifier-naming,fuchsia-statically-constructed-objects,cert-err58-cpp)
-  static inline auto id = asio::execution_context::id{};
-
-public: // Structors
-  ///
-  /// Registers with a context.
-  /// \param context The context.
-  ///
-  explicit memory_service(asio::execution_context& context);
-
-public: // Methods
-  ///
-  /// Remembers a link that has operations waiting on this context.
-  /// \param link The link.
-  ///
-  auto add(const std::weak_ptr<memory_link>& link) -> void;
-
-private: // Overrides
-  ///
-  /// Drops what every remembered link has waiting on this context.
-  ///
-  auto shutdown() -> void override;
-
-private: // Variables
-  std::mutex mutex_;
-  std::vector<std::weak_ptr<memory_link>> links_;
-};
-
-} // namespace
-
 ///
 /// The state two memory_io ends share: a pipe in each direction.
 /// pipes_[s] is what side s reads and side 1 - s writes. Everything is
@@ -392,8 +340,8 @@ private: // Methods
     -> void;
 
   ///
-  /// Registers this link with the service of an executor's context, once per context.
-  /// The lock must be held.
+  /// Registers this link with an executor's context, so that its shutdown drops
+  /// the operations waiting on it. The lock must be held.
   /// \param executor The executor.
   /// \return The context.
   ///
@@ -418,7 +366,7 @@ private: // Variables
   bool severed_ = false;
   std::uint64_t next_serial_ = 0;
   std::uint64_t id_ = next_link_id.fetch_add(1, std::memory_order_relaxed);
-  std::vector<asio::execution_context*> registered_;
+  shutdown_hooks hooks_;
 };
 
 ///
@@ -641,8 +589,7 @@ auto memory_link::abandon(const asio::execution_context& context) -> void
   auto dropped = std::vector<com_io::completion_handler_t>{};
   {
     const auto lock = std::scoped_lock{mutex_};
-    // Forgotten, so that a later context at the same address registers afresh.
-    std::erase(registered_, &context);
+    hooks_.forget(context);
     for(auto& p : pipes_)
     {
       if(p.reader && p.reader->context == &context)
@@ -663,13 +610,7 @@ auto memory_link::abandon(const asio::execution_context& context) -> void
 ///
 auto memory_link::register_with(const com_io::executor_type& executor) -> asio::execution_context*
 {
-  auto& context = asio::query(executor, asio::execution::context);
-  if(std::ranges::find(registered_, &context) == registered_.end())
-  {
-    registered_.push_back(&context);
-    asio::use_service<memory_service>(context).add(weak_from_this());
-  }
-  return &context;
+  return hooks_.enlist(executor, shared_from_this());
 }
 
 ///
@@ -803,40 +744,6 @@ auto memory_link::settle(pipe& p) -> void
     }
   }
   changed_.notify_all();
-}
-
-///
-///
-memory_service::memory_service(asio::execution_context& context)
-  : asio::execution_context::service{context}
-{
-}
-
-///
-///
-auto memory_service::add(const std::weak_ptr<memory_link>& link) -> void
-{
-  const auto lock = std::scoped_lock{mutex_};
-  std::erase_if(links_, [](const std::weak_ptr<memory_link>& known) -> bool { return known.expired(); });
-  links_.push_back(link);
-}
-
-///
-///
-auto memory_service::shutdown() -> void
-{
-  auto links = std::vector<std::weak_ptr<memory_link>>{};
-  {
-    const auto lock = std::scoped_lock{mutex_};
-    links.swap(links_);
-  }
-  for(const auto& weak : links)
-  {
-    if(const auto link = weak.lock())
-    {
-      link->abandon(context());
-    }
-  }
 }
 
 } // namespace arude::net::detail
