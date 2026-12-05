@@ -19,9 +19,12 @@
 #include <asio/buffer.hpp>
 #include <asio/cancellation_type.hpp>
 #include <asio/error.hpp>
+#include <asio/execution/context.hpp>
 #include <asio/execution/outstanding_work.hpp>
+#include <asio/execution_context.hpp>
 #include <asio/post.hpp>
 #include <asio/prefer.hpp>
+#include <asio/query.hpp>
 
 #include <algorithm>
 #include <array>
@@ -191,6 +194,8 @@ struct pending_op final
   // Tracks outstanding work, so the end's io_context keeps running while the
   // operation waits, as it would for a socket.
   com_io::executor_type executor;
+  // The context the operation belongs to, so that its shutdown can drop it.
+  asio::execution_context* context = nullptr;
   // Tells this operation apart from a later one on the same pipe, so that a
   // cancellation arriving late does not hit its successor.
   std::uint64_t serial = 0;
@@ -210,6 +215,57 @@ enum class op_kind : std::uint8_t
 ///
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a counter, by nature mutable and shared.
 auto next_link_id = std::atomic<std::uint64_t>{0};
+
+} // namespace
+
+class memory_link;
+
+namespace
+{
+
+///
+/// Drops the operations waiting on memory links when their execution context shuts down.
+///
+/// Asio requires that destroying a context destroys every handler still
+/// waiting on it. A socket's waiting operations belong to the context's
+/// reactor and go with it; a memory link's belong to the link, so without this
+/// a handler that keeps its owner alive, as com_prot's do, would keep the link
+/// alive in turn, and neither would ever be freed.
+///
+class memory_service final : public asio::execution_context::service
+{
+public: // Constants
+  ///
+  /// The key Asio's service registry finds this service by.
+  ///
+  // Asio's registry keys on a static member by this name, and constructing it cannot throw.
+  // NOLINTNEXTLINE(readability-identifier-naming,fuchsia-statically-constructed-objects,cert-err58-cpp)
+  static inline auto id = asio::execution_context::id{};
+
+public: // Structors
+  ///
+  /// Registers with a context.
+  /// \param context The context.
+  ///
+  explicit memory_service(asio::execution_context& context);
+
+public: // Methods
+  ///
+  /// Remembers a link that has operations waiting on this context.
+  /// \param link The link.
+  ///
+  auto add(const std::weak_ptr<memory_link>& link) -> void;
+
+private: // Overrides
+  ///
+  /// Drops what every remembered link has waiting on this context.
+  ///
+  auto shutdown() -> void override;
+
+private: // Variables
+  std::mutex mutex_;
+  std::vector<std::weak_ptr<memory_link>> links_;
+};
 
 } // namespace
 
@@ -285,6 +341,12 @@ public: // Methods
   ///
   auto sever() -> void;
 
+  ///
+  /// Drops, without calling them, the waiting operations of one context.
+  /// \param context The context shutting down.
+  ///
+  auto abandon(const asio::execution_context& context) -> void;
+
 private: // Typedefs
   using pending_read_t = pending_op<com_io::mutable_buffers_t>;
   using pending_write_t = pending_op<com_io::const_buffers_t>;
@@ -330,6 +392,14 @@ private: // Methods
     -> void;
 
   ///
+  /// Registers this link with the service of an executor's context, once per context.
+  /// The lock must be held.
+  /// \param executor The executor.
+  /// \return The context.
+  ///
+  auto register_with(const com_io::executor_type& executor) -> asio::execution_context*;
+
+  ///
   /// Ends one waiting operation with operation_aborted, if it is still the one meant.
   ///
   auto cancel_op(std::size_t side, op_kind kind, std::uint64_t serial) -> void;
@@ -348,6 +418,7 @@ private: // Variables
   bool severed_ = false;
   std::uint64_t next_serial_ = 0;
   std::uint64_t id_ = next_link_id.fetch_add(1, std::memory_order_relaxed);
+  std::vector<asio::execution_context*> registered_;
 };
 
 ///
@@ -472,11 +543,13 @@ auto memory_link::async_read_some(
   auto& p = pipes_.at(side);
   const auto serial = ++next_serial_;
   hook_cancellation(side, op_kind::read, serial, handler);
+  auto* const context = register_with(executor);
   p.reader.emplace(
     pending_read_t{
       .buffers = buffers,
       .handler = std::move(handler),
       .executor = asio::prefer(executor, asio::execution::outstanding_work_t::tracked),
+      .context = context,
       .serial = serial});
   settle(p);
 }
@@ -503,11 +576,13 @@ auto memory_link::async_write_some(
   auto& p = pipes_.at(1 - side);
   const auto serial = ++next_serial_;
   hook_cancellation(side, op_kind::write, serial, handler);
+  auto* const context = register_with(executor);
   p.writer.emplace(
     pending_write_t{
       .buffers = buffers,
       .handler = std::move(handler),
       .executor = asio::prefer(executor, asio::execution::outstanding_work_t::tracked),
+      .context = context,
       .serial = serial});
   settle(p);
 }
@@ -555,6 +630,46 @@ auto memory_link::sever() -> void
     p.ring.clear();
     settle(p);
   }
+}
+
+///
+///
+auto memory_link::abandon(const asio::execution_context& context) -> void
+{
+  // Moved out under the lock and destroyed after it: destroying a handler may
+  // destroy the end that owns it, whose dtor takes the lock again.
+  auto dropped = std::vector<com_io::completion_handler_t>{};
+  {
+    const auto lock = std::scoped_lock{mutex_};
+    // Forgotten, so that a later context at the same address registers afresh.
+    std::erase(registered_, &context);
+    for(auto& p : pipes_)
+    {
+      if(p.reader && p.reader->context == &context)
+      {
+        dropped.push_back(std::move(p.reader->handler));
+        p.reader.reset();
+      }
+      if(p.writer && p.writer->context == &context)
+      {
+        dropped.push_back(std::move(p.writer->handler));
+        p.writer.reset();
+      }
+    }
+  }
+}
+
+///
+///
+auto memory_link::register_with(const com_io::executor_type& executor) -> asio::execution_context*
+{
+  auto& context = asio::query(executor, asio::execution::context);
+  if(std::ranges::find(registered_, &context) == registered_.end())
+  {
+    registered_.push_back(&context);
+    asio::use_service<memory_service>(context).add(weak_from_this());
+  }
+  return &context;
 }
 
 ///
@@ -688,6 +803,40 @@ auto memory_link::settle(pipe& p) -> void
     }
   }
   changed_.notify_all();
+}
+
+///
+///
+memory_service::memory_service(asio::execution_context& context)
+  : asio::execution_context::service{context}
+{
+}
+
+///
+///
+auto memory_service::add(const std::weak_ptr<memory_link>& link) -> void
+{
+  const auto lock = std::scoped_lock{mutex_};
+  std::erase_if(links_, [](const std::weak_ptr<memory_link>& known) -> bool { return known.expired(); });
+  links_.push_back(link);
+}
+
+///
+///
+auto memory_service::shutdown() -> void
+{
+  auto links = std::vector<std::weak_ptr<memory_link>>{};
+  {
+    const auto lock = std::scoped_lock{mutex_};
+    links.swap(links_);
+  }
+  for(const auto& weak : links)
+  {
+    if(const auto link = weak.lock())
+    {
+      link->abandon(context());
+    }
+  }
 }
 
 } // namespace arude::net::detail
