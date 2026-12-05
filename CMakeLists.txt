@@ -128,11 +128,15 @@ endif()
 # unconditionally as magic_enum. It is header-only and nothing of it is
 # compiled here.
 #
-# It tracks the default branch rather than a release: the only release tag is
-# far older than the counting scopes this library uses, and the API is still
-# moving towards the standard. That makes a fresh fetch unreproducible. CPM
-# reuses a cached copy rather than fetching the branch again, so "newest" means
-# newest when the cache was filled; clear the cache entry to move it on.
+# Pinned to a release tag so that every fresh fetch gets the same source.
+# v0.11.0 is the first release with the counting scopes this library uses.
+# stdexec's API is still moving towards the standard, so a later tag can break
+# the build. To move the pin, change VERSION and GIT_TAG together, then build
+# and run the tests with every compiler CI uses. VERSION is part of CPM's cache
+# key, so a new one is fetched afresh instead of reusing the old tag's copy.
+# The CI caches are keyed on this file and move with it. If a needed fix exists
+# only on the default branch, pin a full commit SHA rather than the branch, and
+# set VERSION to the release it follows.
 set(STDEXEC_BUILD_TESTS OFF)
 set(STDEXEC_BUILD_EXAMPLES OFF)
 set(STDEXEC_INSTALL OFF)
@@ -140,7 +144,8 @@ set(STDEXEC_INSTALL OFF)
 CPMAddPackage(
   NAME stdexec
   GITHUB_REPOSITORY NVIDIA/stdexec
-  GIT_TAG main)
+  VERSION 0.11.0
+  GIT_TAG v0.11.0)
 
 # On Windows stdexec backs its parallel scheduler with the Windows thread pool,
 # which includes <windows.h> into every translation unit that includes
