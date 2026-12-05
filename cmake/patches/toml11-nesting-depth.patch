@@ -1,0 +1,193 @@
+toml11 4.4.0: refuse a document nested more than TOML11_MAX_NESTING_DEPTH (32)
+levels deep, rather than overflow the stack.
+
+The parser recurses once per array and inline table, a table header or dotted
+key builds one table per key, and the error recovery skips a bad value by
+recursing through it. A few kilobytes of `x = {y={y={...` crash the process
+with the default 8 MB stack, and a long dotted key does the same, so any file
+from an untrusted source could take the program down. toml11 has no limit of
+its own.
+
+A value's level is the length of its path from the top of the document. The
+parse context counts it: one per key of a dotted key or table header, one more
+for the element an array-table header makes, and one for the elements of an
+array. An inline table counts through its keys. Header keys are counted before
+any table is made. Past the limit the parser reports a syntax error, drops the
+errors that only follow from it, and ends the parse at once, so nothing
+recurses through the rest of the value. The limit is a macro so that every user
+of the header in a build sees the same one.
+
+Applied by CPMAddPackage in CMakeLists.txt; src/config/toml_backend.cpp refuses
+to build against a toml11 without it. Drop it if toml11 gains a limit of its own.
+
+--- a/include/toml11/context.hpp
++++ b/include/toml11/context.hpp
+@@ -4,8 +4,16 @@
+ #include "error_info.hpp"
+ #include "spec.hpp"
+ 
++#include <cstddef>
+ #include <vector>
+ 
++// Patched in by libarude: how many arrays and tables a document may nest. The
++// parser recurses once per level, so without a bound a short hostile file
++// overflows the stack.
++#ifndef TOML11_MAX_NESTING_DEPTH
++#define TOML11_MAX_NESTING_DEPTH 32
++#endif
++
+ namespace toml
+ {
+ namespace detail
+@@ -32,9 +40,33 @@
+ 
+     void report_error(error_info err)
+     {
++        // Patched in by libarude: once the parse has ended, an error is
++        // only reported where none is left, which is the final one, popped
++        // by a caller to pass on.
++        if(this->ended_ && ! this->errors_.empty()) {return;}
+         this->errors_.push_back(std::move(err));
+     }
+ 
++    // Patched in by libarude: reports the error that ends the parse. The
++    // errors reported after it only follow from it, so they are dropped.
++    void report_final_error(error_info err)
++    {
++        this->report_error(std::move(err));
++        this->ended_ = true;
++    }
++
++    // Patched in by libarude: counts the levels entered, and says whether
++    // the count is still within TOML11_MAX_NESTING_DEPTH.
++    bool enter(const std::size_t levels) noexcept
++    {
++        this->depth_ += levels;
++        return this->depth_ <= TOML11_MAX_NESTING_DEPTH;
++    }
++    void leave(const std::size_t levels) noexcept
++    {
++        this->depth_ -= levels;
++    }
++
+     error_info pop_last_error()
+     {
+         assert( ! errors_.empty());
+@@ -47,6 +79,30 @@
+ 
+     spec toml_spec_;
+     std::vector<error_info> errors_;
++    std::size_t depth_ = 0; // Patched in by libarude.
++    bool ended_ = false; // Patched in by libarude.
++};
++
++// Patched in by libarude: enters levels for as long as it lives.
++template<typename TypeConfig>
++class nesting_guard
++{
++  public:
++
++    nesting_guard(context<TypeConfig>& ctx, const std::size_t levels) noexcept
++        : ctx_(ctx), levels_(levels), within_(ctx.enter(levels))
++    {}
++    ~nesting_guard() noexcept {ctx_.leave(levels_);}
++    nesting_guard(const nesting_guard&) = delete;
++    nesting_guard& operator=(const nesting_guard&) = delete;
++
++    bool within_limit() const noexcept {return within_;}
++
++  private:
++
++    context<TypeConfig>& ctx_;
++    std::size_t levels_;
++    bool within_;
+ };
+ 
+ } // detail
+--- a/include/toml11/parser.hpp
++++ b/include/toml11/parser.hpp
+@@ -1759,6 +1759,21 @@
+ result<basic_value<TC>, error_info>
+ parse_value(location&, context<TC>& ctx);
+ 
++// Patched in by libarude: reports a value nested deeper than
++// TOML11_MAX_NESTING_DEPTH, and ends the parse by moving loc to the end.
++// Recovering instead would skip the rest of the value through skip_value(),
++// which recurses as deep as the value nests.
++template<typename TC>
++error_info make_nesting_error(location& loc, context<TC>& ctx)
++{
++    auto e = make_error_info("toml::parse: nested too deeply",
++        source_location(region(loc)), "more than " +
++        std::to_string(TOML11_MAX_NESTING_DEPTH) + " arrays and tables deep");
++    ctx.report_final_error(e);
++    loc.advance(loc.source()->size() - loc.get_location());
++    return e;
++}
++
+ template<typename TC>
+ result<std::pair<
+         std::pair<std::vector<typename basic_value<TC>::key_type>, region>,
+@@ -1784,6 +1799,13 @@
+         return err(std::move(e));
+     }
+ 
++    // Patched in by libarude: a dotted key nests one table per key.
++    const nesting_guard<TC> guard(ctx, key_res.unwrap().first.size());
++    if( ! guard.within_limit())
++    {
++        return err(make_nesting_error(loc, ctx));
++    }
++
+     auto v_res = parse_value(loc, ctx);
+     if(v_res.is_err())
+     {
+@@ -2978,7 +3000,14 @@
+         case value_t::local_datetime : {return parse_local_datetime (loc, ctx);}
+         case value_t::local_date     : {return parse_local_date     (loc, ctx);}
+         case value_t::local_time     : {return parse_local_time     (loc, ctx);}
+-        case value_t::array          : {return parse_array          (loc, ctx);}
++        // Patched in by libarude: the elements of an array are a level below
++        // it. An inline table is not counted here, as its keys are.
++        case value_t::array          :
++        {
++            const nesting_guard<TC> guard(ctx, 1);
++            if( ! guard.within_limit()) {return err(make_nesting_error(loc, ctx));}
++            return parse_array(loc, ctx);
++        }
+         case value_t::table          : {return parse_inline_table   (loc, ctx);}
+         default:
+         {
+@@ -3234,6 +3263,16 @@
+             auto key = std::move(std::get<0>(key_res.unwrap()));
+             auto reg = std::move(std::get<1>(key_res.unwrap()));
+ 
++            // Patched in by libarude: an array-table header nests one table
++            // per key and one for the element, all made before the body is
++            // parsed.
++            const nesting_guard<TC> guard(ctx, key.size() + 1);
++            if( ! guard.within_limit())
++            {
++                make_nesting_error(loc, ctx);
++                continue;
++            }
++
+             std::vector<std::string> com;
+             if(sp.has_value())
+             {
+@@ -3321,6 +3360,15 @@
+             auto key = std::move(std::get<0>(key_res.unwrap()));
+             auto reg = std::move(std::get<1>(key_res.unwrap()));
+ 
++            // Patched in by libarude: a table header nests one table per key,
++            // and the tables are made before the body is parsed.
++            const nesting_guard<TC> guard(ctx, key.size());
++            if( ! guard.within_limit())
++            {
++                make_nesting_error(loc, ctx);
++                continue;
++            }
++
+             std::vector<std::string> com;
+             if(sp.has_value())
+             {

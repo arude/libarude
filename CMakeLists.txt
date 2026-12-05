@@ -54,7 +54,7 @@ arude_find_stacktrace_library(ARUDE_STACKTRACE_LIBRARY ${ARUDE_CXX_STANDARD})
 # why it is an option with a PUBLIC definition rather than a macro a consumer
 # defines for itself. A consumer that defines it anyway, against a library
 # built without it, fails to link the configuration support; see
-# arude/config/common.hpp.
+# arude/config/config_error.hpp.
 option(ARUDE_EXCEPTION_RUNTIME_ERROR_BASE "Derive arude exceptions from std::runtime_error" OFF)
 
 # ---- Signal default thread policy ----
@@ -161,30 +161,20 @@ endif()
 # ---- Configuration support ----
 
 # Configuration support is part of libarude rather than an extra, so the option
-# is a way of declining it and not a way of asking for it. Off means the two
+# is a way of declining it and not a way of asking for it. Off means the four
 # dependencies below are never downloaded, arude/config.hpp is not reachable,
 # and nothing else changes.
-option(ARUDE_NO_CONFIG "Build without the TOML configuration support" OFF)
+option(ARUDE_NO_CONFIG "Build without the configuration support" OFF)
 
 if(NOT ARUDE_NO_CONFIG)
-  # reflect-cpp compiles one translation unit per serialization format it
-  # supports, each with its own third-party parser behind it. TOML is the only
-  # format libarude uses, so it is the only one asked for; the others would be
-  # dependencies bought and never used. JSON is switched off explicitly because
-  # it is the format reflect-cpp enables by default.
-  set(REFLECTCPP_TOML ON)
+  # reflect-cpp does the reflection only, through rfl::Generic; none of its
+  # serialization formats is built, because each would bring a parser of its
+  # own that drops comments. JSON is switched off explicitly because it is the
+  # format reflect-cpp enables by default.
   set(REFLECTCPP_JSON OFF)
   set(REFLECTCPP_BUILD_SHARED OFF)
   set(REFLECTCPP_BUILD_TESTS OFF)
   set(REFLECTCPP_BUILD_BENCHMARKS OFF)
-
-  # reflect-cpp does not vendor toml++. Its CMakeLists calls find_package for it
-  # and then links tomlplusplus::tomlplusplus, so without one supplied here the
-  # generate step fails on a target that does not exist. find_package is guarded
-  # with "if(NOT TARGET tomlplusplus)", which is the hook for a parent project
-  # to bring its own — so this has to be added before reflect-cpp, not after.
-  # The version is what reflect-cpp 0.23.0 asks for in its vcpkg manifest.
-  CPMAddPackage("gh:marzer/tomlplusplus@3.4.0")
 
   # Patched so that MSVC can read a struct at all; the patch says why.
   #
@@ -202,12 +192,47 @@ if(NOT ARUDE_NO_CONFIG)
     UPDATE_DISCONNECTED YES
     PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/reflect-cpp-view-t-msvc.patch")
 
+  # The parsed file is held in one of these three, chosen because each keeps
+  # the comments of what it parses. They are included by src/config alone and
+  # never by a header, so they are private dependencies. toml11 is header-only,
+  # and patched to refuse a file nested too deeply to parse without overflowing
+  # the stack; the patch says why, and UPDATE_DISCONNECTED is there for the
+  # reason given for reflect-cpp above. EXCLUDE_FROM_ALL and SYSTEM are what the
+  # one-line form implies, so its headers' warnings stay out of ours.
+  CPMAddPackage(
+    NAME toml11
+    GITHUB_REPOSITORY ToruNiina/toml11
+    VERSION 4.4.0
+    EXCLUDE_FROM_ALL YES
+    SYSTEM YES
+    UPDATE_DISCONNECTED YES
+    PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/toml11-nesting-depth.patch")
+  CPMAddPackage(
+    NAME pugixml
+    GITHUB_REPOSITORY zeux/pugixml
+    VERSION 1.16
+    OPTIONS "PUGIXML_BUILD_TESTS OFF"
+  )
+  CPMAddPackage(
+    NAME jsoncpp
+    GITHUB_REPOSITORY open-source-parsers/jsoncpp
+    VERSION 1.9.8
+    GIT_TAG 1.9.8
+    OPTIONS "JSONCPP_WITH_TESTS OFF"
+            "JSONCPP_WITH_POST_BUILD_UNITTEST OFF"
+            "JSONCPP_WITH_PKGCONFIG_SUPPORT OFF"
+            "JSONCPP_WITH_CMAKE_PACKAGE OFF"
+            "BUILD_SHARED_LIBS OFF"
+            "BUILD_STATIC_LIBS ON"
+            "BUILD_OBJECT_LIBS OFF"
+  )
+
   # Built at our standard for the same reason Catch2 is; see the comment there.
   #
   # Position independent because src/config is compiled into this library and
-  # calls into reflect-cpp, so a shared build of libarude links reflect-cpp's
-  # static archive into a shared object, which needs position independent code.
-  foreach(config_target IN ITEMS reflectcpp)
+  # calls into these, so a shared build of libarude links their static
+  # archives into a shared object, which needs position independent code.
+  foreach(config_target IN ITEMS reflectcpp pugixml-static jsoncpp_static)
     if(TARGET ${config_target})
       set_target_properties(${config_target} PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
                                                         CXX_STANDARD_REQUIRED ON
@@ -215,43 +240,6 @@ if(NOT ARUDE_NO_CONFIG)
                                                         POSITION_INDEPENDENT_CODE ON)
     endif()
   endforeach()
-endif()
-
-# ---- HTTPS transport ----
-
-# Positive, and off, where ARUDE_NO_CONFIG is negative and on. The polarity
-# follows the default rather than the other way round: configuration is part of
-# the library and is declined, while the HTTPS transport is asked for.
-#
-# It is asked for because it is the one thing here CPM cannot deliver whole.
-# cpp-httplib is a header and fetches like everything else, but TLS is not: it
-# needs OpenSSL, mbedTLS or wolfSSL on the machine, and a consumer reading its
-# configuration from a file — or from an EEPROM of its own — should not have to
-# find one.
-option(ARUDE_HTTPS "Build the HTTPS configuration transport" OFF)
-
-if(ARUDE_HTTPS AND ARUDE_NO_CONFIG)
-  message(
-    FATAL_ERROR
-      "libarude: ARUDE_HTTPS is a transport for the configuration support, which ARUDE_NO_CONFIG has switched off. "
-      "Turn one of the two around."
-  )
-endif()
-
-if(ARUDE_HTTPS)
-  # cpp-httplib finds the TLS backend itself and puts both the library and the
-  # CPPHTTPLIB_*_SUPPORT define on its own target, so nothing here has to name
-  # OpenSSL. Swapping the backend is HTTPLIB_REQUIRE_MBEDTLS or
-  # HTTPLIB_REQUIRE_WOLFSSL in place of this line; the transport's test, which
-  # makes its certificate through the OpenSSL API, is then left out.
-  set(HTTPLIB_REQUIRE_OPENSSL ON)
-  CPMAddPackage("gh:yhirose/cpp-httplib@0.51.0")
-
-  if(TARGET httplib)
-    set_target_properties(httplib PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
-                                             CXX_STANDARD_REQUIRED ON
-                                             CXX_EXTENSIONS OFF)
-  endif()
 endif()
 
 # ---- Networking ----
@@ -301,17 +289,11 @@ file(GLOB_RECURSE headers CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/include
 file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 
 # src/config holds the definitions behind arude/config/, which include
-# reflect-cpp's and toml++'s headers. With the configuration support declined
-# neither was fetched, so none of it can compile, and nothing would call it.
+# reflect-cpp's headers and those of the three document libraries. With the
+# configuration support declined none of them was fetched, so none of it can
+# compile, and nothing would call it.
 if(ARUDE_NO_CONFIG)
   list(FILTER sources EXCLUDE REGEX "/src/config/")
-endif()
-
-# The HTTPS transport's definitions include cpp-httplib, which is only fetched
-# when the transport was asked for, and its header refuses to compile without
-# ARUDE_HTTPS.
-if(NOT ARUDE_HTTPS)
-  list(FILTER sources EXCLUDE REGEX "/src/config/transport_https\\.cpp$")
 endif()
 
 # ---- Create library ----
@@ -367,9 +349,11 @@ target_link_libraries(${PROJECT_NAME} PUBLIC magic_enum::magic_enum)
 target_link_libraries(${PROJECT_NAME} PUBLIC STDEXEC::stdexec)
 
 # PUBLIC for the same reason: the headers in arude/config/ include reflect-cpp's,
-# so a consumer compiles them itself and links what they compile. toml++ is named
-# beside it rather than left to arrive through reflect-cpp's own link, because
-# libarude includes it directly: the TOML machinery parses into a toml::table.
+# and a section type is reflected in the consumer's own code when it calls
+# document::get() or set(). The three document libraries are PRIVATE: only
+# src/config includes them, and arude/config/detail/backend.hpp exists to keep
+# them out of every header. CMake still links them into a consumer of the
+# static library, as link-only dependencies.
 #
 # The definition goes the same way round as the option: defined only when the
 # support was declined, so a consumer who builds against these headers without
@@ -377,7 +361,8 @@ target_link_libraries(${PROJECT_NAME} PUBLIC STDEXEC::stdexec)
 if(ARUDE_NO_CONFIG)
   target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_NO_CONFIG)
 else()
-  target_link_libraries(${PROJECT_NAME} PUBLIC reflectcpp tomlplusplus::tomlplusplus)
+  target_link_libraries(${PROJECT_NAME} PUBLIC reflectcpp)
+  target_link_libraries(${PROJECT_NAME} PRIVATE toml11::toml11 pugixml::pugixml jsoncpp_static)
 endif()
 
 # PUBLIC, so the library and its consumers are built with the same exception
@@ -390,15 +375,6 @@ endif()
 # policy; see the option above.
 if(ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
   target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT)
-endif()
-
-# PUBLIC again: arude/config/transport_https.hpp includes httplib.h, so a
-# consumer of that header compiles it and needs the TLS backend behind it. The
-# definition is what makes the header reachable at all — it refuses to compile
-# without it, rather than going quiet and leaving the transport unregistered.
-if(ARUDE_HTTPS)
-  target_link_libraries(${PROJECT_NAME} PUBLIC httplib::httplib)
-  target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_HTTPS)
 endif()
 
 # PRIVATE, unlike the dependencies above: spdlog is the back end behind
@@ -510,14 +486,6 @@ if(BUILD_TESTING)
     list(FILTER test_sources EXCLUDE REGEX "/test/configuration/")
   endif()
 
-  # The HTTPS transport is not built at all unless it was asked for, and its
-  # test runs TLS servers against it through cpp-httplib and makes their
-  # certificate through the OpenSSL API, so it needs both the transport and
-  # the OpenSSL backend.
-  if(NOT ARUDE_HTTPS OR NOT HTTPLIB_REQUIRE_OPENSSL)
-    list(FILTER test_sources EXCLUDE REGEX "/test/configuration/test_transport_https\\.cpp$")
-  endif()
-
   # test/net covers the networking, whose Asio is not fetched at all when it
   # was declined.
   if(ARUDE_NO_NET)
@@ -623,15 +591,12 @@ if(BUILD_TESTING)
   # the /GR CMake puts in CMAKE_CXX_FLAGS; the later option wins, as intended.
   add_executable(${PROJECT_NAME}_test_type_key_no_rtti test/config/test_type_key_no_rtti.cpp)
 
-  # The configuration support also builds without RTTI, so a config_file over
-  # the in-memory transport loads, migrates and stores in that build too. The
-  # helper lives under test/configuration/, which the ARUDE_NO_CONFIG filter
-  # drops from the main binary, so its source is named here rather than globbed.
+  # The configuration support's headers also compile without RTTI, so a
+  # document reads, upgrades and writes a section in that build too. The
+  # section types are reflected in this translation unit, which is where the
+  # RTTI-free branch of reflect-cpp is instantiated.
   if(NOT ARUDE_NO_CONFIG)
-    target_sources(
-      ${PROJECT_NAME}_test_type_key_no_rtti
-      PRIVATE test/config/test_config_no_rtti.cpp test/configuration/helpers/memory_transport.cpp
-    )
+    target_sources(${PROJECT_NAME}_test_type_key_no_rtti PRIVATE test/config/test_config_no_rtti.cpp)
   endif()
   set_target_properties(${PROJECT_NAME}_test_type_key_no_rtti
                         PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
@@ -670,6 +635,23 @@ if(BUILD_TESTING)
     )
     catch_discover_tests(${PROJECT_NAME}_test_module)
   endif()
+endif()
+
+# ---- Configuration examples ----
+
+# Reading and writing configurations: a TOML file, XML in memory, and a section
+# from an https:// address; see examples/config/README.md. After the tests,
+# because each example also runs as one. Off by default: the HTTPS example
+# fetches Asio and needs OpenSSL, which the library itself does not use.
+option(ARUDE_BUILD_CONFIG_EXAMPLES "Build the configuration examples (HTTPS fetches Asio, needs OpenSSL)" OFF)
+
+if(ARUDE_BUILD_CONFIG_EXAMPLES AND ARUDE_NO_CONFIG)
+  message(FATAL_ERROR "libarude: ARUDE_BUILD_CONFIG_EXAMPLES needs the configuration support, "
+                      "which ARUDE_NO_CONFIG has switched off.")
+endif()
+
+if(ARUDE_BUILD_CONFIG_EXAMPLES)
+  add_subdirectory(examples/config)
 endif()
 
 # ---- Benchmarks ----

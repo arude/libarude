@@ -13,7 +13,8 @@
 /// includes the configuration support. Every consumer of arude/log.hpp pays for
 /// this header being reachable, so it carries the shape of the configuration
 /// and the spdlog-facing back end stays in src/log.cpp. That also lets the
-/// whole struct be stored as TOML through arude::config without an adapter.
+/// whole struct be stored as a section of an arude::config::document without
+/// an adapter.
 ///
 #pragma once
 
@@ -88,7 +89,7 @@ struct log_record
 ///
 /// Passive data: no invariant, no ownership beyond the members, and no spdlog.
 /// The callback itself is not part of the configuration because it cannot be
-/// written to TOML; see arude::detail::log_callback().
+/// written to a file; see arude::detail::log_callback().
 ///
 struct log_config
 {
@@ -310,9 +311,10 @@ struct log_config
   };
 
   ///
-  /// The version this configuration type is, for arude::config.
+  /// The version this configuration type is stored at, which makes it an
+  /// arude::config::section_c.
   ///
-  static constexpr auto config_version = std::uint32_t{1};
+  static constexpr auto version = std::uint32_t{1};
 
   ///
   /// Default level for every channel, before any channel_level override.
@@ -339,8 +341,8 @@ struct log_config
 
   ///
   /// The console sink, if one is wanted. Present by default, so the default
-  /// configuration logs to stderr. A TOML table that omits it reads as absent,
-  /// as any missing std::optional does.
+  /// configuration logs to stderr. A stored section that omits it reads as
+  /// absent, as any missing std::optional does.
   ///
   std::optional<console_sink> console = console_sink{};
 
