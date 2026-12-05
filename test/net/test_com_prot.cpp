@@ -23,10 +23,12 @@
 #include <asio/ip/tcp.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -57,8 +59,30 @@ enum class msg : arude::net::message_id_t
 ///
 /// A client and a host on one context, linked by a memory pair.
 ///
+// A struct, not a class: it is the bundle every scenario reaches into, and
+// keeps no invariant of its own beyond what its members keep.
 struct linked_pair final
 {
+  ///
+  /// Makes both ends, idle.
+  ///
+  linked_pair(const arude::net::com_prot_config& client_config, const arude::net::com_prot_config& host_config);
+
+  ///
+  /// Links them over a fresh memory pair and starts a handshake.
+  ///
+  auto link(std::size_t capacity = arude::net::memory_io::default_capacity) -> void;
+
+  ///
+  /// Links them and waits until both are connected.
+  ///
+  auto connect(std::size_t capacity = arude::net::memory_io::default_capacity) -> void;
+
+  ///
+  /// Says whether both ends are in a state.
+  ///
+  [[nodiscard]] auto both(com_state state) const -> bool;
+
   asio::io_context context;
   arude::net::com_prot client;
   arude::net::com_prot host;
@@ -66,47 +90,43 @@ struct linked_pair final
   recorder host_events;
   arude::net::memory_io* client_io = nullptr;
   arude::net::memory_io* host_io = nullptr;
-
-  ///
-  /// Makes both ends, idle.
-  ///
-  linked_pair(const arude::net::com_prot_config& client_config, const arude::net::com_prot_config& host_config)
-    : client{context.get_executor(), client_config}
-    , host{context.get_executor(), host_config}
-    , client_events{client, {1, 2, 3, 4}}
-    , host_events{host, {1, 2, 3, 4}}
-  {
-  }
-
-  ///
-  /// Links them over a fresh memory pair and starts a handshake.
-  ///
-  auto link(const std::size_t capacity = arude::net::memory_io::default_capacity) -> void
-  {
-    auto [a, b] = arude::net::memory_io::make_pair(context.get_executor(), capacity);
-    client_io = a.get();
-    host_io = b.get();
-    host.host(std::move(b));
-    client.connect(std::move(a));
-  }
-
-  ///
-  /// Links them and waits until both are connected.
-  ///
-  auto connect(const std::size_t capacity = arude::net::memory_io::default_capacity) -> void
-  {
-    link(capacity);
-    REQUIRE(run_until(context, [this] -> bool { return both(com_state::connected); }));
-  }
-
-  ///
-  /// Says whether both ends are in a state.
-  ///
-  [[nodiscard]] auto both(const com_state state) const -> bool
-  {
-    return client.state() == state && host.state() == state;
-  }
 };
+
+///
+///
+linked_pair::linked_pair(const arude::net::com_prot_config& client_config, const arude::net::com_prot_config& host_config)
+  : client{context.get_executor(), client_config}
+  , host{context.get_executor(), host_config}
+  , client_events{client, {1, 2, 3, 4}}
+  , host_events{host, {1, 2, 3, 4}}
+{
+}
+
+///
+///
+auto linked_pair::link(const std::size_t capacity) -> void
+{
+  auto [a, b] = arude::net::memory_io::make_pair(context.get_executor(), capacity);
+  client_io = a.get();
+  host_io = b.get();
+  host.host(std::move(b));
+  client.connect(std::move(a));
+}
+
+///
+///
+auto linked_pair::connect(const std::size_t capacity) -> void
+{
+  link(capacity);
+  REQUIRE(run_until(context, [this] -> bool { return both(com_state::connected); }));
+}
+
+///
+///
+auto linked_pair::both(const com_state state) const -> bool
+{
+  return client.state() == state && host.state() == state;
+}
 
 ///
 /// A configuration small enough to make frames and timers easy to exercise.
@@ -683,6 +703,42 @@ SCENARIO("com_prot refuses what it cannot do", "[net][com_prot]")
     {
       CHECK_THROWS_AS(prot.host(std::move(c)), arude::exception<>);
       CHECK_THROWS_AS(prot.connect(std::move(d)), arude::exception<>);
+    }
+  }
+}
+
+SCENARIO("closing waits for what is queued, unless told not to", "[net][com_prot]")
+{
+  auto config = arude::net::com_prot_config{};
+  config.window = 4096;
+  auto pair = linked_pair{config, {}};
+  pair.connect();
+  for(auto n = std::uint32_t{0}; n < 50; ++n)
+  {
+    pair.client.send(msg::data, numbered(n, 2000));
+  }
+
+  WHEN("the client closes with flushing")
+  {
+    pair.client.close();
+
+    THEN("everything arrives before the session ends")
+    {
+      REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.both(com_state::closed); }));
+      CHECK(pair.host_events.message_count() == 50);
+    }
+  }
+
+  WHEN("a flushing close is overtaken by an immediate one")
+  {
+    pair.client.close();
+    pair.client.close(arude::net::close_reason::going_away, false);
+
+    THEN("the session ends at once, with the second reason")
+    {
+      REQUIRE(run_until(pair.context, [&pair] -> bool { return !pair.host_events.closed().empty(); }));
+      CHECK(pair.host_events.closed().front().reason == arude::net::close_reason::going_away);
+      CHECK(pair.host_events.message_count() < 50);
     }
   }
 }
