@@ -397,8 +397,16 @@ target_link_libraries(${PROJECT_NAME} PUBLIC magic_enum::magic_enum)
 # through that formatter would make std::format of a std::filesystem::perms, or
 # of any uint8_t enum naming 0x80, a compile error. Without it such a value
 # formats as its integer, as before 0.10.
+#
+# Compiler-specific reflection is forced, so magic_enum never switches to C++26
+# standard reflection on its own. libarude builds as C++23 while a consumer may
+# build as C++26, and the two back ends can disagree about an enumeration's
+# count, names and range; the same inline entities compiled both ways in one
+# program would be an ODR violation no linker reports. Revisit once libarude
+# itself targets C++26.
 target_compile_definitions(
   ${PROJECT_NAME} PUBLIC MAGIC_ENUM_NO_AUTO_IS_FLAGS MAGIC_ENUM_NO_CHECK_OUT_OF_RANGE
+                         MAGIC_ENUM_FORCE_COMPILER_SPECIFIC_REFLECTION
 )
 
 # PUBLIC for the same reason again: the headers in arude/exec/ are senders and

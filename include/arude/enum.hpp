@@ -29,10 +29,12 @@
 /// names a value just past either end, but through the formatter below that
 /// reaches every enum in the program, std::filesystem::perms among them, so the
 /// libarude target turns the check off with MAGIC_ENUM_NO_CHECK_OUT_OF_RANGE, a
-/// PUBLIC compile definition. None of this applies where the compiler offers
-/// C++26 standard reflection, which magic_enum then uses on its own: it sees
-/// every declared enumerator, has no range, and names an alias by the
-/// enumerator declared first.
+/// PUBLIC compile definition. All of this holds even where the compiler offers
+/// C++26 standard reflection, which would see every declared enumerator and
+/// have no range: the target also defines
+/// MAGIC_ENUM_FORCE_COMPILER_SPECIFIC_REFLECTION, so a consumer built as C++26
+/// reflects the same way as libarude, built as C++23, rather than compiling
+/// the same inline entities two ways.
 ///
 /// Including this header also makes every enumeration formattable, through the
 /// std::formatter that magic_enum_format.hpp declares for any enum. That is a
