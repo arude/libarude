@@ -14,6 +14,7 @@
 #include "arude/net/com_prot.hpp"
 #include "arude/net/com_prot_types.hpp"
 #include "arude/net/detail/com_frame.hpp"
+#include "arude/net/detail/crc.hpp"
 #include "arude/net/memory_io.hpp"
 #include "test/net/com_prot_harness.hpp"
 
@@ -54,75 +55,60 @@ public: // Structors
   ///
   /// Starts the context and makes the com_prot, idle.
   ///
-  explicit wire_fixture(const arude::net::com_prot_config& config = quiet())
-    : prot_{context_.get_executor(), config}
-    , events_{prot_, {2}}
-    , ends_{arude::net::memory_io::make_pair(context_.get_executor())}
-    , peer_{*ends_.second}
-    , runner_{[this] -> void { context_.run(); }}
-  {
-  }
+  explicit wire_fixture(const arude::net::com_prot_config& config = quiet());
 
   ///
   /// Severs the link so a blocked raw read returns, then stops the context.
   ///
-  ~wire_fixture()
-  {
-    ends_.second->sever();
-    work_.reset();
-    prot_.close(close_reason::normal, false);
-    wait_until([this] -> bool { return prot_.state() == com_state::closed || prot_.state() == com_state::idle; }, 3s);
-    context_.stop();
-    runner_.join();
-  }
+  ~wire_fixture();
 
   wire_fixture(const wire_fixture&) = delete;
   wire_fixture(wire_fixture&&) = delete;
+
+public: // Operators
   auto operator=(const wire_fixture&) -> wire_fixture& = delete;
   auto operator=(wire_fixture&&) -> wire_fixture& = delete;
 
+public: // Methods
   ///
   /// A configuration without keepalives or the body CRC, so frames are predictable.
   ///
-  static auto quiet() -> arude::net::com_prot_config
-  {
-    auto config = arude::net::com_prot_config{};
-    config.keepalive = 0ms;
-    config.body_crc = false;
-    config.handshake_timeout = 2s;
-    // The raw peer never closes its end after a CLOSE, so waiting for it is
-    // only ever this long.
-    config.close_timeout = 50ms;
-    return config;
-  }
+  static auto quiet() -> arude::net::com_prot_config;
 
   ///
   /// Makes the com_prot a client over the link.
   ///
-  auto connect() -> void { prot_.connect(std::move(ends_.first)); }
+  auto connect() -> void;
 
   ///
   /// Makes the com_prot a host over the link.
   ///
-  auto host() -> void { prot_.host(std::move(ends_.first)); }
+  auto host() -> void;
 
-  [[nodiscard]] auto prot() -> arude::net::com_prot& { return prot_; }
+  ///
+  /// Returns the com_prot under test.
+  ///
+  [[nodiscard]] auto prot() -> arude::net::com_prot&;
 
-  [[nodiscard]] auto events() -> recorder& { return events_; }
+  ///
+  /// Returns what the com_prot reported.
+  ///
+  [[nodiscard]] auto events() -> recorder&;
 
-  [[nodiscard]] auto peer() -> com_prot_test::raw_peer& { return peer_; }
+  ///
+  /// Returns the raw peer on the other end.
+  ///
+  [[nodiscard]] auto peer() -> com_prot_test::raw_peer&;
+
+  ///
+  /// Closes the raw end, as a peer hanging up would.
+  ///
+  auto close_peer() const -> void;
 
   ///
   /// Waits for the session to close and returns how.
   ///
-  auto closed_reason() -> std::optional<close_reason>
-  {
-    if(!wait_until([this] -> bool { return !events_.closed().empty(); }))
-    {
-      return std::nullopt;
-    }
-    return events_.closed().front().reason;
-  }
+  auto closed_reason() -> std::optional<close_reason>;
 
 private: // Variables
   asio::io_context context_;
@@ -133,6 +119,96 @@ private: // Variables
   com_prot_test::raw_peer peer_;
   std::thread runner_;
 };
+
+///
+///
+wire_fixture::wire_fixture(const arude::net::com_prot_config& config)
+  : prot_{context_.get_executor(), config}
+  , events_{prot_, {2}}
+  , ends_{arude::net::memory_io::make_pair(context_.get_executor())}
+  , peer_{*ends_.second}
+  , runner_{[this] -> void { context_.run(); }}
+{
+}
+
+///
+///
+wire_fixture::~wire_fixture()
+{
+  ends_.second->sever();
+  work_.reset();
+  prot_.close(close_reason::normal, false);
+  wait_until([this] -> bool { return prot_.state() == com_state::closed || prot_.state() == com_state::idle; }, 3s);
+  context_.stop();
+  runner_.join();
+}
+
+///
+///
+auto wire_fixture::quiet() -> arude::net::com_prot_config
+{
+  auto config = arude::net::com_prot_config{};
+  config.keepalive = 0ms;
+  config.body_crc = false;
+  config.handshake_timeout = 2s;
+  // The raw peer never closes its end after a CLOSE, so waiting for it is
+  // only ever this long.
+  config.close_timeout = 50ms;
+  return config;
+}
+
+///
+///
+auto wire_fixture::connect() -> void
+{
+  prot_.connect(std::move(ends_.first));
+}
+
+///
+///
+auto wire_fixture::host() -> void
+{
+  prot_.host(std::move(ends_.first));
+}
+
+///
+///
+auto wire_fixture::prot() -> arude::net::com_prot&
+{
+  return prot_;
+}
+
+///
+///
+auto wire_fixture::events() -> recorder&
+{
+  return events_;
+}
+
+///
+///
+auto wire_fixture::peer() -> com_prot_test::raw_peer&
+{
+  return peer_;
+}
+
+///
+///
+auto wire_fixture::close_peer() const -> void
+{
+  ends_.second->close();
+}
+
+///
+///
+auto wire_fixture::closed_reason() -> std::optional<close_reason>
+{
+  if(!wait_until([this] -> bool { return !events_.closed().empty(); }))
+  {
+    return std::nullopt;
+  }
+  return events_.closed().front().reason;
+}
 
 ///
 /// Bytes of an integer, for payloads written by hand.
@@ -599,6 +675,150 @@ SCENARIO("a silent peer is detected by keepalive", "[net][com_prot][wire]")
     {
       CHECK(fixture.peer().read_control(d::control_type::ping));
       CHECK(fixture.closed_reason() == close_reason::link_lost);
+    }
+  }
+}
+
+SCENARIO("a handshake fails on what is not a proper answer", "[net][com_prot][wire]")
+{
+  WHEN("the host hangs up after reading the HELLO")
+  {
+    auto fixture = wire_fixture{};
+    fixture.connect();
+    REQUIRE(fixture.peer().read_control(d::control_type::hello));
+    fixture.close_peer();
+
+    THEN("the client gives up as handshake_failed")
+    {
+      CHECK(fixture.closed_reason() == close_reason::handshake_failed);
+    }
+  }
+
+  WHEN("the host answers with some other control frame")
+  {
+    auto fixture = wire_fixture{};
+    fixture.connect();
+    REQUIRE(fixture.peer().read_control(d::control_type::hello));
+    fixture.peer().write(d::encode_frame(d::ack_frame{}, 0));
+
+    THEN("the client gives up as handshake_failed")
+    {
+      CHECK(fixture.closed_reason() == close_reason::handshake_failed);
+    }
+  }
+
+  WHEN("a client's HELLO announces a frame limit below the minimum")
+  {
+    auto fixture = wire_fixture{};
+    fixture.host();
+    fixture.peer().write(d::encode_frame(d::hello_frame{.max_frame = 10}));
+
+    THEN("the host gives up as handshake_failed")
+    {
+      CHECK(fixture.closed_reason() == close_reason::handshake_failed);
+    }
+  }
+}
+
+SCENARIO("every control frame too short for its type is a protocol error", "[net][com_prot][wire]")
+{
+  for(const auto type : {d::control_type::ping, d::control_type::pong, d::control_type::close, d::control_type::error})
+  {
+    auto fixture = wire_fixture{};
+    fixture.connect();
+    REQUIRE(fixture.peer().accept_client());
+    REQUIRE(wait_until([&fixture] -> bool { return fixture.prot().state() == com_state::connected; }));
+    INFO("control type " << static_cast<int>(type));
+    fixture.peer().write(
+      d::encode_header({.length = d::header_size, .control = true, .id = static_cast<std::uint16_t>(type)}));
+    CHECK(fixture.closed_reason() == close_reason::protocol_error);
+  }
+}
+
+SCENARIO("a session with the body CRC checks every message", "[net][com_prot][wire]")
+{
+  auto config = wire_fixture::quiet();
+  config.body_crc = true;
+  auto fixture = wire_fixture{config};
+  fixture.connect();
+  REQUIRE(fixture.peer().accept_client(d::capability_body_crc));
+  REQUIRE(wait_until([&fixture] -> bool { return fixture.prot().state() == com_state::connected; }));
+  const auto body = numbered(7);
+
+  WHEN("a message carries the right CRC")
+  {
+    auto payload = body;
+    const auto crc = u32_bytes(d::crc32c::of(body));
+    payload.insert(payload.end(), crc.begin(), crc.end());
+    fixture.peer().write_data({.id = 2}, payload);
+
+    THEN("it is delivered without the trailer")
+    {
+      REQUIRE(wait_until([&fixture] -> bool { return fixture.events().message_count() == 1; }));
+      CHECK(fixture.events().messages().front().body == body);
+    }
+  }
+
+  WHEN("a message carries the wrong CRC")
+  {
+    auto payload = body;
+    const auto crc = u32_bytes(d::crc32c::of(body) ^ 1U);
+    payload.insert(payload.end(), crc.begin(), crc.end());
+    fixture.peer().write_data({.id = 2}, payload);
+
+    THEN("it is a protocol error")
+    {
+      CHECK(fixture.closed_reason() == close_reason::protocol_error);
+      CHECK(fixture.events().message_count() == 0);
+    }
+  }
+
+  WHEN("a last frame is too short to hold a CRC")
+  {
+    fixture.peer().write_data({.id = 2}, std::array{std::byte{1}, std::byte{2}});
+
+    THEN("it is a protocol error")
+    {
+      CHECK(fixture.closed_reason() == close_reason::protocol_error);
+    }
+  }
+
+  WHEN("the session sends a message")
+  {
+    fixture.prot().send(arude::net::message_id_t{5}, body);
+
+    THEN("its last frame ends with the CRC of the body")
+    {
+      auto frame = fixture.peer().read_frame();
+      while(frame && frame->header.control)
+      {
+        frame = fixture.peer().read_frame();
+      }
+      REQUIRE(frame);
+      REQUIRE(frame->payload.size() == body.size() + d::crc_trailer_size);
+      CHECK(d::decode_u32(std::span{frame->payload}.last<4>()) == d::crc32c::of(body));
+    }
+  }
+}
+
+SCENARIO("a flushing close gives up on a peer that never acknowledges", "[net][com_prot][wire]")
+{
+  auto fixture = wire_fixture{};
+  fixture.connect();
+  REQUIRE(fixture.peer().accept_client());
+  REQUIRE(wait_until([&fixture] -> bool { return fixture.prot().state() == com_state::connected; }));
+
+  WHEN("a message is sent and the session closed with flushing")
+  {
+    fixture.prot().send(arude::net::message_id_t{5}, numbered(1));
+    fixture.prot().close();
+
+    THEN("after the close timeout the CLOSE goes out anyway")
+    {
+      const auto close = fixture.peer().read_control(d::control_type::close);
+      REQUIRE(close);
+      CHECK(d::parse_close(close->payload)->reason == static_cast<std::uint8_t>(close_reason::normal));
+      CHECK(fixture.closed_reason() == close_reason::normal);
     }
   }
 }

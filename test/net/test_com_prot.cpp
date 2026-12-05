@@ -707,6 +707,127 @@ SCENARIO("com_prot refuses what it cannot do", "[net][com_prot]")
   }
 }
 
+SCENARIO("a reliable channel that overflows ends the session rather than lose a message", "[net][com_prot]")
+{
+  auto config = arude::net::com_prot_config{};
+  config.channels.at(0).max_queued_bytes = 100;
+  auto pair = linked_pair{config, {}};
+
+  WHEN("more is queued than the channel holds")
+  {
+    pair.client.send(msg::data, numbered(1, 60));
+    pair.client.send(msg::data, numbered(2, 60));
+
+    THEN("the session closes as queue_overflow")
+    {
+      REQUIRE(run_until(pair.context, [&pair] -> bool { return !pair.client_events.closed().empty(); }));
+      CHECK(pair.client_events.closed().front().reason == arude::net::close_reason::queue_overflow);
+    }
+  }
+}
+
+SCENARIO("a message larger than the peer accepts is dropped by the sender", "[net][com_prot]")
+{
+  auto host_config = arude::net::com_prot_config{};
+  host_config.max_message = 100;
+  auto pair = linked_pair{{}, host_config};
+  pair.connect();
+
+  WHEN("the client sends one too large, then one that fits")
+  {
+    pair.client.send(msg::data, numbered(1, 200));
+    pair.client.send(msg::data, numbered(2, 100));
+
+    THEN("the first is dropped as too_large and the second arrives")
+    {
+      REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.host_events.message_count() == 1; }));
+      CHECK(pair.host_events.numbers() == std::vector<std::uint32_t>{2});
+      REQUIRE(run_until(pair.context, [&pair] -> bool { return !pair.client_events.dropped().empty(); }));
+      CHECK(pair.client_events.dropped().front().reason == arude::net::drop_reason::too_large);
+      CHECK(pair.both(com_state::connected));
+    }
+  }
+}
+
+SCENARIO("handlers may throw, and may destroy their own com_prot", "[net][com_prot]")
+{
+  auto context = asio::io_context{};
+  auto host = arude::net::com_prot{context.get_executor()};
+  auto client = std::make_unique<arude::net::com_prot>(context.get_executor());
+  auto host_events = recorder{host, {2}};
+  auto [a, b] = arude::net::memory_io::make_pair(context.get_executor());
+  host.host(std::move(b));
+  client->connect(std::move(a));
+  REQUIRE(run_until(context, [&] -> bool { return host.state() == com_state::connected; }));
+
+  WHEN("a handler throws")
+  {
+    host.on_message(
+      msg::ping, [](const arude::net::received_message&) -> void { throw std::runtime_error{"handler failure"}; });
+    client->send(msg::ping, numbered(1));
+    client->send(msg::data, numbered(2));
+
+    THEN("the exception goes no further, and the next message is delivered")
+    {
+      REQUIRE(run_until(context, [&] -> bool { return host_events.message_count() == 1; }));
+      CHECK(host_events.numbers() == std::vector<std::uint32_t>{2});
+    }
+  }
+
+  WHEN("a handler destroys the com_prot it belongs to")
+  {
+    auto calls = 0;
+    client->on_message(
+      msg::data,
+      [&client, &calls](const arude::net::received_message&) -> void
+      {
+        ++calls;
+        client.reset();
+      });
+    host.send(msg::data, numbered(1));
+    host.send(msg::data, numbered(2));
+
+    THEN("it returns, nothing more is delivered, and the host hears the client go")
+    {
+      REQUIRE(run_until(context, [&] -> bool { return !host_events.closed().empty(); }));
+      CHECK(calls == 1);
+      CHECK(client == nullptr);
+      CHECK(host_events.closed().front().reason == arude::net::close_reason::going_away);
+    }
+  }
+}
+
+SCENARIO("a burst of messages is delivered in order across handler turns", "[net][com_prot]")
+{
+  auto io = asio::io_context{};
+  auto handlers = asio::io_context{};
+  auto client = arude::net::com_prot{io.get_executor()};
+  auto host = arude::net::com_prot{io.get_executor(), handlers.get_executor()};
+  auto host_events = recorder{host, {2}};
+  auto [a, b] = arude::net::memory_io::make_pair(io.get_executor());
+  host.host(std::move(b));
+  client.connect(std::move(a));
+  REQUIRE(run_until(io, [&] -> bool { return client.state() == com_state::connected; }));
+
+  WHEN("two hundred messages arrive before the handler executor runs")
+  {
+    static constexpr auto count = std::uint32_t{200};
+    for(auto n = std::uint32_t{0}; n < count; ++n)
+    {
+      client.send(msg::data, numbered(n));
+    }
+    REQUIRE(run_until(io, [&] -> bool { return host.stats().messages_received == count; }));
+
+    THEN("they all arrive, in order, once it runs")
+    {
+      REQUIRE(run_until(handlers, [&] -> bool { return host_events.message_count() == count; }));
+      const auto numbers = host_events.numbers();
+      CHECK(std::ranges::is_sorted(numbers));
+      CHECK(numbers.back() == count - 1);
+    }
+  }
+}
+
 SCENARIO("closing waits for what is queued, unless told not to", "[net][com_prot]")
 {
   auto config = arude::net::com_prot_config{};
@@ -739,6 +860,54 @@ SCENARIO("closing waits for what is queued, unless told not to", "[net][com_prot
       REQUIRE(run_until(pair.context, [&pair] -> bool { return !pair.host_events.closed().empty(); }));
       CHECK(pair.host_events.closed().front().reason == arude::net::close_reason::going_away);
       CHECK(pair.host_events.message_count() < 50);
+    }
+  }
+}
+
+SCENARIO("a host closed before any client arrives just ends", "[net][com_prot]")
+{
+  auto pair = linked_pair{{}, {}};
+  auto [a, b] = arude::net::memory_io::make_pair(pair.context.get_executor());
+  pair.host.host(std::move(b));
+  REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.host.state() == com_state::handshaking; }));
+  pair.host.close();
+
+  THEN("it is closed, and the transport with it")
+  {
+    REQUIRE(run_until(pair.context, [&pair] -> bool { return !pair.host_events.closed().empty(); }));
+    CHECK(pair.host.state() == com_state::closed);
+    CHECK(pair.host_events.closed().front().reason == arude::net::close_reason::normal);
+  }
+}
+
+SCENARIO("a resume that fails leaves the session suspended for another try", "[net][com_prot]")
+{
+  auto pair = linked_pair{{}, {}};
+  pair.connect();
+  pair.client.send(msg::data, numbered(1));
+  REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.host_events.message_count() == 1; }));
+  pair.client_io->sever();
+  REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.both(com_state::suspended); }));
+
+  WHEN("the client reconnects to something that hangs up at once, and then to the host")
+  {
+    auto [dead, far] = arude::net::memory_io::make_pair(pair.context.get_executor());
+    far->close();
+    pair.client.connect(std::move(dead));
+    REQUIRE(run_until(
+      pair.context,
+      [&pair] -> bool
+      {
+        return pair.client_events.states().back() == com_state::suspended && pair.client_events.states().size() >= 5;
+      }));
+    pair.client.send(msg::data, numbered(2));
+    pair.link();
+
+    THEN("the second attempt resumes the session")
+    {
+      REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.host_events.message_count() == 2; }));
+      CHECK(pair.host_events.numbers() == std::vector<std::uint32_t>{1, 2});
+      CHECK(pair.client_events.connected() == std::vector{false, true});
     }
   }
 }
