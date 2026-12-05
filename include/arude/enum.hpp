@@ -29,7 +29,10 @@
 /// names a value just past either end, but through the formatter below that
 /// reaches every enum in the program, std::filesystem::perms among them, so the
 /// libarude target turns the check off with MAGIC_ENUM_NO_CHECK_OUT_OF_RANGE, a
-/// PUBLIC compile definition.
+/// PUBLIC compile definition. None of this applies where the compiler offers
+/// C++26 standard reflection, which magic_enum then uses on its own: it sees
+/// every declared enumerator, has no range, and names an alias by the
+/// enumerator declared first.
 ///
 /// Including this header also makes every enumeration formattable, through the
 /// std::formatter that magic_enum_format.hpp declares for any enum. That is a
@@ -70,7 +73,7 @@
 /// | Name | Purpose |
 /// | ---- | ------- |
 /// | [case_insensitive][cast] | Predicate for the name-matching enum_cast and enum_contains. |
-/// | [enum_cast][cast] | Converts an integer or a name to the value, empty if it is not one. |
+/// | [enum_cast][cast] | Converts an integer or a name to the value; empty if none matches or it does not fit. |
 /// | [enum_contains][contains] | Whether a value, integer, or name denotes a declared enumerator. |
 /// | [enum_count][count] | Number of enumerators in the enumeration. |
 /// | [enum_entries][entries] | The enumerators paired with their names, by underlying value. |
@@ -166,7 +169,9 @@ using magic_enum::bitwise_operators::operator~;
 /// ordinary, which is what the conventions ask of exceptions.
 ///
 /// \tparam E Enumeration to convert to.
-/// \param value Underlying integer of the wanted enumerator.
+/// \param value Underlying integer of the wanted enumerator. An argument of a
+///        wider type is converted to it at the call, before any check, where
+///        enum_cast would reject one that does not fit.
 /// \param loc Call site carried by the exception. Defaulted; pass nothing.
 /// \return The enumerator of E whose underlying value is value.
 /// \throws arude::exception If E has no such enumerator, or has one that
