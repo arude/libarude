@@ -73,14 +73,6 @@ jobs:
             cxx: clang++
             module: ON
             no_config: ON
-          # The only row building the HTTPS transport and its test, which runs
-          # TLS servers on 127.0.0.1. cpp-httplib is fetched like everything
-          # else, but the OpenSSL it builds against has to be on the runner.
-          - name: Linux / Clang / HTTPS
-            id: linux-clang-https
-            os: ubuntu-latest
-            cxx: clang++
-            https: ON
           - name: Windows / MSVC
             id: windows-msvc
             os: windows-latest
@@ -110,9 +102,9 @@ jobs:
       # change to one starts a new cache; restore-keys still hands that run the
       # last one, so only what changed is downloaded.
       #
-      # One cache per row: the rows fetch different sets, the HTTPS row
-      # cpp-httplib and the no-config row neither reflect-cpp nor toml++, and a
-      # key shared between them would keep whichever row saved first. Each row
+      # One cache per row: the rows fetch different sets, the no-config row
+      # none of the configuration support's four dependencies, and a key
+      # shared between them would keep whichever row saved first. Each row
       # has an id for this, since a key cannot hold the comma in the module
       # row's name, and an index would hand rows each other's caches if they
       # were ever reordered.
@@ -127,14 +119,6 @@ jobs:
       # generator sets it up itself, Ninja does not.
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
-
-      # The headers and the libraries to link, not just the runtime the image
-      # already has. Asked for by name, so a runner image that drops it, or
-      # one that has it already, makes no difference.
-      - if: matrix.https == 'ON'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libssl-dev
 
       - name: Configure
         shell: bash
@@ -151,9 +135,6 @@ jobs:
           fi
           if [ -n "${{ matrix.no_config }}" ]; then
             args+=(-DARUDE_NO_CONFIG=${{ matrix.no_config }})
-          fi
-          if [ -n "${{ matrix.https }}" ]; then
-            args+=(-DARUDE_HTTPS=${{ matrix.https }})
           fi
           cmake "${args[@]}"
 

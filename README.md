@@ -13,108 +13,121 @@ A utility and helper library for C++ projects.
 
 ## Configuration
 
-`arude/config.hpp` keeps a C++ struct in a TOML file. The struct is a plain
-aggregate that states its version once, as `config_version`; a member wrapped
-in `arude::config::versioned<>` is versioned on its own.
+`arude/config.hpp` keeps several independent sections in one TOML, JSON or XML
+file. Each section is a plain aggregate with a version of its own, and a
+program reads and writes only the sections it knows: every other section, and
+the comments, stay as they are.
 
 ```cpp
 #include "arude/config.hpp"
 
-struct network_config
+struct network_v1
 {
-  static constexpr auto config_version = arude::config::version_t{1};
-  std::string host = "localhost";
-  std::uint16_t port = 8080;
+  static constexpr auto version = std::uint32_t{1};
+  std::uint16_t port = 0;
 };
 
-struct app_config
+struct network_v2
 {
-  static constexpr auto config_version = arude::config::version_t{1};
-  std::string name = "demo";
-  std::chrono::sys_seconds started{};
-  arude::config::versioned<network_config> network;
+  using previous_t = network_v1;
+  static constexpr auto version = std::uint32_t{2};
+  static auto upgrade(const network_v1& old) -> network_v2;
+
+  std::uint16_t port = 0;
+  std::string host;
 };
 
-auto file = arude::config::config_file<app_config, arude::config::transport_file>{
-  arude::config::transport_file{"app.toml"}};
-
-file.load();                                      // One read, one parse, the whole struct.
-auto network = file.member(&app_config::network); // Hand a subsystem one member.
-auto value = network.get();
-value.port = 8443;
-network.set(value);
-file.store();                                     // Replaces the file in one step.
+auto file = arude::config::document::load("app.toml", arude::config::if_missing::create);
+auto network = file.get_or_default<network_v2>("network"); // Upgrades version 1.
+network.port = 8080;
+file.set("network", network); // Only [network] changes.
+file.save();                  // Back to app.toml: a temporary file, renamed over it.
 ```
 
 ```toml
-name = "demo"
-started = 2026-01-02T03:04:05Z
-version = 1
+# Owned by another program, and left alone.
+[camera]
+version = 5
+mask = 0xff
 
 [network]
-host = "example.org"
-port = 8443
-version = 1
+version = 2
+port = 8080
+host = ""
 ```
 
-- **The version key.** The `version` key in each table is libarude's, written
-  from `config_version` and taken out of the table again before the rest is
-  read, so the struct has no member for it. A struct that declares a data
-  member called `version` does not satisfy `arude::config::configuration_c`
-  and fails to compile, as the member would collide with the key.
-- **Versions.** When a type changes, add a new type for the new version that
-  names the old one as `previous_t`, and an `upgrade()` from the old one; see
-  `arude/config/migration.hpp`. `load()` migrates an older file, and refuses
-  one written by a newer build.
-- **Missing parts.** Every field is required, unless it is a `std::optional`,
-  which reads as `std::nullopt` when it is missing — even where the member has
-  an initialiser. A missing file is an error too, unless `load_policy::create`
-  is given, in which case the root is the struct's default. `create` does
-  nothing for a file that is there.
-- **What a store keeps.** The file is written from the struct, so keys and
-  tables the struct does not declare, and comments, are not kept. `store()`
-  refuses to write over data a newer build wrote, root or member, and replaces
-  anything else this build cannot read, a broken hand-edit included;
-  `overwrite()` writes over newer data on purpose.
-- **Dates and times.** TOML's four date and time types read and write as
-  `std::chrono::sys_time`, `local_time`, `year_month_day` and `hh_mm_ss`.
-- **Transports.** `transport_file`, and `transport_https` with
-  `-DARUDE_HTTPS=ON`. `to_toml()` and `from_toml()` work on text directly.
+- **Sections.** A section type is any aggregate with
+  `static constexpr std::uint32_t version`; see `arude/config/section.hpp`.
+  The version is written into the section as a field named `version`, so the
+  type must not have a data member of that name.
+- **Versions.** An upgradable type names the version before it as `previous_t`
+  and converts from it with a static `upgrade()`. The chain can be as long as
+  needed. `get()` throws if the stored version is newer than the type, or older
+  than its chain reaches, and `set()` refuses to replace a newer section.
+- **Writing for an older program.** A type that also converts back with a
+  static `downgrade(const T&) -> previous_t` can be written as an older
+  version on purpose: `file.set_as<network_v1>("network", network)` steps down
+  the chain and stores version 1, replacing a section at any version up to
+  the value's own. What the older version has no field for is lost, and comes
+  back as `upgrade()` fills it in. An older program can never read a newer
+  section by itself; the newer program has to write one it understands.
+- **Fields.** Every field is required unless it is a `std::optional`. Enums are
+  written by name.
+- **One struct per file.** A document made, parsed or loaded with
+  `part_mode::single` holds one struct, its `version` and fields at the top
+  level, read and written by the members that take no section name:
+  `file.get<network_v2>()`, `file.set(network)`. Calling a member of the other
+  mode throws, rather than guessing what was meant.
+- **Errors.** Every error is an `arude::config::exception_t` carrying a
+  `config_error`: `not_found`, `io_error`, `invalid_payload`,
+  `invalid_version`, `unsupported_format` or `wrong_part_mode`.
+- **Without files.** `document::parse()` takes text or bytes, and
+  `to_string()` and `to_bytes()` give them back, for storage that is not a
+  file: an EEPROM, a network, a buffer. The document is the cache in between;
+  rewriting a part with the value it holds changes no byte, so comparing
+  `to_bytes()` with what was read says whether there is anything to write.
+  `test/configuration/test_in_memory.cpp` shows such a connector.
+
+What each format keeps when a section is rewritten:
+
+| | TOML (toml11) | JSON (JsonCpp) | XML (pugixml) |
+| --- | --- | --- | --- |
+| Comments in untouched sections | Yes | Yes | Yes |
+| Comments on keys kept in a rewritten section | Yes | Yes | Yes |
+| Key order | Yes | No, sorted by name | Yes |
+| Trailing comment position | Moves above its line | Yes | Not applicable |
+| Comment at the end of a table or file | Lost | May move | Yes |
+| Other | Dates, hex numbers, quote style | 15 significant digits | Attributes ignored |
+
+Comments are not standard JSON, so other tools may reject a commented JSON
+file. JSON writes a double with at most 15 significant digits, so a computed
+value such as `0.1 + 0.2` reads back rounded; TOML and XML write every double
+exactly. In XML, sections are children of the root element, fields are child
+elements, and an array is an element whose children are all `<item>`.
+
+What a format cannot hold, `set()` refuses with `invalid_payload` and leaves
+the document as it was: an empty `std::optional` inside an array in TOML or
+XML, a name XML cannot use as an element, and in every format an unsigned
+value above the largest `std::int64_t`. `save()` through a symbolic link
+writes the file it links to.
+
+A file nested more than 32 levels deep is refused with `invalid_payload` when
+it is parsed, so a hostile file cannot overflow the stack. A section is level
+1, and each field or array element one level below what holds it. `set()`
+refuses a section that would nest that deep, so a saved file always loads.
+toml11 has no limit of its own, so a patch in `cmake/patches/` adds this one.
+
+Not covered: locking between processes, so two processes saving the same file
+can lose each other's changes; and nested section names.
 
 ### reflect-cpp
 
-The struct conversion is reflect-cpp's, pinned at 0.23.0 with toml++ 3.4.0 in
-`CMakeLists.txt`, with one patch in `cmake/patches/` that lets MSVC read a
-struct at all. libarude builds on more than its public API: it specialises
-`rfl::parsing::Parser` for `versioned<>`, `rfl::TaggedUnion`, enumerations,
-durations, and dates and times; replaces the internal `rfl::parsing::MapReader`;
-derives its TOML reader and writer from reflect-cpp's, hiding the reader's
-`read_array()` over the internal `VectorReader`, `ArrayReader` and
-`TupleReader`; and names `rfl::internal`, and the enchantum copy reflect-cpp
-bundles, in a few places. Those are reflect-cpp's implementation, so treat a
-reflect-cpp upgrade as a change of its own: bump the version and run the whole
-suite, the `test/configuration/test_toml_*` files above all.
-
-One of its limits shows through: a configuration that contains a
-`versioned<>` member or an `rfl::TaggedUnion` anywhere cannot also contain a
-`std::variant`, an `rfl::Variant` or an `rfl::Result` anywhere, at any depth,
-because reflect-cpp takes the first alternative that parses; that is a
-compile error that says so, and an `rfl::TaggedUnion` is the way to have a
-choice in a versioned configuration. Give each alternative an explicit
-`rfl::Literal` tag field; one tagged by its type name has no field for the
-tag, so `reject_unknown_fields` refuses it. A tag that names no alternative is
-taken for one a newer build added: the load is refused, and `store()` does
-not write over it.
-The check cannot see into a class read through a custom
-`rfl::parsing::Parser` specialisation, so a variant hidden in one is not
-refused.
-
-```cpp
-struct circle { rfl::Literal<"circle"> kind; arude::config::versioned<shape_v2> shape; };
-struct square { rfl::Literal<"square"> kind; std::int32_t side = 0; };
-
-rfl::TaggedUnion<"kind", circle, square> outline = square{};
-```
+The struct conversion is reflect-cpp's, pinned at 0.23.0 in `CMakeLists.txt`,
+with one patch in `cmake/patches/` that lets MSVC read a struct at all. Only
+its reflection is used, through `rfl::Generic`: none of its formats is built.
+`arude/config/detail/codec.hpp` derives a reader from `rfl::generic::Reader`
+that range-checks integers and parses the text scalars of XML, so treat a
+reflect-cpp upgrade as a change of its own and run the `[config]` tests.
 
 ## Signals and slots
 
@@ -152,12 +165,18 @@ Requires CMake 4.2 or newer, Ninja, and a C++23-capable compiler — Clang 21 is
 what the project is developed against. The first configure downloads
 [magic_enum](https://github.com/Neargye/magic_enum),
 [spdlog](https://github.com/gabime/spdlog),
-[reflect-cpp](https://github.com/getml/reflect-cpp) and Catch2 through
+[reflect-cpp](https://github.com/getml/reflect-cpp),
+[toml11](https://github.com/ToruNiina/toml11),
+[pugixml](https://github.com/zeux/pugixml),
+[JsonCpp](https://github.com/open-source-parsers/jsoncpp) and Catch2 through
 [CPM](https://github.com/cpm-cmake/CPM.cmake), so it needs network access; later
-ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp.
+ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp, toml11, pugixml and
+JsonCpp.
 
-Of those, only Catch2 is test-only. magic_enum and spdlog are MIT licensed, and
-reflect-cpp comes with the configuration support. magic_enum and reflect-cpp
+Of those, only Catch2 is test-only. magic_enum, spdlog, reflect-cpp, toml11,
+pugixml and JsonCpp are MIT licensed, and the last four come with the
+configuration support. toml11, pugixml and JsonCpp are compiled into libarude
+and no header includes them, as with spdlog below. magic_enum and reflect-cpp
 are part of the library's interface, so a consumer of the enum helpers or of
 `arude/config.hpp` gets their headers on its include path. spdlog is not: it
 is the back end behind the logging, compiled into libarude and linked into a
@@ -243,8 +262,8 @@ speed mid-run; results will be noisy.
 | `ARUDE_CXX_STANDARD` | `26`, or `23` if the compiler cannot do 26 | Language standard |
 | `BUILD_TESTING` | `ON` | `OFF` skips the Catch2 download and the test target |
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
-| `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp download, and with it `arude/config.hpp` |
-| `ARUDE_HTTPS` | `OFF` | `ON` adds the HTTPS configuration transport: downloads cpp-httplib and needs a TLS backend on the machine |
+| `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp, toml11, pugixml and JsonCpp downloads, and with them `arude/config.hpp` |
+| `ARUDE_BUILD_CONFIG_EXAMPLES` | `OFF` | `ON` builds `examples/config`: a TOML file, XML in memory, and an https:// address. The last fetches Asio and needs OpenSSL 3 installed, and is left out without it |
 | `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |
 | `ARUDE_ENABLE_COVERAGE` | `OFF` | Adds `--coverage` instrumentation, for the coverage job |
 | `CMAKE_BUILD_TYPE` | — | `Debug` or `Release` |

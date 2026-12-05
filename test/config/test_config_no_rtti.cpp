@@ -8,54 +8,97 @@
 ///
 
 // Built into the executable without RTTI, beside test_type_key_no_rtti.cpp,
-// against a library that was built with it. A config_file over the in-memory
-// transport loads, migrates and stores in that build, so the configuration
-// support needs no RTTI of its own either.
+// against a library that was built with it. The section types are reflected
+// here, so reflect-cpp's templates are instantiated without RTTI, and a
+// document reads, upgrades and writes them in that build.
 
 #include "arude/config.hpp"
-#include "test/configuration/helpers/memory_transport.hpp"
-#include "test/helpers/config_test_v2.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <span>
+#include <cstdint>
 #include <string>
 
 #if (defined __cpp_rtti) || (defined __GXX_RTTI) || (defined _CPP_RTTI)
   #error "test_config_no_rtti.cpp must be built without RTTI; CMakeLists.txt passes -fno-rtti or /GR-."
 #endif // #if (defined __cpp_rtti) || (defined __GXX_RTTI) || (defined _CPP_RTTI)
 
-SCENARIO("a config_file loads, migrates and stores without RTTI", "[config][config_file][no_rtti]")
+namespace config_no_rtti_test
 {
-  GIVEN("a file whose source holds version 1, over the in-memory transport")
+
+///
+/// The first version of a section.
+///
+struct app_v1
+{
+  ///
+  /// The version this type is stored at.
+  ///
+  static constexpr auto version = std::uint32_t{1};
+
+  ///
+  /// A name.
+  ///
+  std::string name;
+};
+
+///
+/// The second version, upgraded from the first.
+///
+struct app_v2
+{
+  ///
+  /// The version before this one.
+  ///
+  using previous_t = app_v1;
+
+  ///
+  /// The version this type is stored at.
+  ///
+  static constexpr auto version = std::uint32_t{2};
+
+  ///
+  /// \param old The first version.
+  /// \return The same section as the second version.
+  ///
+  static auto upgrade(const app_v1& old) -> app_v2 { return {.name = old.name, .retries = 3}; }
+
+  ///
+  /// A name.
+  ///
+  std::string name;
+
+  ///
+  /// How often to retry, new in this version.
+  ///
+  std::int32_t retries = 0;
+};
+
+} // namespace config_no_rtti_test
+
+SCENARIO("a document reads, upgrades and writes a section without RTTI", "[config][document][no_rtti]")
+{
+  GIVEN("a document holding the section at version 1")
   {
-    auto store = config_test::memory_transport::store_t{};
-    store["app"] = arude::config::as_bytes(
-      std::string{"version = 1\n"
-                  "name = \"without rtti\"\n"
-                  "retries = 7\n"
-                  "secret = \"\"\n"});
+    auto file =
+      arude::config::document::parse("[app]\nversion = 1\nname = \"without rtti\"\n", arude::config::file_format::toml);
 
-    auto file = arude::config::config_file<test_helpers::config_test_t, config_test::memory_transport>{
-      config_test::memory_transport{"app", store}
-    };
-
-    WHEN("it is loaded")
+    WHEN("it is read as version 2")
     {
-      file.load();
+      const auto app = file.get<config_no_rtti_test::app_v2>("app");
 
-      THEN("the root is migrated to the current version")
+      THEN("it is upgraded")
       {
-        REQUIRE(file.get().name == "without rtti");
-        REQUIRE(file.get().endpoint == test_helpers::config_test_t{}.endpoint);
+        REQUIRE(app.name == "without rtti");
+        REQUIRE(app.retries == 3);
       }
 
-      THEN("a store writes the migrated root back")
+      THEN("writing it back stores version 2")
       {
-        file.store();
+        file.set("app", app);
 
-        REQUIRE(store.contains("app"));
-        REQUIRE(arude::config::as_text(store.at("app")).contains("version = 2"));
+        REQUIRE(file.version("app") == 2);
+        REQUIRE(file.to_string().contains("retries = 3"));
       }
     }
   }
