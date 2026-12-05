@@ -17,14 +17,19 @@
 ///
 /// Reflection has a range. magic_enum only sees enumerators whose underlying
 /// values fall in [MAGIC_ENUM_RANGE_MIN, MAGIC_ENUM_RANGE_MAX], -128 to 127 by
-/// default; anything outside is invisible to every function here. Widen it with
-/// a magic_enum::customize::enum_range specialization for the one enum that
-/// needs it, which is a specialization of magic_enum's template and so has to
-/// be written in magic_enum's namespace rather than this one. Do not widen it
-/// by defining the macro in a header: a translation unit that reached
-/// magic_enum first would compile a different range into the same inline
-/// entities, which is an ODR violation no linker reports. If it must be global,
-/// set it as a compile definition on the libarude target.
+/// default; anything outside is invisible to every function here, and formats
+/// as its integer. Widen it with a magic_enum::customize::enum_range
+/// specialization for the one enum that needs it, which is a specialization of
+/// magic_enum's template and so has to be written in magic_enum's namespace
+/// rather than this one. Do not widen it by defining the range macros in a
+/// header: a translation unit that reached magic_enum first would compile a
+/// different range into the same inline entities, which is an ODR violation no
+/// linker reports. If it must be global, set it as a compile definition on the
+/// libarude target. magic_enum would also fail to compile an enumeration that
+/// names a value just past either end, but through the formatter below that
+/// reaches every enum in the program, std::filesystem::perms among them, so the
+/// libarude target turns the check off with MAGIC_ENUM_NO_CHECK_OUT_OF_RANGE, a
+/// PUBLIC compile definition.
 ///
 /// Including this header also makes every enumeration formattable, through the
 /// std::formatter that magic_enum_format.hpp declares for any enum. That is a

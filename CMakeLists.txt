@@ -391,7 +391,15 @@ target_link_libraries(${PROJECT_NAME} PUBLIC magic_enum::magic_enum)
 # the detection, and flags stay opt-in per enum, as they were before 0.10.
 # PUBLIC because magic_enum requires its options to match in every translation
 # unit, the module's included; arude/enum.hpp explains the opt-in.
-target_compile_definitions(${PROJECT_NAME} PUBLIC MAGIC_ENUM_NO_AUTO_IS_FLAGS)
+#
+# The range check goes for the same reason. It fails to compile an enumeration
+# that names a value just past either end of the reflection range, which
+# through that formatter would make std::format of a std::filesystem::perms, or
+# of any uint8_t enum naming 0x80, a compile error. Without it such a value
+# formats as its integer, as before 0.10.
+target_compile_definitions(
+  ${PROJECT_NAME} PUBLIC MAGIC_ENUM_NO_AUTO_IS_FLAGS MAGIC_ENUM_NO_CHECK_OUT_OF_RANGE
+)
 
 # PUBLIC for the same reason again: the headers in arude/exec/ are senders and
 # schedulers, which are templates a consumer instantiates. The target also

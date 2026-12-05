@@ -17,6 +17,7 @@
 
 #include <charconv>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <string_view>
 #include <tuple>
@@ -90,6 +91,16 @@ enum class option : std::uint8_t
   none = 0,
   verbose = 1U << 0U,
   quiet = 1U << 1U
+};
+
+///
+/// Names a value one past the default reflection range, which magic_enum's
+/// range check would refuse to compile.
+///
+enum class level : std::uint8_t
+{
+  low = 1,
+  high = 0x80
 };
 
 } // namespace enum_test
@@ -385,6 +396,30 @@ SCENARIO("flags are opt-in", "[enum]")
     {
       STATIC_REQUIRE(arude::enum_count<option>() == 3);
       REQUIRE(std::format("{}", option::verbose | option::quiet) == "verbose|quiet");
+    }
+  }
+}
+
+// That these compile is the test: with the range check on, each is a
+// static_assert failure inside magic_enum.
+SCENARIO("an enumerator outside the reflection range formats as its integer", "[enum]")
+{
+  GIVEN("an enumeration naming a value just past the range")
+  {
+    THEN("the value inside the range formats by name, the one outside by number")
+    {
+      REQUIRE(std::format("{}", enum_test::level::low) == "low");
+      REQUIRE(std::format("{}", enum_test::level::high) == "128");
+    }
+  }
+
+  // owner_write is 0200 by the standard, one past the default range.
+  GIVEN("std::filesystem::perms")
+  {
+    THEN("it still formats")
+    {
+      REQUIRE(std::format("{}", std::filesystem::perms::others_exec) == "others_exec");
+      REQUIRE(std::format("{}", std::filesystem::perms::owner_write) == "128");
     }
   }
 }
