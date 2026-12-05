@@ -741,7 +741,7 @@ if(ARUDE_BUILD_BENCHMARKS)
   set(BENCHMARK_ENABLE_TESTING OFF)
   set(BENCHMARK_ENABLE_GTEST_TESTS OFF)
   set(BENCHMARK_ENABLE_INSTALL OFF)
-  CPMAddPackage("gh:google/benchmark@1.9.5")
+  CPMAddPackage("gh:google/benchmark@1.10.0")
 
   file(GLOB_RECURSE benchmark_sources CONFIGURE_DEPENDS
        "${CMAKE_CURRENT_SOURCE_DIR}/benchmark/*.cpp")
