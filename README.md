@@ -462,7 +462,9 @@ host.accept(std::make_unique<an::socket_io>(std::move(accepted_socket)));
   for a one-shot tool and an asynchronous half for a service, both meeting
   Asio's stream requirements. `socket_io` covers TCP and local sockets as one
   type; `memory_io` links two components in one process, and is what the tests
-  run over. A serial line or USB pipe is another `com_io`.
+  run over. `threaded_io` carries a device whose library only blocks, a USB
+  pipe through libusb or an FTDI chip through D2XX, as
+  [docs/blocking_device.md](docs/blocking_device.md) describes.
 - **Messages.** An id names the handler, and one of eight channels the
   priority: a large transfer on a low channel never holds up a command on a
   high one. A message may carry a deadline, so a command delayed by an outage
@@ -474,9 +476,10 @@ host.accept(std::make_unique<an::socket_io>(std::move(accepted_socket)));
   delivered twice. `com_host` routes a reconnecting client to its session even
   while it still looks connected, so a vanished client never leaves the host
   "in use".
-- **Threads.** Nothing starts a thread. Everything runs as a strand over the
-  executor given, and handlers run one at a time on a handler executor of the
-  caller's choosing.
+- **Threads.** Only `threaded_io` starts threads, one per direction for its
+  device's blocking calls. Everything else runs as a strand over the executor
+  given, and handlers run one at a time on a handler executor of the caller's
+  choosing.
 
 ## Building
 
