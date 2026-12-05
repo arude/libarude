@@ -238,7 +238,7 @@ TEST_CASE("an error names the section it is about", "[config][document]")
   {
     CHECK(error.data() == arude::config::config_error::invalid_version);
     CHECK(error.str().contains("'other'"));
-    CHECK(error.str().contains("7"));
+    CHECK(error.str().contains('7'));
   }
 }
 

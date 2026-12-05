@@ -131,7 +131,7 @@ SCENARIO("enum_cast_throw converts an underlying integer", "[enum]")
       catch(const arude::exception_base& ex)
       {
         REQUIRE(ex.str().contains("65"));
-        REQUIRE(!ex.str().contains("A"));
+        REQUIRE(!ex.str().contains('A'));
       }
     }
   }
