@@ -14,10 +14,10 @@
 #include "arude/net/com_prot.hpp"
 
 #include "arude/exception.hpp"
-#include "arude/exception_report.hpp"
 #include "arude/log.hpp"
 #include "arude/net/com_io.hpp"
 #include "arude/net/com_prot_types.hpp"
+#include "arude/net/detail/callback_gate.hpp"
 #include "arude/net/detail/com_frame.hpp"
 #include "arude/net/detail/crc.hpp"
 
@@ -49,7 +49,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -317,8 +316,20 @@ public: // Methods
   ///
   auto detach() noexcept -> void;
 
+  ///
+  /// \see com_prot::adopt
+  ///
+  auto adopt(std::unique_ptr<com_io> io, const hello_frame& hello) -> void;
+
+  ///
+  /// \see com_prot::holds_token
+  ///
+  [[nodiscard]] auto holds_token(std::span<const std::byte, 16> token) const -> bool;
+
 private: // Methods: links and states
   auto begin_link(com_role role, std::unique_ptr<com_io> io) -> void;
+  auto adopt_link(std::unique_ptr<com_io> io, const hello_frame& hello) -> void;
+  auto set_token(const session_token_t& token) -> void;
   auto drop_link() -> void;
   auto reset_session(bool discard_queues) -> void;
   auto set_state(com_state next) -> void;
@@ -406,9 +417,10 @@ private: // Variables: shared, each with its own guard
   std::size_t pending_delivery_bytes_ = 0;
   bool drain_posted_ = false;
 
-  std::mutex gate_mutex_;
-  std::atomic<std::thread::id> delivering_thread_;
-  bool detached_ = false;
+  callback_gate gate_;
+
+  mutable std::mutex token_mutex_;
+  session_token_t published_token_{};
 
 private: // Variables: the session, on the strand
   session_token_t token_{};
@@ -639,21 +651,26 @@ auto com_session::queued_bytes(const channel_t channel) const -> std::size_t
 ///
 auto com_session::detach() noexcept -> void
 {
-  try
-  {
-    // Called from a handler, the gate is already held by this thread, and
-    // waiting for it would never end.
-    if(delivering_thread_.load() == std::this_thread::get_id())
-    {
-      detached_ = true;
-      return;
-    }
-    const auto lock = std::scoped_lock{gate_mutex_};
-    detached_ = true;
-  }
-  catch(...) // NOLINT(bugprone-empty-catch): only a failing mutex can throw here, and there is nowhere to report it.
-  {
-  }
+  gate_.close();
+}
+
+///
+///
+auto com_session::adopt(std::unique_ptr<com_io> io, const hello_frame& hello) -> void
+{
+  auto expected = com_role::none;
+  role_.compare_exchange_strong(expected, com_role::host);
+  asio::post(
+    strand_,
+    [self = shared_from_this(), io = std::move(io), hello] mutable -> void { self->adopt_link(std::move(io), hello); });
+}
+
+///
+///
+auto com_session::holds_token(const std::span<const std::byte, 16> token) const -> bool
+{
+  const auto lock = std::scoped_lock{token_mutex_};
+  return published_token_ != session_token_t{} && std::ranges::equal(published_token_, token);
 }
 
 // ---- Links and states ----
@@ -698,6 +715,41 @@ auto com_session::begin_link(const com_role role, std::unique_ptr<com_io> io) ->
 
 ///
 ///
+auto com_session::adopt_link(std::unique_ptr<com_io> io, const hello_frame& hello) -> void
+{
+  const auto current = state_.load();
+  if(current == com_state::closing)
+  {
+    ARUDE_LOGW(log_channel, "com_prot: refused {} while closing", io->description());
+    io->close();
+    return;
+  }
+  // A session that is established, whatever its link is doing, may be resumed;
+  // that includes taking it over from a link that still looks alive.
+  resuming_ = established_;
+  if(!established_)
+  {
+    reset_session(false);
+  }
+  drop_link();
+  io_ = std::move(io);
+  ARUDE_LOGD(log_channel, "com_prot: hosting over {}", io_->description());
+  set_state(com_state::handshaking);
+  start_read();
+  accept_hello(hello);
+}
+
+///
+///
+auto com_session::set_token(const session_token_t& token) -> void
+{
+  token_ = token;
+  const auto lock = std::scoped_lock{token_mutex_};
+  published_token_ = token;
+}
+
+///
+///
 auto com_session::drop_link() -> void
 {
   if(io_)
@@ -728,7 +780,7 @@ auto com_session::drop_link() -> void
 ///
 auto com_session::reset_session(const bool discard_queues) -> void
 {
-  token_ = {};
+  set_token({});
   established_ = false;
   capabilities_ = 0;
   replay_.clear();
@@ -1194,7 +1246,7 @@ auto com_session::accept_hello(const hello_frame& hello) -> void
     reset_session(established_);
     if((capabilities & capability_resume) != 0)
     {
-      token_ = make_token();
+      set_token(make_token());
     }
   }
   capabilities_ = capabilities;
@@ -1237,7 +1289,7 @@ auto com_session::accept_hello_ack(const hello_ack_frame& ack) -> void
   else
   {
     reset_session(established_);
-    token_ = ack.token;
+    set_token(ack.token);
   }
   capabilities_ = capabilities;
   negotiate(ack.max_frame, ack.max_message, ack.keepalive_ms);
@@ -1926,21 +1978,7 @@ auto com_session::drain() -> void
 ///
 auto com_session::run_event(const std::function<void()>& run) -> void
 {
-  const auto lock = std::scoped_lock{gate_mutex_};
-  if(detached_)
-  {
-    return;
-  }
-  delivering_thread_ = std::this_thread::get_id();
-  try
-  {
-    run();
-  }
-  catch(...)
-  {
-    ARUDE_LOGE(log_channel, "com_prot: a handler failed: {}", exception_report());
-  }
-  delivering_thread_ = std::thread::id{};
+  gate_.run(run, "com_prot");
 }
 
 ///
@@ -2089,6 +2127,20 @@ auto com_prot::role() const -> com_role
 auto com_prot::stats() const -> com_stats
 {
   return session_->stats();
+}
+
+///
+///
+auto com_prot::adopt(std::unique_ptr<com_io> io, const detail::hello_frame& hello) -> void
+{
+  session_->adopt(std::move(io), hello);
+}
+
+///
+///
+auto com_prot::holds_token(const std::span<const std::byte, 16> token) const -> bool
+{
+  return session_->holds_token(token);
 }
 
 ///

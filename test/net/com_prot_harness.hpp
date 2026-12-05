@@ -20,13 +20,17 @@
 
 #include <asio/io_context.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
+#include <string>
+#include <system_error>
 #include <vector>
 
 namespace com_prot_test
@@ -98,6 +102,54 @@ auto number_of(std::span<const std::byte> body) -> std::uint32_t;
 /// A body of a given size filled with a pattern derived from a seed, to check content.
 ///
 auto patterned(std::size_t size, std::uint8_t seed) -> std::vector<std::byte>;
+
+///
+/// A transport whose own side can die while the far end never notices, as when
+/// a cable is pulled. Until then it passes everything to the transport it wraps.
+///
+class cuttable_io final : public arude::net::com_io
+{
+public: // Structors
+  ///
+  /// Wraps a transport.
+  ///
+  explicit cuttable_io(std::unique_ptr<arude::net::com_io> inner);
+
+  ~cuttable_io() noexcept override;
+  cuttable_io(const cuttable_io&) = delete;
+  cuttable_io(cuttable_io&&) = delete;
+  auto operator=(const cuttable_io&) -> cuttable_io& = delete;
+  auto operator=(cuttable_io&&) -> cuttable_io& = delete;
+
+public: // Methods
+  ///
+  /// Kills this side: what waits fails with connection_reset, and so does
+  /// everything after. The wrapped transport stays open, so the far end hears nothing.
+  ///
+  auto cut() -> void;
+
+private: // Overrides
+  [[nodiscard]] auto do_get_executor() const -> executor_type override;
+  [[nodiscard]] auto do_is_open() const -> bool override;
+  [[nodiscard]] auto do_description() const -> std::string override;
+  auto do_read_some(const mutable_buffers_t& buffers, std::error_code& ec) -> std::size_t override;
+  auto do_write_some(const const_buffers_t& buffers, std::error_code& ec) -> std::size_t override;
+  auto do_async_read_some(const mutable_buffers_t& buffers, completion_handler_t handler) -> void override;
+  auto do_async_write_some(const const_buffers_t& buffers, completion_handler_t handler) -> void override;
+  auto do_cancel() -> void override;
+  auto do_close() -> void override;
+
+private: // Methods
+  ///
+  /// Wraps a handler so that it reports connection_reset once this side is cut.
+  ///
+  auto guarded(completion_handler_t handler) -> completion_handler_t;
+
+private: // Variables
+  std::shared_ptr<arude::net::com_io> inner_;
+  std::shared_ptr<std::atomic<bool>> cut_ = std::make_shared<std::atomic<bool>>(false);
+  bool closed_ = false;
+};
 
 ///
 /// One frame as the raw peer read it.
