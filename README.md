@@ -319,7 +319,7 @@ cloc --force-lang=C++,cppm --include-lang='C++,C/C++ Header' test
 
 ### Static analysis
 
-`.clang-tidy` requires clang-tidy 21 and a compilation database, which the
+`.clang-tidy` requires clang-tidy 23 and a compilation database, which the
 build always generates:
 
 ```sh

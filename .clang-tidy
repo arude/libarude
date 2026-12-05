@@ -1,6 +1,6 @@
 # libarude static analysis.
 #
-# Pinned to clang-tidy 21, like .clang-format. New releases add checks, so an
+# Pinned to clang-tidy 23, like .clang-format. New releases add checks, so an
 # unpinned run starts failing on code nobody touched.
 #
 # Warnings are advisory locally. CI passes --warnings-as-errors='*', so the
@@ -32,18 +32,39 @@
 # bulk on an arude::exec pool is such a let_value. The compilers' own
 # -Wreturn-stack-address and -Wdangling still catch the plain cases.
 #
+# bugprone-std-exception-baseclass is disabled because arude::exception is
+# deliberately not a std::exception unless ARUDE_EXCEPTION_RUNTIME_ERROR_BASE
+# is on; see arude/exception.hpp and the option in CMakeLists.txt. The check
+# would report every throw in the default build.
+#
+# cppcoreguidelines-pro-bounds-avoid-unchecked-container-access reports every
+# operator[], where the conventions ask for .at() only when the index is not
+# already known to be in range. It cannot tell the two apart, and also reports
+# JsonCpp's operator[], which is that library's way to insert a member.
+# Review checks the rule instead.
+#
+# readability-trailing-comma is disabled because .clang-format owns trailing
+# commas: EnumTrailingComma removes them from enumerations, which this check
+# would ask to append. Two tools must not disagree about the same token.
+#
+# cppcoreguidelines-explicit-constructor is an alias of the check that
+# misc-* enables as misc-explicit-constructor. With both on, a NOLINT would
+# have to name both.
+#
 # The checks named one by one, outside the families above, each enforce a rule
 # of docs/cpp-conventions.md:
 #
-# - google-explicit-constructor: explicit on single-argument ctors.
+# - misc-explicit-constructor, under misc-*: explicit on single-argument
+#   ctors. It was google-explicit-constructor until clang-tidy 23.
 # - google-build-using-namespace: no using namespace at namespace scope in a
 #   header. It reports a using-directive anywhere, which is stricter than the
 #   rule, but the literals namespaces stay allowed and nothing else needs one.
 # - google-global-names-in-headers: the same for a using-declaration at global
 #   scope in a header.
-# - fuchsia-multiple-inheritance: multiple inheritance needs a justification
-#   written down where it is used, which is the NOLINT and its comment. Pure
-#   interfaces are not reported.
+# - misc-multiple-inheritance, under misc-*: multiple inheritance needs a
+#   justification written down where it is used, which is the NOLINT and its
+#   comment. Pure interfaces are not reported. It was
+#   fuchsia-multiple-inheritance until clang-tidy 22.
 #
 # misc-include-cleaner, one of the misc family, is what enforces "include what
 # you use". It reads the main file of each translation unit only, so a header
@@ -54,9 +75,7 @@ Checks: >
   clang-analyzer-*,
   concurrency-*,
   cppcoreguidelines-*,
-  fuchsia-multiple-inheritance,
   google-build-using-namespace,
-  google-explicit-constructor,
   google-global-names-in-headers,
   misc-*,
   modernize-*,
@@ -64,10 +83,13 @@ Checks: >
   portability-*,
   readability-*,
   -bugprone-easily-swappable-parameters,
+  -bugprone-std-exception-baseclass,
   -clang-analyzer-core.StackAddressEscape,
   -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-explicit-constructor,
   -cppcoreguidelines-owning-memory,
   -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
   -cppcoreguidelines-pro-bounds-constant-array-index,
   -cppcoreguidelines-pro-bounds-pointer-arithmetic,
   -misc-non-private-member-variables-in-classes,
@@ -75,6 +97,7 @@ Checks: >
   -readability-identifier-length,
   -readability-magic-numbers,
   -readability-redundant-access-specifiers,
+  -readability-trailing-comma,
   -readability-use-concise-preprocessor-directives,
 
 # Only our own headers. Without this clang-tidy reports on the main file only,
@@ -104,6 +127,20 @@ CheckOptions:
   # function past the threshold and the report names a function whose author
   # wrote three log statements. Code outside macros still counts.
   - key: readability-function-cognitive-complexity.IgnoreMacros
+    value: true
+
+  # Since clang-tidy 22 the check also asks for types to be given internal
+  # linkage. The tests keep theirs in a named namespace per file instead, which
+  # avoids clashes just as well and keeps the names readable where a test
+  # checks one, as the type_name and enum tests do: an anonymous namespace
+  # would put "(anonymous namespace)" into every one of them. Functions and
+  # variables are still reported.
+  - key: misc-use-internal-linkage.AnalyzeTypes
+    value: false
+
+  # A shift of a positive literal, such as 1 << 3 for LOG_USER, cannot hit a
+  # sign bit. The check is there for signed variables, which it still reports.
+  - key: bugprone-signed-bitwise.IgnorePositiveIntegerLiterals
     value: true
 
   # The third-party libraries are included through their documented umbrella

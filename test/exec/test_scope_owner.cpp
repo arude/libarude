@@ -167,7 +167,7 @@ forwarder::~forwarder()
 ///
 /// A class keeping its state behind a pimpl and queueing work that uses it.
 ///
-// NOLINTNEXTLINE(fuchsia-multiple-inheritance): the storage and the scope are separate concerns, each a base by design.
+// NOLINTNEXTLINE(misc-multiple-inheritance): the storage and the scope are separate concerns, each a base by design.
 class hidden final
   : private arude::pimpl_owner<hidden>
   , private arude::exec::scope_owner<hidden, source_ref<context>>

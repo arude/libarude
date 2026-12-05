@@ -41,7 +41,7 @@ jobs:
       # Pinned for the same reason as clang-format: each release adds checks,
       # and an unpinned run starts failing on code nobody touched.
       - name: Install clang-tidy
-        run: pip install --disable-pip-version-check clang-tidy==21.1.6
+        run: pip install --disable-pip-version-check clang-tidy==23.1.6
 
       - name: Report versions
         run: clang-tidy --version

@@ -99,7 +99,7 @@ struct mutable_truth final
 {
   bool value = false;
 
-  // NOLINTNEXTLINE(google-explicit-constructor,hicpp-explicit-conversions,readability-make-member-function-const)
+  // NOLINTNEXTLINE(misc-explicit-constructor,readability-make-member-function-const)
   operator bool() { return value; } // Implicit and not const: both are the test.
 };
 

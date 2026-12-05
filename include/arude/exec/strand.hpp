@@ -252,7 +252,7 @@ private: // Typedefs
     ///
     // Defined here rather than after the class: MSVC cannot parse an
     // out-of-line conversion to a member alias of the enclosing template.
-    // NOLINTNEXTLINE(google-explicit-constructor): implicit, so that emplace() can use it.
+    // NOLINTNEXTLINE(misc-explicit-constructor): implicit, so that emplace() can use it.
     operator underlying_t() const noexcept
     {
       return stdexec::connect(
