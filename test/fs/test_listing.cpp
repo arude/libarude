@@ -139,7 +139,10 @@ TEST_CASE("A scan records every entry of a tree, keyed by its full path", "[fs][
   CHECK(listing.at(base / "a" / "b" / "deep.txt").size == 1);
 
   // The same instant std::filesystem reports, at whatever resolution both see.
-  const auto difference = listing.at(base / "top.txt").modified - std::filesystem::last_write_time(dir.file("top.txt"));
+  // In microseconds, since libc++ counts file times in __int128, which
+  // Catch2 cannot print when a check fails.
+  const auto difference = std::chrono::duration_cast<std::chrono::microseconds>(
+    listing.at(base / "top.txt").modified - std::filesystem::last_write_time(dir.file("top.txt")));
   CHECK(difference < std::chrono::milliseconds{1});
   CHECK(difference > -std::chrono::milliseconds{1});
 }
