@@ -188,7 +188,7 @@ if(NOT ARUDE_NO_CONFIG)
   CPMAddPackage(
     NAME reflect-cpp
     GITHUB_REPOSITORY getml/reflect-cpp
-    VERSION 0.23.0
+    VERSION 0.27.1
     UPDATE_DISCONNECTED YES
     PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/reflect-cpp-view-t-msvc.patch")
 

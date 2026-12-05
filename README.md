@@ -122,7 +122,7 @@ can lose each other's changes; and nested section names.
 
 ### reflect-cpp
 
-The struct conversion is reflect-cpp's, pinned at 0.23.0 in `CMakeLists.txt`,
+The struct conversion is reflect-cpp's, pinned at 0.27.1 in `CMakeLists.txt`,
 with one patch in `cmake/patches/` that lets MSVC read a struct at all. Only
 its reflection is used, through `rfl::Generic`: none of its formats is built.
 `arude/config/detail/codec.hpp` derives a reader from `rfl::generic::Reader`
