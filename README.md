@@ -162,6 +162,48 @@ ss::sig<bool(), ss::all_of, ss::single_thread> vetoed; // A collector and a thre
   whose tracked object has gone is disconnected, and one that is running keeps
   it alive. A member function is called on the first tracked object.
 
+## SQLite
+
+`arude/sqlite.hpp` wraps [SQLiteCpp](https://github.com/SRombauts/SQLiteCpp)
+and the SQLite it bundles. It is opt-in: configure with
+`-DARUDE_ENABLE_SQLITE=ON`, and the build then defines `ARUDE_ENABLE_SQLITE`
+for its consumers.
+
+```cpp
+#include "arude/sqlite.hpp"
+
+auto db = arude::sqlite::database::open("app.db");
+db.execute("CREATE TABLE IF NOT EXISTS person (name TEXT NOT NULL, email TEXT)");
+
+auto work = db.begin(); // Rolls back unless committed.
+auto insert = db.prepare("INSERT INTO person VALUES (?, ?)");
+insert.bind(1, "Ada").bind(2, std::nullopt).execute(); // Ready to run again.
+insert.bind(1, "Grace").bind(2, "grace@example.org").execute();
+work.commit();
+
+auto query = db.prepare("SELECT name, email FROM person WHERE name LIKE :pattern");
+query.bind(":pattern", "%a%");
+while(query.step())
+{
+  const auto [name, email] = query.row<std::string, std::optional<std::string>>();
+}
+```
+
+- **Types.** Parameters bind from integers, `bool`, `float`, `double`,
+  anything that converts to `std::string_view`, contiguous ranges of
+  `std::byte`, and `std::optional` of those for NULL. Columns read back as the
+  same, checked: a NULL read into anything but an optional, a TEXT read as a
+  number, or a value too big for the type asked for is an error, not a
+  conversion.
+- **Errors.** Everything throws `arude::sqlite::exception_t`, whose `data()`
+  is a `sqlite_error` — `constraint`, `busy`, `invalid_sql` and so on — and
+  whose message keeps SQLite's text, its extended result code, and the
+  caller's line.
+- **Lifetime.** A database must outlive its statements and transactions;
+  moving it is fine. A database is used from one thread at a time.
+
+SQLiteCpp and SQLite are compiled into libarude and no header includes either.
+
 ## Building
 
 Requires CMake 4.2 or newer, Ninja, and a C++23-capable compiler — Clang 21 is
@@ -176,7 +218,8 @@ what the project is developed against. The first configure downloads
 [standalone Asio](https://github.com/chriskohlhoff/asio) and Catch2 through
 [CPM](https://github.com/cpm-cmake/CPM.cmake), so it needs network access; later
 ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp, toml11, pugixml and
-JsonCpp, and `-DARUDE_NO_NET=ON` skips Asio.
+JsonCpp, and `-DARUDE_NO_NET=ON` skips Asio. SQLiteCpp is fetched only with
+`-DARUDE_ENABLE_SQLITE=ON`.
 
 Of those, only Catch2 is test-only. magic_enum, spdlog, reflect-cpp, toml11,
 pugixml and JsonCpp are MIT licensed, and the last four come with the
@@ -195,6 +238,11 @@ interface: libarude adds nothing over it, so a consumer gets its headers on its
 include path and calls it directly. It is fetched whatever the options say,
 because TagLib, which the planned media metadata support is to use, needs it
 to build, and finds this copy rather than a submodule of its own.
+
+SQLiteCpp is MIT licensed, and the SQLite amalgamation it bundles is in the
+public domain. Both are compiled into libarude behind `src/sqlite`, as spdlog
+is, so a consumer never sees their headers but cannot link a second SQLite
+beside them.
 
 Asio is the standalone release, not Boost's, and nothing of Boost is fetched.
 It is under the Boost Software License. Nothing in libarude uses it yet, so it
@@ -282,6 +330,7 @@ speed mid-run; results will be noisy.
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp, toml11, pugixml and JsonCpp downloads, and with them `arude/config.hpp` |
 | `ARUDE_NO_NET` | `OFF` | `ON` skips the standalone Asio download, its `libarude_net_asio` target and its test |
+| `ARUDE_ENABLE_SQLITE` | `OFF` | `ON` fetches SQLiteCpp, compiles it and the SQLite it bundles into libarude, and makes `arude/sqlite.hpp` available |
 | `ARUDE_BUILD_CONFIG_EXAMPLES` | `OFF` | `ON` builds `examples/config`: a TOML file, XML in memory, and an https:// address. The last fetches Asio and needs OpenSSL 3 installed, and is left out without it |
 | `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |
 | `ARUDE_ENABLE_COVERAGE` | `OFF` | Adds `--coverage` instrumentation, for the coverage job |

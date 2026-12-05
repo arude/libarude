@@ -24,6 +24,10 @@
 /// build has: with the support declined, reflect-cpp was never fetched, the
 /// header cannot compile, and there are no names to export.
 ///
+/// The SQLite wrapper is carried the same way, under the guard that goes the
+/// other way round because the wrapper is opt-in: ARUDE_ENABLE_SQLITE is
+/// defined only by a build that asked for it.
+///
 /// The execution support in arude/exec.hpp is left out altogether. Including
 /// stdexec in this fragment is enough to crash clang 21 while it generates
 /// code for the module (in stdexec::__var::__visit_alt), before anything is
@@ -61,6 +65,11 @@ module;
 #if !(defined ARUDE_NO_CONFIG)
   #include "arude/config.hpp"
 #endif // #if !(defined ARUDE_NO_CONFIG)
+
+// Conditional for the same reason, and guarded as arude/arude.hpp guards it.
+#if (defined ARUDE_ENABLE_SQLITE)
+  #include "arude/sqlite.hpp"
+#endif // #if (defined ARUDE_ENABLE_SQLITE)
 
 // Named directly by the bitwise operator re-exports below, rather than reached
 // through arude/enum.hpp.
@@ -105,6 +114,19 @@ using config_errors_formatter_t = std::formatter<arude::config::config_error>;
 } // namespace arude::config::detail
 
 #endif // #if !(defined ARUDE_NO_CONFIG)
+
+#if (defined ARUDE_ENABLE_SQLITE)
+
+namespace arude::sqlite::detail
+{
+
+// Reachability anchor for the SQLite wrapper's errors, for the reason the
+// configuration support's has one.
+using sqlite_errors_formatter_t = std::formatter<arude::sqlite::sqlite_error>;
+
+} // namespace arude::sqlite::detail
+
+#endif // #if (defined ARUDE_ENABLE_SQLITE)
 
 ///
 /// The public interface, re-exported.
@@ -261,3 +283,34 @@ using ::arude::config::detail::config_errors_formatter_t;
 } // namespace arude::config::detail
 
 #endif // #if !(defined ARUDE_NO_CONFIG)
+
+#if (defined ARUDE_ENABLE_SQLITE)
+
+///
+/// The SQLite wrapper, re-exported.
+/// Everything arude/sqlite.hpp offers, under the same guard: a build that did
+/// not ask for the wrapper has none of these names to export.
+///
+export namespace arude::sqlite
+{
+
+using ::arude::sqlite::bindable_c;
+using ::arude::sqlite::database;
+using ::arude::sqlite::exception_t;
+using ::arude::sqlite::open_mode;
+using ::arude::sqlite::readable_c;
+using ::arude::sqlite::sqlite_error;
+using ::arude::sqlite::statement;
+using ::arude::sqlite::transaction;
+using ::arude::sqlite::transaction_mode;
+
+} // namespace arude::sqlite
+
+export namespace arude::sqlite::detail
+{
+
+using ::arude::sqlite::detail::sqlite_errors_formatter_t;
+
+} // namespace arude::sqlite::detail
+
+#endif // #if (defined ARUDE_ENABLE_SQLITE)

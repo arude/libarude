@@ -700,3 +700,55 @@ SCENARIO("a module consumer reads and writes its own section", "[module][config]
 }
 
 #endif // #if !(defined ARUDE_NO_CONFIG)
+
+// Guarded the way src/arude.cppm guards the SQLite wrapper's exports, which go
+// the other way round from the configuration support's: present only in a
+// build that asked for them.
+#if (defined ARUDE_ENABLE_SQLITE)
+
+SCENARIO("the module exports the SQLite wrapper", "[module][sqlite]")
+{
+  GIVEN("a database in memory, opened through the module")
+  {
+    auto db = arude::sqlite::database::open_in_memory();
+
+    THEN("a statement binds and reads as checked types")
+    {
+      STATIC_REQUIRE(arude::sqlite::bindable_c<std::string_view>);
+      STATIC_REQUIRE(arude::sqlite::readable_c<std::optional<int>>);
+
+      auto query = db.prepare("SELECT ?1, ?2");
+      query.bind(1, 7).bind(2, "seven");
+      REQUIRE(query.step());
+      REQUIRE(query.row<int, std::string>() == std::tuple<int, std::string>{7, "seven"});
+    }
+
+    THEN("a transaction rolls back unless committed")
+    {
+      db.execute("CREATE TABLE t (v INTEGER)");
+      {
+        auto work = db.begin(arude::sqlite::transaction_mode::immediate);
+        db.execute("INSERT INTO t VALUES (1)");
+      }
+      auto count = db.prepare("SELECT count(*) FROM t");
+      REQUIRE(count.step());
+      REQUIRE(count.get<int>(0) == 0);
+    }
+
+    THEN("an error carries its kind, which formats as its name")
+    {
+      try
+      {
+        db.execute("nonsense");
+        FAIL("execute() did not throw");
+      }
+      catch(const arude::sqlite::exception_t& ex)
+      {
+        REQUIRE(ex.data() == arude::sqlite::sqlite_error::invalid_sql);
+        REQUIRE(std::format("{}", ex.data()) == "invalid_sql");
+      }
+    }
+  }
+}
+
+#endif // #if (defined ARUDE_ENABLE_SQLITE)

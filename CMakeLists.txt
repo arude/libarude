@@ -320,6 +320,52 @@ if(NOT ARUDE_NO_NET)
   target_link_libraries(${PROJECT_NAME}_net_asio INTERFACE Threads::Threads)
 endif()
 
+# ---- SQLite ----
+
+# The wrapper in arude/sqlite/, built on SQLiteCpp. Opt-in for now, so unlike
+# ARUDE_NO_CONFIG and ARUDE_NO_NET the option asks rather than declines, and
+# off means nothing is downloaded and arude/sqlite.hpp is not reachable.
+option(ARUDE_ENABLE_SQLITE "Build the SQLite wrapper, fetching SQLiteCpp and the SQLite it bundles" OFF)
+
+if(ARUDE_ENABLE_SQLITE)
+  # 3.4.0 is the C++11 maintenance line's release; the 4.x line on SQLiteCpp's
+  # master has none yet. The tag has no leading v, which CPM would otherwise
+  # assume, so it is named.
+  #
+  # SQLITECPP_INTERNAL_SQLITE compiles the SQLite amalgamation SQLiteCpp
+  # bundles, so no platform needs SQLite installed, Windows included. cpplint
+  # and cppcheck are off because they would run on every build, the first
+  # through Python. EXCLUDE_FROM_ALL and SYSTEM keep its targets out of "all"
+  # unless linked, and its headers' warnings out of ours.
+  CPMAddPackage(
+    NAME SQLiteCpp
+    GITHUB_REPOSITORY SRombauts/SQLiteCpp
+    VERSION 3.4.0
+    GIT_TAG 3.4.0
+    EXCLUDE_FROM_ALL YES
+    SYSTEM YES
+    OPTIONS "SQLITECPP_INTERNAL_SQLITE ON"
+            "SQLITECPP_RUN_CPPLINT OFF"
+            "SQLITECPP_RUN_CPPCHECK OFF"
+            "SQLITECPP_BUILD_TESTS OFF"
+            "SQLITECPP_BUILD_EXAMPLES OFF"
+            "SQLITECPP_INSTALL OFF"
+            "SQLITECPP_INCLUDE_SCRIPT OFF")
+
+  # SQLiteCpp is built at our standard for the reason Catch2 is, since
+  # src/sqlite includes its headers. Position independent for the reason the
+  # configuration support's libraries are: a shared libarude links them in.
+  if(TARGET SQLiteCpp)
+    set_target_properties(SQLiteCpp PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                               CXX_STANDARD_REQUIRED ON
+                                               CXX_EXTENSIONS OFF
+                                               POSITION_INDEPENDENT_CODE ON)
+  endif()
+  if(TARGET sqlite3)
+    set_target_properties(sqlite3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  endif()
+endif()
+
 # ---- Add source files ----
 
 # Note: globbing sources is considered bad practice as CMake's generators may not detect new files
@@ -333,6 +379,11 @@ file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c
 # compile, and nothing would call it.
 if(ARUDE_NO_CONFIG)
   list(FILTER sources EXCLUDE REGEX "/src/config/")
+endif()
+
+# src/sqlite likewise includes SQLiteCpp, which is only fetched on request.
+if(NOT ARUDE_ENABLE_SQLITE)
+  list(FILTER sources EXCLUDE REGEX "/src/sqlite/")
 endif()
 
 # ---- Create library ----
@@ -441,6 +492,18 @@ endif()
 # misc-include-cleaner rejects it as unused.
 target_link_libraries(${PROJECT_NAME} PUBLIC utf8cpp::utf8cpp)
 
+# PRIVATE: SQLiteCpp, and the SQLite it brings, are behind src/sqlite, and no
+# header of arude/sqlite/ includes either. CMake still links them into a
+# consumer of the static library, as link-only dependencies, so a consumer
+# cannot link a second SQLite beside them.
+#
+# The definition is PUBLIC and goes the same way round as the option: defined
+# only when the wrapper was asked for, so arude/arude.hpp includes it only then.
+if(ARUDE_ENABLE_SQLITE)
+  target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_ENABLE_SQLITE)
+  target_link_libraries(${PROJECT_NAME} PRIVATE SQLiteCpp)
+endif()
+
 # PUBLIC, so the library and its consumers are built with the same exception
 # base; see the option above.
 if(ARUDE_EXCEPTION_RUNTIME_ERROR_BASE)
@@ -464,6 +527,12 @@ target_include_directories(
   ${PROJECT_NAME} PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
                          $<INSTALL_INTERFACE:include/${PROJECT_NAME}-${PROJECT_VERSION}>
 )
+
+# src/ as a second, private include root, for headers the library's own
+# sources share and nothing else may see: src/sqlite/detail/impl.hpp holds
+# SQLiteCpp's objects, which no installed header may include. Included from
+# that root as docs/cpp-conventions.md asks, as "sqlite/detail/impl.hpp".
+target_include_directories(${PROJECT_NAME} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
 # ---- C++20 module ----
 
@@ -566,6 +635,11 @@ if(BUILD_TESTING)
   # was declined.
   if(ARUDE_NO_NET)
     list(FILTER test_sources EXCLUDE REGEX "/test/net/")
+  endif()
+
+  # test/sqlite covers the SQLite wrapper, which is only built on request.
+  if(NOT ARUDE_ENABLE_SQLITE)
+    list(FILTER test_sources EXCLUDE REGEX "/test/sqlite/")
   endif()
 
   add_executable(${PROJECT_NAME}_test ${test_sources})
