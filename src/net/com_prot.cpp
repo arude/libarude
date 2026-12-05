@@ -164,14 +164,14 @@ struct out_message final
   std::size_t offset = 0; ///< Bytes of the body already cut into frames.
 };
 
-using out_ptr_t = std::shared_ptr<out_message>;
+using out_sptr_t = std::shared_ptr<out_message>;
 
 ///
 /// A DATA frame that was cut and not yet acknowledged; the replay buffer holds these.
 ///
 struct sent_frame final
 {
-  out_ptr_t message;
+  out_sptr_t message;
   std::size_t offset = 0; ///< Where its payload starts in the body.
   std::size_t length = 0; ///< Payload bytes, deadline and trailer excluded.
   frame_header header;
@@ -188,7 +188,7 @@ struct write_batch final
   std::deque<std::vector<std::byte>> controls;
   std::deque<std::array<std::byte, header_size + ttl_field_size>> prefixes;
   std::deque<std::array<std::byte, crc_trailer_size>> trailers;
-  std::vector<out_ptr_t> messages;
+  std::vector<out_sptr_t> messages;
   std::vector<asio::const_buffer> buffers;
   std::size_t bytes = 0;
   std::size_t frames = 0;
@@ -369,7 +369,7 @@ private: // Methods: sending
   auto append_data(write_batch& batch) -> void;
   static auto append_frame(write_batch& batch, const sent_frame& frame) -> void;
   [[nodiscard]] auto make_frame() -> bool;
-  [[nodiscard]] auto take_next(channel_t channel) -> out_ptr_t;
+  [[nodiscard]] auto take_next(channel_t channel) -> out_sptr_t;
   auto on_write(std::uint64_t link, const write_batch& batch, std::error_code ec, std::size_t bytes) -> void;
   auto report_unknown(channel_t channel, message_id_t id) -> void;
 
@@ -402,7 +402,7 @@ private: // Variables: shared, each with its own guard
   std::atomic<bool> rx_paused_{false};
 
   mutable std::mutex queue_mutex_;
-  std::array<std::deque<out_ptr_t>, channel_count> queued_;
+  std::array<std::deque<out_sptr_t>, channel_count> queued_;
   std::array<std::size_t, channel_count> queued_bytes_{};
   std::array<channel_config, channel_count> channels_;
 
@@ -455,7 +455,7 @@ private: // Variables: the link, on the strand
 
 private: // Variables: sending, on the strand
   std::deque<control_t> control_;
-  std::array<out_ptr_t, channel_count> current_{};
+  std::array<out_sptr_t, channel_count> current_{};
   std::deque<sent_frame> replay_;
   std::uint32_t tx_frames_ = 0;
   std::uint32_t tx_acked_ = 0;
@@ -558,7 +558,8 @@ auto com_session::send(const message_id_t id, std::vector<std::byte> body, const
     auto replaced = false;
     if(config.policy == channel_policy::latest_only)
     {
-      const auto same = std::ranges::find_if(queue, [id](const out_ptr_t& queued) -> bool { return queued->id == id; });
+      const auto same =
+        std::ranges::find_if(queue, [id](const out_sptr_t& queued) -> bool { return queued->id == id; });
       if(same != queue.end())
       {
         bytes = bytes - (*same)->body.size() + size;
@@ -959,13 +960,13 @@ auto com_session::check_flush_complete() -> void
   if(
     !flushing_ ||
     tx_acked_ != tx_frames_ ||
-    std::ranges::any_of(current_, [](const out_ptr_t& m) -> bool { return m != nullptr; }))
+    std::ranges::any_of(current_, [](const out_sptr_t& m) -> bool { return m != nullptr; }))
   {
     return;
   }
   {
     const auto lock = std::scoped_lock{queue_mutex_};
-    if(std::ranges::any_of(queued_, [](const std::deque<out_ptr_t>& q) -> bool { return !q.empty(); }))
+    if(std::ranges::any_of(queued_, [](const std::deque<out_sptr_t>& q) -> bool { return !q.empty(); }))
     {
       return;
     }
@@ -1728,11 +1729,11 @@ auto com_session::make_frame() -> bool
 
 ///
 ///
-auto com_session::take_next(const channel_t channel) -> out_ptr_t
+auto com_session::take_next(const channel_t channel) -> out_sptr_t
 {
   while(true)
   {
-    auto message = out_ptr_t{};
+    auto message = out_sptr_t{};
     {
       const auto lock = std::scoped_lock{queue_mutex_};
       auto& queue = queued_.at(channel);
