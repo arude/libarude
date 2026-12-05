@@ -13,6 +13,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
+#include <format>
 #include <string_view>
 #include <tuple>
 
@@ -42,7 +44,26 @@ enum class status : unsigned char
   failed = 2
 };
 
+///
+/// Formatted by a specialization of its own, which has to win over the
+/// formatter arude/enum.hpp brings in for every enumeration.
+///
+enum class shade : std::uint8_t
+{
+  light,
+  dark
+};
+
 } // namespace enum_test
+
+template<>
+struct std::formatter<enum_test::shade> : formatter<string_view>
+{
+  auto format(const enum_test::shade& val, auto& ctx) const -> decltype(ctx.out())
+  {
+    return formatter<string_view>::format(val == enum_test::shade::light ? "pale" : "deep", ctx);
+  }
+};
 
 SCENARIO("enum_c admits enumerations and nothing else", "[enum]")
 {
@@ -207,6 +228,33 @@ SCENARIO("enum_cast_throw reports the caller's location", "[enum]")
       {
         REQUIRE(std::string_view{ex.where().file_name()}.contains("test_enum.cpp"));
       }
+    }
+  }
+}
+
+SCENARIO("including arude/enum.hpp makes every enumeration formattable", "[enum]")
+{
+  GIVEN("an enumeration with no formatter of its own")
+  {
+    THEN("a declared value formats as its name")
+    {
+      REQUIRE(std::format("{}", enum_test::colour::green) == "green");
+    }
+
+    THEN("a value that names no enumerator formats as its integer")
+    {
+      REQUIRE(std::format("{}", static_cast<enum_test::colour>(42)) == "42");
+    }
+  }
+
+  // What arude/enum.hpp tells a type that wants something else to do, so it
+  // has to keep working whatever magic_enum's formatter turns into.
+  GIVEN("an enumeration with a full std::formatter specialization")
+  {
+    THEN("the specialization takes precedence over the blanket formatter")
+    {
+      REQUIRE(std::format("{}", enum_test::shade::light) == "pale");
+      REQUIRE(std::format("{}", enum_test::shade::dark) == "deep");
     }
   }
 }

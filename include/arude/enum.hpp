@@ -32,11 +32,13 @@
 /// enumerations, nor to a consumer's, so an enum anywhere in a program that
 /// includes any arude header formats as its enumerator name — and as its
 /// underlying integer where the value denotes none. A type that wants something
-/// else opts out with a magic_enum::customize::enum_format_enabled
-/// specialization returning false, and then declares its own formatter; a
-/// second formatter for the same type without that opt-out is redundant at
-/// best. The alternative was a specialization per enum, which is the same
-/// fifteen lines written again for each one and forgotten for the sixteenth.
+/// else declares a full std::formatter specialization of its own, which is more
+/// specialized than magic_enum's partial one and so takes precedence. Declare
+/// it beside the enumeration: a translation unit that formats the type before
+/// seeing the specialization instantiates magic_enum's instead, which is
+/// ill-formed and goes undiagnosed. The alternative was a specialization per
+/// enum, which is the same fifteen lines written again for each one and
+/// forgotten for the sixteenth.
 ///
 /// The re-exports are documented by the table below rather than one block per
 /// declaration, because a block there would reach nobody: magic_enum's headers
