@@ -12,7 +12,10 @@
 #include "arude/exception.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <magic_enum/magic_enum.hpp>
+#include <magic_enum/magic_enum_bitwise.hpp>
 
+#include <charconv>
 #include <cstdint>
 #include <format>
 #include <string_view>
@@ -64,7 +67,38 @@ enum class access : std::uint8_t
   execute = 1U << 2U
 };
 
+///
+/// Has operator| and operator& found by ADL, and names a value of two bits.
+/// magic_enum would take it for flags and reject that value, unless detection
+/// is off.
+///
+enum class permission : std::uint8_t
+{
+  none = 0,
+  read = 1U << 0U,
+  write = 1U << 1U,
+  all = read | write
+};
+
+MAGIC_ENUM_DEFINE_BITWISE_OPERATORS(permission);
+
+///
+/// A set of flags that says so, through is_flags below.
+///
+enum class option : std::uint8_t
+{
+  none = 0,
+  verbose = 1U << 0U,
+  quiet = 1U << 1U
+};
+
 } // namespace enum_test
+
+template<>
+struct magic_enum::customize::enum_range<enum_test::option>
+{
+  static constexpr bool is_flags = true;
+};
 
 template<>
 struct std::formatter<enum_test::shade> : formatter<string_view>
@@ -307,6 +341,50 @@ SCENARIO("bitwise_operators combine flag enumerations", "[enum]")
 
       flags ^= access::write;
       REQUIRE(flags == (access::write | access::execute));
+    }
+  }
+}
+
+SCENARIO("flags are opt-in", "[enum]")
+{
+  using enum_test::permission;
+
+  // That this compiles at all is half the test: with detection on, the
+  // two-bit all is a static_assert failure inside magic_enum.
+  GIVEN("an enumeration with ADL bitwise operators and no is_flags")
+  {
+    THEN("it reflects as an ordinary enumeration, multi-bit value included")
+    {
+      STATIC_REQUIRE(arude::enum_count<permission>() == 4);
+      STATIC_REQUIRE(arude::enum_name(permission::all) == "all");
+    }
+
+    THEN("a combination it does not name formats as its integer")
+    {
+      REQUIRE(std::format("{}", permission::read | permission::none) == "read");
+      REQUIRE(std::format("{}", static_cast<permission>(4U)) == "4");
+    }
+  }
+
+  // The case that decided it: a standard type with operators of its own and a
+  // two-bit general, which every arude header makes formattable.
+  GIVEN("std::chars_format")
+  {
+    THEN("it still formats, by name")
+    {
+      REQUIRE(std::format("{}", std::chars_format::general) == "general");
+    }
+  }
+
+  GIVEN("an enumeration that declares is_flags")
+  {
+    using enum_test::option;
+    using namespace arude::bitwise_operators; // NOLINT(google-build-using-namespace): block scope, as enum.hpp asks.
+
+    THEN("it reflects its named bits and formats a combination by name")
+    {
+      STATIC_REQUIRE(arude::enum_count<option>() == 3);
+      REQUIRE(std::format("{}", option::verbose | option::quiet) == "verbose|quiet");
     }
   }
 }

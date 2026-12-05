@@ -40,6 +40,19 @@
 /// enum, which is the same fifteen lines written again for each one and
 /// forgotten for the sixteenth.
 ///
+/// Flags are opt-in. Left to itself, magic_enum treats an enumeration whose
+/// operator| and operator& are found by argument-dependent lookup as a set of
+/// flags, which changes its names, count and formatting, and refuses to compile
+/// one that names a value of more than one bit. Through the formatter above
+/// that reaches types nobody here declared: std::chars_format is one, and
+/// formatting it would stop compiling in any program that includes an arude
+/// header. The libarude target therefore defines MAGIC_ENUM_NO_AUTO_IS_FLAGS as
+/// a PUBLIC compile definition, so the library and its consumers agree on it,
+/// as magic_enum requires of its options. An enumeration that is a set of flags
+/// says so with a magic_enum::customize::enum_range specialization declaring
+/// static constexpr bool is_flags = true; it then reflects its single bits and
+/// a named zero, and formats a combination as their names joined by |.
+///
 /// The re-exports are documented by the table below rather than one block per
 /// declaration, because a block there would reach nobody: magic_enum's headers
 /// are not in the Doxyfile's INPUT, so doxygen cannot resolve what a

@@ -383,6 +383,16 @@ endif()
 # that includes it puts it on every consumer's include path too.
 target_link_libraries(${PROJECT_NAME} PUBLIC magic_enum::magic_enum)
 
+# magic_enum would otherwise take any enumeration with operator| and operator&
+# found by ADL for a set of flags, and refuse to compile one that names a
+# multi-bit value. arude/enum.hpp gives every enum in a consumer a formatter, so
+# that would make std::format of a std::chars_format a compile error anywhere
+# an arude header is included. libarude's own enumerations do not need
+# the detection, and flags stay opt-in per enum, as they were before 0.10.
+# PUBLIC because magic_enum requires its options to match in every translation
+# unit, the module's included; arude/enum.hpp explains the opt-in.
+target_compile_definitions(${PROJECT_NAME} PUBLIC MAGIC_ENUM_NO_AUTO_IS_FLAGS)
+
 # PUBLIC for the same reason again: the headers in arude/exec/ are senders and
 # schedulers, which are templates a consumer instantiates. The target also
 # carries the threading library the thread pool needs.
