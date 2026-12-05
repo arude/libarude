@@ -440,3 +440,75 @@ SCENARIO("destroying a context destroys the handlers waiting on a memory_io", "[
     }
   }
 }
+
+SCENARIO("a waiting memory_io write learns what became of its reader", "[net][memory_io]")
+{
+  auto context = asio::io_context{};
+  auto [a, b] = arude::net::memory_io::make_pair(context.get_executor(), 4);
+  const auto text = std::string{"overflowing"};
+  // The pipe from a to b is now full.
+  std::ignore = a->write_some(asio::buffer(text));
+
+  WHEN("a write waits and the reader closes")
+  {
+    auto result = std::error_code{};
+    a->async_write_some(asio::buffer(text), [&result](const std::error_code ec, std::size_t) -> void { result = ec; });
+    context.poll();
+    b->close();
+    context.run();
+
+    THEN("it fails with broken_pipe")
+    {
+      CHECK(result == asio::error::broken_pipe);
+    }
+  }
+
+  WHEN("a write waits and is cancelled through its slot")
+  {
+    auto signal = asio::cancellation_signal{};
+    auto result = std::error_code{};
+    a->async_write_some(
+      asio::buffer(text),
+      asio::bind_cancellation_slot(
+        signal.slot(), [&result](const std::error_code ec, std::size_t) -> void { result = ec; }));
+    context.poll();
+    signal.emit(asio::cancellation_type::terminal);
+    context.run();
+
+    THEN("it ends with operation_aborted")
+    {
+      CHECK(result == asio::error::operation_aborted);
+    }
+  }
+
+  WHEN("a write starts after its own end was closed")
+  {
+    a->close();
+    auto result = std::error_code{};
+    a->async_write_some(asio::buffer(text), [&result](const std::error_code ec, std::size_t) -> void { result = ec; });
+    context.run();
+
+    THEN("it fails with bad_descriptor")
+    {
+      CHECK(result == asio::error::bad_descriptor);
+    }
+  }
+}
+
+SCENARIO("destroying a context destroys a waiting memory_io write too", "[net][memory_io]")
+{
+  auto token = std::make_shared<int>(0);
+  const auto watch = std::weak_ptr<int>{token};
+  auto ends = std::optional<arude::net::memory_io::pair_t>{};
+  {
+    auto context = asio::io_context{};
+    ends = arude::net::memory_io::make_pair(context.get_executor(), 1);
+    const auto text = std::string{"ab"};
+    std::ignore = ends->first->write_some(asio::buffer(text));
+    ends->first->async_write_some(
+      asio::buffer(text), [token = std::move(token)](std::error_code, std::size_t) -> void {});
+    context.poll();
+    REQUIRE_FALSE(watch.expired());
+  }
+  CHECK(watch.expired());
+}

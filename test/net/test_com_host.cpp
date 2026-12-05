@@ -71,48 +71,29 @@ public: // Structors
   ///
   /// Makes the host.
   ///
-  echo_host(asio::io_context& context, const arude::net::com_host_config& config)
-    : context_{&context}
-    , host_{context.get_executor(), config}
-  {
-    std::ignore = host_.sigs().on_session_opened.connect(
-      [this](const std::shared_ptr<arude::net::com_prot>& session) -> void
-      {
-        ++opened_;
-        session->on_message(
-          msg::echo,
-          [weak = std::weak_ptr<arude::net::com_prot>{session}](arude::net::received_message message) -> void
-          {
-            if(const auto s = weak.lock())
-            {
-              s->send(msg::echo, std::move(message.body));
-            }
-          });
-      });
-    std::ignore = host_.sigs().on_session_closed.connect(
-      [this](const std::shared_ptr<arude::net::com_prot>&, const arude::net::close_info&) -> void { ++closed_; });
-  }
+  echo_host(asio::io_context& context, const arude::net::com_host_config& config);
 
 public: // Methods
   ///
   /// Links a client to the host over a fresh memory pair, the client's end cuttable.
   /// \return The client's end, to cut it later.
   ///
-  auto link(arude::net::com_prot& client) -> com_prot_test::cuttable_io*
-  {
-    auto [a, b] = arude::net::memory_io::make_pair(context_->get_executor());
-    auto cuttable = std::make_unique<com_prot_test::cuttable_io>(std::move(a));
-    auto* const raw = cuttable.get();
-    host_.accept(std::move(b));
-    client.connect(std::move(cuttable));
-    return raw;
-  }
+  auto link(arude::net::com_prot& client) -> com_prot_test::cuttable_io*;
 
-  [[nodiscard]] auto host() -> arude::net::com_host& { return host_; }
+  ///
+  /// Returns the host under test.
+  ///
+  [[nodiscard]] auto host() -> arude::net::com_host&;
 
-  [[nodiscard]] auto opened() const -> int { return opened_; }
+  ///
+  /// Returns how many sessions were opened.
+  ///
+  [[nodiscard]] auto opened() const -> int;
 
-  [[nodiscard]] auto closed() const -> int { return closed_; }
+  ///
+  /// Returns how many sessions were closed.
+  ///
+  [[nodiscard]] auto closed() const -> int;
 
 private: // Variables
   asio::io_context* context_;
@@ -120,6 +101,63 @@ private: // Variables
   int opened_ = 0;
   int closed_ = 0;
 };
+
+///
+///
+echo_host::echo_host(asio::io_context& context, const arude::net::com_host_config& config)
+  : context_{&context}
+  , host_{context.get_executor(), config}
+{
+  std::ignore = host_.sigs().on_session_opened.connect(
+    [this](const std::shared_ptr<arude::net::com_prot>& session) -> void
+    {
+      ++opened_;
+      session->on_message(
+        msg::echo,
+        [weak = std::weak_ptr<arude::net::com_prot>{session}](arude::net::received_message message) -> void
+        {
+          if(const auto s = weak.lock())
+          {
+            s->send(msg::echo, std::move(message.body));
+          }
+        });
+    });
+  std::ignore = host_.sigs().on_session_closed.connect(
+    [this](const std::shared_ptr<arude::net::com_prot>&, const arude::net::close_info&) -> void { ++closed_; });
+}
+
+///
+///
+auto echo_host::link(arude::net::com_prot& client) -> com_prot_test::cuttable_io*
+{
+  auto [a, b] = arude::net::memory_io::make_pair(context_->get_executor());
+  auto cuttable = std::make_unique<com_prot_test::cuttable_io>(std::move(a));
+  auto* const raw = cuttable.get();
+  host_.accept(std::move(b));
+  client.connect(std::move(cuttable));
+  return raw;
+}
+
+///
+///
+auto echo_host::host() -> arude::net::com_host&
+{
+  return host_;
+}
+
+///
+///
+auto echo_host::opened() const -> int
+{
+  return opened_;
+}
+
+///
+///
+auto echo_host::closed() const -> int
+{
+  return closed_;
+}
 
 namespace d = arude::net::detail;
 
@@ -432,5 +470,83 @@ SCENARIO("a com_host serves clients on a local socket", "[net][com_host]")
   acceptor.close();
 }
 #endif // #if (defined ASIO_HAS_LOCAL_SOCKETS)
+
+SCENARIO("a com_host reads a HELLO however it arrives", "[net][com_host]")
+{
+  auto context = asio::io_context{};
+  auto host = echo_host{context, {.session = quiet()}};
+  auto [a, b] = arude::net::memory_io::make_pair(context.get_executor());
+  host.host().accept(std::move(b));
+
+  WHEN("a frame that looks like a HELLO but is not comes first, and the real one arrives in two pieces")
+  {
+    auto fake = d::encode_frame(d::hello_frame{.max_frame = 64});
+    fake.at(d::header_size) = std::byte{'x'};
+    // Recomputed so only the magic is wrong, not the header.
+    asio::write(*a, asio::buffer(fake));
+    const auto real = d::encode_frame(d::hello_frame{.max_frame = 64});
+    asio::write(*a, asio::buffer(std::span{real}.first(10)));
+    REQUIRE(run_until(context, [] -> bool { return false; }, 20ms) == false);
+    asio::write(*a, asio::buffer(std::span{real}.subspan(10)));
+
+    THEN("it finds the real HELLO and opens a session")
+    {
+      REQUIRE(run_until(context, [&] -> bool { return host.opened() == 1; }));
+    }
+  }
+
+  WHEN("the transport ends before a HELLO")
+  {
+    a->close();
+
+    THEN("the host lets it go and opens nothing")
+    {
+      REQUIRE(run_until(context, [] -> bool { return false; }, 20ms) == false);
+      CHECK(host.opened() == 0);
+    }
+  }
+}
+
+SCENARIO("a com_host closes every session on request", "[net][com_host]")
+{
+  auto context = asio::io_context{};
+  auto host = echo_host{context, {}};
+  auto first = arude::net::com_prot{context.get_executor()};
+  auto second = arude::net::com_prot{context.get_executor()};
+  auto first_events = recorder{first, {}};
+  auto second_events = recorder{second, {}};
+  host.link(first);
+  host.link(second);
+  REQUIRE(run_until(
+    context, [&] -> bool { return first.state() == com_state::connected && second.state() == com_state::connected; }));
+
+  WHEN("close_all is called")
+  {
+    host.host().close_all();
+
+    THEN("both clients hear the reason, and the host holds nothing")
+    {
+      REQUIRE(
+        run_until(context, [&] -> bool { return !first_events.closed().empty() && !second_events.closed().empty(); }));
+      CHECK(first_events.closed().front().reason == arude::net::close_reason::going_away);
+      REQUIRE(run_until(context, [&] -> bool { return host.host().sessions().empty(); }));
+    }
+  }
+
+  WHEN("the host is destroyed while a transport has not said HELLO yet")
+  {
+    auto doomed = std::make_unique<echo_host>(context, arude::net::com_host_config{});
+    auto [a, b] = arude::net::memory_io::make_pair(context.get_executor());
+    doomed->host().accept(std::move(b));
+    REQUIRE(run_until(context, [] -> bool { return false; }, 10ms) == false);
+    doomed.reset();
+
+    THEN("the transport is closed")
+    {
+      const auto received = read_to_end(context, *a);
+      CHECK(received.empty());
+    }
+  }
+}
 
 // NOLINTEND(bugprone-unchecked-optional-access)
