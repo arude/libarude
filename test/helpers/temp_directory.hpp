@@ -14,28 +14,35 @@
 #pragma once
 
 #include <filesystem>
+#include <source_location>
 #include <string_view>
 
 namespace test_helpers
 {
 
 ///
-/// A directory under the system temporary directory, removed when it goes away.
-/// Anything the test wrote into it goes with it, so a test that leaves a file
-/// behind on failure does not leave it for the next run to trip over.
+/// A new directory under the system temporary directory, removed when it goes
+/// away. Anything the test wrote into it goes with it.
 ///
-/// Give each test its own name: Catch2 runs the scenarios of one binary in one
-/// process, and ctest may run several binaries at once, so a name shared by two
-/// tests is two tests writing the same directory.
+/// The directory is named for the test plus a random suffix, and is always
+/// created afresh: two instances never share one, whether they are in one
+/// process, in two binaries ctest runs at once, or in two builds testing on the
+/// same machine. Nothing already in the temporary directory is touched.
 ///
 class temp_directory final
 {
 public: // Structors / Operators
   ///
-  /// Creates the directory, replacing one of the same name left by an earlier run.
-  /// \param name Name to use, unique within this test binary.
+  /// Creates a directory that did not exist before, named `<name>_<suffix>`
+  /// with sixteen random hex digits as the suffix.
+  /// \param name Readable part of the name. It need not be unique, but naming
+  ///   it for the test lets a directory left behind by a crash be traced back.
+  ///   Not retained.
+  /// \param location Where the helper was called from; leave it defaulted.
+  /// \throws arude::exception If every name tried was already taken.
+  /// \throws std::filesystem::filesystem_error If the directory cannot be created.
   ///
-  explicit temp_directory(std::string_view name);
+  explicit temp_directory(std::string_view name, std::source_location location = std::source_location::current());
 
   ///
   /// Removes the directory and everything in it.
@@ -50,7 +57,7 @@ public: // Structors / Operators
 public: // Accessors
   ///
   /// Returns the directory itself.
-  /// \return The path.
+  /// \return The path, different for every instance.
   ///
   [[nodiscard]] auto path() const -> const std::filesystem::path&;
 
