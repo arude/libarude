@@ -133,6 +133,15 @@ struct close_info final
 };
 
 ///
+/// Whether closing a session first delivers what is queued.
+///
+enum class close_mode : std::uint8_t
+{
+  flush,    ///< Wait, up to the close timeout, for everything queued to be acknowledged.
+  immediate ///< Send CLOSE at once; what is queued is discarded.
+};
+
+///
 /// Why a message was not delivered.
 ///
 enum class drop_reason : std::uint8_t
@@ -164,9 +173,8 @@ struct send_options final
 {
   channel_t channel = 0; ///< Priority, 0 the highest.
   ///
-  /// Time the message may take to reach the peer's handler; zero for none,
-  /// which overrides the channel's default with no deadline only if the
-  /// channel has none either. See docs/com_prot.md, "Time to live".
+  /// Time the message may take to reach the peer; zero takes the channel's
+  /// default deadline, which may itself be none. See docs/com_prot.md, "Time to live".
   ///
   std::chrono::milliseconds ttl{0};
 };

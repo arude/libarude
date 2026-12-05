@@ -522,6 +522,7 @@ using ::arude::net::channel_count;
 using ::arude::net::channel_policy;
 using ::arude::net::channel_t;
 using ::arude::net::close_info;
+using ::arude::net::close_mode;
 using ::arude::net::close_reason;
 using ::arude::net::com_host;
 using ::arude::net::com_host_config;

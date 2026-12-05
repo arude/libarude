@@ -302,14 +302,13 @@ public: // Methods
 
   ///
   /// Ends the session on purpose; the peer will not try to resume it.
-  /// With flush, it first waits up to the close timeout for everything queued
-  /// to be acknowledged. Messages sent after this are dropped. Closing a
-  /// session that is not established ends it at once.
+  /// Messages sent after this are dropped. Closing a session that is not
+  /// established ends it at once, whatever the mode.
   ///
   /// \param reason Reason given to the peer.
-  /// \param flush True to deliver what is queued first.
+  /// \param mode Whether to deliver what is queued first.
   ///
-  auto close(close_reason reason = close_reason::normal, bool flush = true) -> void;
+  auto close(close_reason reason = close_reason::normal, close_mode mode = close_mode::flush) -> void;
 
   ///
   /// Queues a message for the peer.

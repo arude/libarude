@@ -358,7 +358,7 @@ SCENARIO("a session closes on purpose", "[net][com_prot]")
 
   WHEN("the host closes at once with a reason")
   {
-    pair.host.close(arude::net::close_reason::going_away, false);
+    pair.host.close(arude::net::close_reason::going_away, arude::net::close_mode::immediate);
 
     THEN("the client learns the reason")
     {
@@ -853,7 +853,7 @@ SCENARIO("closing waits for what is queued, unless told not to", "[net][com_prot
   WHEN("a flushing close is overtaken by an immediate one")
   {
     pair.client.close();
-    pair.client.close(arude::net::close_reason::going_away, false);
+    pair.client.close(arude::net::close_reason::going_away, arude::net::close_mode::immediate);
 
     THEN("the session ends at once, with the second reason")
     {
