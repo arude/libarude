@@ -925,9 +925,10 @@ auto com_session::close_on_strand(const close_reason reason, const bool flush, c
     }
     break;
   case com_state::closing:
-    // An immediate close overtakes a flushing one.
+    // An immediate close overtakes a flushing one, and its reason is the one given.
     if(flushing_ && !flush)
     {
+      pending_close_ = close_info{.reason = reason, .text = std::string{why}};
       queue_close();
     }
     break;
