@@ -112,7 +112,7 @@ public: // Methods
   ///
   /// \see com_host::close_all
   ///
-  auto close_all(close_reason reason, bool flush) const -> void;
+  auto close_all(close_reason reason, close_mode mode) const -> void;
 
   ///
   /// Stops the signals, closes every session and refuses new transports.
@@ -179,11 +179,11 @@ auto com_host_core::sessions() const -> std::vector<std::shared_ptr<com_prot>>
 
 ///
 ///
-auto com_host_core::close_all(const close_reason reason, const bool flush) const -> void
+auto com_host_core::close_all(const close_reason reason, const close_mode mode) const -> void
 {
   for(const auto& session : sessions())
   {
-    session->close(reason, flush);
+    session->close(reason, mode);
   }
 }
 
@@ -195,7 +195,7 @@ auto com_host_core::shutdown() noexcept -> void
   gate_.close();
   try
   {
-    close_all(close_reason::going_away, false);
+    close_all(close_reason::going_away, close_mode::immediate);
     asio::post(
       strand_,
       [self = shared_from_this()] -> void
@@ -342,7 +342,7 @@ auto com_host_core::route(std::unique_ptr<com_io> io, const hello_frame& hello) 
       return;
     }
     ARUDE_LOGI(log_channel, "com_host: a new client replaces a suspended session");
-    (*suspended)->close(close_reason::going_away, false);
+    (*suspended)->close(close_reason::going_away, close_mode::immediate);
   }
   open_session(std::move(io), hello);
 }
@@ -462,7 +462,7 @@ auto com_host::sessions() const -> std::vector<std::shared_ptr<com_prot>>
 ///
 auto com_host::close_all(const close_reason reason) -> void
 {
-  core_->close_all(reason, true);
+  core_->close_all(reason, close_mode::flush);
 }
 
 } // namespace arude::net

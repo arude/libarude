@@ -137,7 +137,7 @@ wire_fixture::~wire_fixture()
 {
   ends_.second->sever();
   work_.reset();
-  prot_.close(close_reason::normal, false);
+  prot_.close(close_reason::normal, arude::net::close_mode::immediate);
   wait_until([this] -> bool { return prot_.state() == com_state::closed || prot_.state() == com_state::idle; }, 3s);
   context_.stop();
   runner_.join();

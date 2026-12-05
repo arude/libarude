@@ -2104,9 +2104,9 @@ auto com_prot::host(std::unique_ptr<com_io> io, const std::source_location loc) 
 
 ///
 ///
-auto com_prot::close(const close_reason reason, const bool flush) -> void
+auto com_prot::close(const close_reason reason, const close_mode mode) -> void
 {
-  session_->close(reason, flush);
+  session_->close(reason, mode == close_mode::flush);
 }
 
 ///
