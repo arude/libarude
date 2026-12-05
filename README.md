@@ -168,6 +168,7 @@ Requires CMake 4.2 or newer, Ninja, and a C++23-capable compiler — Clang 21 is
 what the project is developed against. The first configure downloads
 [magic_enum](https://github.com/Neargye/magic_enum),
 [spdlog](https://github.com/gabime/spdlog),
+[utfcpp](https://github.com/nemtrif/utfcpp),
 [reflect-cpp](https://github.com/getml/reflect-cpp),
 [toml11](https://github.com/ToruNiina/toml11),
 [pugixml](https://github.com/zeux/pugixml),
@@ -187,6 +188,13 @@ is the back end behind the logging, compiled into libarude and linked into a
 consumer, but no header of libarude includes it, so a consumer never sees its
 headers or its compile definitions. Its symbols are still in the link, so a
 consumer cannot link a second spdlog library beside it.
+
+utfcpp converts between UTF-8, UTF-16 and UTF-32 and validates them, and is
+under the Boost Software License. It is header-only and part of the library's
+interface: libarude adds nothing over it, so a consumer gets its headers on its
+include path and calls it directly. It is fetched whatever the options say,
+because TagLib, which the planned media metadata support is to use, needs it
+to build, and finds this copy rather than a submodule of its own.
 
 Asio is the standalone release, not Boost's, and nothing of Boost is fetched.
 It is under the Boost Software License. Nothing in libarude uses it yet, so it
