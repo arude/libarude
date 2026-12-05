@@ -55,6 +55,15 @@ enum class colour
 };
 
 ///
+/// Single-bit values, for the bitwise operators the module re-exports.
+///
+enum class access : std::uint8_t
+{
+  read = 1U << 0U,
+  write = 1U << 1U
+};
+
+///
 /// Derived from the exported alias template, which is the only way to find out
 /// whether the class template it names came across too.
 /// The implementation is completed in this translation unit rather than in a
@@ -294,6 +303,30 @@ SCENARIO("the module exports the enum reflection", "[module]")
       STATIC_REQUIRE(arude::enum_cast_throw<colour>(1) == colour::green);
       REQUIRE(arude::enum_cast_throw<colour>("green") == colour::green);
       REQUIRE_THROWS_AS(arude::enum_cast_throw<colour>(99), arude::exception_base);
+    }
+  }
+}
+
+SCENARIO("the module exports the bitwise operators", "[module]")
+{
+  using module_test::access;
+  using namespace arude::bitwise_operators; // NOLINT(google-build-using-namespace): block scope, as enum.hpp asks.
+
+  GIVEN("a flag enumeration declared in the importing translation unit")
+  {
+    THEN("every operator came across")
+    {
+      STATIC_REQUIRE(arude::enum_integer(access::read | access::write) == 3U);
+      STATIC_REQUIRE(((access::read | access::write) & access::write) == access::write);
+      STATIC_REQUIRE((access::read ^ access::read) == access{});
+      STATIC_REQUIRE((~access::read & access::write) == access::write);
+
+      auto flags = access::read;
+
+      flags |= access::write;
+      flags &= access::write;
+      flags ^= access::read;
+      REQUIRE(flags == (access::read | access::write));
     }
   }
 }

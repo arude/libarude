@@ -54,6 +54,16 @@ enum class shade : std::uint8_t
   dark
 };
 
+///
+/// Single-bit values, combined through arude::bitwise_operators.
+///
+enum class access : std::uint8_t
+{
+  read = 1U << 0U,
+  write = 1U << 1U,
+  execute = 1U << 2U
+};
+
 } // namespace enum_test
 
 template<>
@@ -255,6 +265,48 @@ SCENARIO("including arude/enum.hpp makes every enumeration formattable", "[enum]
     {
       REQUIRE(std::format("{}", enum_test::shade::light) == "pale");
       REQUIRE(std::format("{}", enum_test::shade::dark) == "deep");
+    }
+  }
+}
+
+SCENARIO("bitwise_operators combine flag enumerations", "[enum]")
+{
+  using enum_test::access;
+
+  // The operators are opt-in, so this using-directive is what a caller writes,
+  // at block scope, to combine flags.
+  using namespace arude::bitwise_operators; // NOLINT(google-build-using-namespace): block scope, as enum.hpp asks.
+
+  GIVEN("the binary operators")
+  {
+    THEN("they combine, mask and toggle, at compile time")
+    {
+      STATIC_REQUIRE(arude::enum_integer(access::read | access::write) == 3U);
+      STATIC_REQUIRE(((access::read | access::write) & access::write) == access::write);
+      STATIC_REQUIRE((access::read ^ access::read) == access{});
+    }
+
+    THEN("complement keeps every bit but the one complemented")
+    {
+      STATIC_REQUIRE((~access::read & access::write) == access::write);
+      STATIC_REQUIRE((~access::read & access::read) == access{});
+    }
+  }
+
+  GIVEN("the compound assignments")
+  {
+    THEN("each updates its left operand in place")
+    {
+      auto flags = access::read;
+
+      flags |= access::execute;
+      REQUIRE(flags == (access::read | access::execute));
+
+      flags &= access::execute;
+      REQUIRE(flags == access::execute);
+
+      flags ^= access::write;
+      REQUIRE(flags == (access::write | access::execute));
     }
   }
 }
