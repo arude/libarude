@@ -32,7 +32,8 @@ client.connect(std::move(io));
 - **Errors are `std::error_code`,** preferably Asio's. Use `asio::error::eof`
   when the peer ends the stream, and `asio::error::connection_reset` when it
   vanishes, an unplugged device included. com_prot treats any error as the link
-  lost. An exception from the device becomes `std::errc::io_error`.
+  lost. An exception from the device becomes `std::errc::io_error`, and is
+  logged as an error on the `arude.net` channel, with `exception_report()`.
 - **`read_granularity()` sizes the reads.** `threaded_io` asks for whole
   multiples of it. A USB device returns the endpoint's maximum packet size.
 

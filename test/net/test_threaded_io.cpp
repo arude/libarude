@@ -12,6 +12,8 @@
 ///
 
 #include "arude/exception.hpp"
+#include "arude/log.hpp"
+#include "arude/log_config.hpp"
 #include "arude/net/blocking_device.hpp"
 #include "arude/net/com_io.hpp"
 #include "arude/net/com_prot.hpp"
@@ -447,6 +449,83 @@ auto bare_device::do_write_some(const std::span<const std::byte> buffer, [[maybe
   -> std::size_t
 {
   return buffer.size();
+}
+
+///
+/// Collects the error records logged on the networking's channel, through the
+/// log's callback sink, and clears the callback again on destruction. Declare
+/// it before the session, so the session ends first and drains into it.
+///
+class log_tap final
+{
+public: // Structors
+  log_tap();
+  ~log_tap();
+  log_tap(const log_tap&) = delete;
+  log_tap(log_tap&&) = delete;
+  auto operator=(const log_tap&) -> log_tap& = delete;
+  auto operator=(log_tap&&) -> log_tap& = delete;
+
+public: // Methods
+  ///
+  /// A configuration with only the callback sink, so the test output stays clean.
+  ///
+  [[nodiscard]] static auto config() -> arude::log_config;
+
+  ///
+  /// The messages collected, in order.
+  ///
+  [[nodiscard]] auto messages() const -> std::vector<std::string>;
+
+private: // Typedefs
+  struct state final
+  {
+    std::mutex mutex;
+    std::vector<std::string> messages;
+  };
+
+private: // Variables
+  std::shared_ptr<state> state_ = std::make_shared<state>();
+};
+
+///
+///
+log_tap::log_tap()
+{
+  arude::detail::log_callback(
+    [state = state_](const arude::log_record& record) -> void
+    {
+      if(record.channel == "arude.net" && record.level == arude::log_level::error)
+      {
+        const auto lock = std::scoped_lock{state->mutex};
+        state->messages.emplace_back(record.message);
+      }
+    });
+}
+
+///
+///
+log_tap::~log_tap()
+{
+  arude::detail::log_callback({});
+}
+
+///
+///
+auto log_tap::config() -> arude::log_config
+{
+  auto config = arude::log_config{};
+  config.console.reset();
+  config.callback = arude::log_config::callback_sink{};
+  return config;
+}
+
+///
+///
+auto log_tap::messages() const -> std::vector<std::string>
+{
+  const auto lock = std::scoped_lock{state_->mutex};
+  return state_->messages;
 }
 
 ///
@@ -978,13 +1057,29 @@ SCENARIO("a threaded_io reports the device's errors", "[net][threaded_io]")
   WHEN("the device throws")
   {
     fixture.wire->throw_on_calls();
-
-    THEN("reads and writes fail with io_error rather than ending the process")
+    const auto errors = log_tap{};
+    auto read_bytes = std::size_t{1};
+    auto read_ec = std::error_code{};
+    auto written_bytes = std::size_t{1};
+    auto written_ec = std::error_code{};
     {
-      CHECK(io.read_some(asio::buffer(buffer), ec) == 0);
-      CHECK(ec == std::errc::io_error);
-      CHECK(io.write_some(bytes_of("x"), ec) == 0);
-      CHECK(ec == std::errc::io_error);
+      // Ending the session drains the log, so the records are all in before the checks.
+      const auto session = arude::log_session::start(log_tap::config());
+      read_bytes = io.read_some(asio::buffer(buffer), read_ec);
+      written_bytes = io.write_some(bytes_of("x"), written_ec);
+    }
+
+    THEN("reads and writes fail with io_error rather than ending the process, and the exception is logged")
+    {
+      CHECK(read_bytes == 0);
+      CHECK(read_ec == std::errc::io_error);
+      CHECK(written_bytes == 0);
+      CHECK(written_ec == std::errc::io_error);
+      const auto messages = errors.messages();
+      REQUIRE(messages.size() == 2);
+      CHECK(messages.at(0).starts_with("threaded_io: fake 0 failed reading: "));
+      CHECK(messages.at(0).contains("the device failed"));
+      CHECK(messages.at(1).starts_with("threaded_io: fake 0 failed writing: "));
     }
   }
 }

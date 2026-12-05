@@ -44,7 +44,8 @@ namespace arude::net
 /// Errors are std::error_code, preferably Asio's codes: asio::error::eof for
 /// a peer that ended the stream, and asio::error::connection_reset for one
 /// that vanished, an unplugged device included. com_prot treats any error as
-/// the link lost.
+/// the link lost. An exception thrown by a call is logged as an error, and the
+/// call fails with std::errc::io_error.
 ///
 class blocking_device : public noncopyable
 {
