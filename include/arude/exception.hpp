@@ -107,9 +107,9 @@ namespace arude::detail
 /// is constructed from the message, so exception_base initialises it the same
 /// way in both configurations.
 ///
-/// The library is compiled with the setting too, so a consumer that uses the
-/// configuration support sets it through the CMake option of the same name
-/// rather than defining the macro for itself; a mismatch fails to link.
+/// The library is compiled with the setting too, so a consumer of its compiled
+/// parts sets it through the CMake option of the same name rather than
+/// defining the macro for itself; a mismatch fails to link.
 ///
 #if (defined ARUDE_EXCEPTION_RUNTIME_ERROR_BASE)
 

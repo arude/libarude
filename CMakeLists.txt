@@ -49,12 +49,11 @@ arude_find_stacktrace_library(ARUDE_STACKTRACE_LIBRARY ${ARUDE_CXX_STANDARD})
 
 # Derives arude::exception from std::runtime_error, so a std::exception handler
 # catches it; see arude/exception.hpp. The setting changes the exception's base
-# class and layout, and the configuration support compiled into this library
-# throws it, so the library and everything linking it have to agree. That is
-# why it is an option with a PUBLIC definition rather than a macro a consumer
-# defines for itself. A consumer that defines it anyway, against a library
-# built without it, fails to link the configuration support; see
-# arude/config/config_error.hpp.
+# class and layout, and the parts of libarude compiled into it throw it, so the
+# library and everything linking it have to agree. That is why it is an option
+# with a PUBLIC definition rather than a macro a consumer defines for itself. A
+# consumer that defines it anyway, against a library built without it, fails to
+# link; see arude/detail/exception_base_check.hpp.
 option(ARUDE_EXCEPTION_RUNTIME_ERROR_BASE "Derive arude exceptions from std::runtime_error" OFF)
 
 # ---- Signal default thread policy ----
