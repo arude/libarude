@@ -13,6 +13,8 @@
 #include "arude/net/threaded_io.hpp"
 
 #include "arude/exception.hpp"
+#include "arude/exception_report.hpp"
+#include "arude/log.hpp"
 #include "arude/net/blocking_device.hpp"
 #include "arude/net/com_io.hpp"
 #include "arude/net/detail/shutdown_hooks.hpp"
@@ -38,6 +40,7 @@
 #include <source_location>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -99,13 +102,38 @@ enum class direction : std::uint8_t
 };
 
 ///
-/// Calls a device and turns an exception from it into an error, since a
-/// worker thread has nobody to throw to.
+/// Channel the transport logs to.
+///
+inline constexpr auto log_channel = std::string_view{"arude.net"};
+
+///
+/// Logs the exception being handled as an error. Must be called from a catch
+/// block. Never throws, since its callers have nowhere to throw to.
+/// \param description The device's description.
+/// \param what What failed, as "reading".
+///
+auto log_device_failure(const std::string_view description, const std::string_view what) noexcept -> void
+{
+  try
+  {
+    ARUDE_LOGE(log_channel, "threaded_io: {} failed {}: {}", description, what, exception_report());
+  }
+  catch(...) // NOLINT(bugprone-empty-catch): logging itself failed, which leaves nothing to report it with.
+  {
+  }
+}
+
+///
+/// Calls a device and turns an exception from it into an error, logged, since
+/// a worker thread has nobody to throw to.
 /// \param call The call, returning the bytes moved.
+/// \param description The device's description, for the log.
+/// \param what What the call does, as "reading", for the log.
 /// \param ec Set to the error.
 /// \return Bytes moved.
 ///
-auto guarded_call(const auto& call, std::error_code& ec) -> std::size_t
+auto guarded_call(
+  const auto& call, const std::string_view description, const std::string_view what, std::error_code& ec) -> std::size_t
 {
   try
   {
@@ -113,6 +141,7 @@ auto guarded_call(const auto& call, std::error_code& ec) -> std::size_t
   }
   catch(...)
   {
+    log_device_failure(description, what);
     ec = std::make_error_code(std::errc::io_error);
     return 0;
   }
@@ -613,8 +642,10 @@ auto threaded_core::interrupt_device() noexcept -> void
   {
     device_->interrupt();
   }
-  catch(...) // NOLINT(bugprone-empty-catch): the calls then end with their poll interval, as without an interrupt.
+  catch(...)
   {
+    // Not fatal: the calls then end with their poll interval, as without an interrupt.
+    log_device_failure(description_, "interrupting");
   }
 }
 
@@ -671,8 +702,9 @@ auto threaded_core::read_loop() -> void
     // meanwhile leaves what arrives there for the next one.
     lock.unlock();
     auto ec = std::error_code{};
-    const auto bytes =
-      std::min(guarded_call([this, &ec] -> std::size_t { return device_->read_some(inbox_, ec); }, ec), inbox_.size());
+    const auto bytes = std::min(
+      guarded_call([this, &ec] -> std::size_t { return device_->read_some(inbox_, ec); }, description_, "reading", ec),
+      inbox_.size());
     lock.lock();
     inbox_begin_ = 0;
     inbox_end_ = bytes;
@@ -706,7 +738,10 @@ auto threaded_core::write_loop() -> void
     auto ec = std::error_code{};
     const auto bytes = std::min(
       guarded_call(
-        [this, &ec, size] -> std::size_t { return device_->write_some(std::span{outbox_}.first(size), ec); }, ec),
+        [this, &ec, size] -> std::size_t { return device_->write_some(std::span{outbox_}.first(size), ec); },
+        description_,
+        "writing",
+        ec),
       size);
     lock.lock();
     writing_ = 0;
@@ -758,8 +793,9 @@ threaded_io::~threaded_io() noexcept
   {
     core_->close();
   }
-  catch(...) // NOLINT(bugprone-empty-catch): a dtor has nowhere to report a device that failed to close.
+  catch(...)
   {
+    detail::log_device_failure(core_->description(), "closing");
   }
 }
 
