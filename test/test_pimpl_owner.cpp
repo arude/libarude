@@ -567,7 +567,7 @@ SCENARIO("a moved-from owner is valid and empty", "[pimpl_owner]")
   {
     auto source = pimpl_test::widget{};
     source.do_something();
-    auto moved = pimpl_test::widget{std::move(source)};
+    const auto moved = pimpl_test::widget{std::move(source)};
 
     THEN("the implementation and its state arrived intact")
     {

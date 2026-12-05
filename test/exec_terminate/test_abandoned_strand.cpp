@@ -57,7 +57,7 @@ auto destroy_with_queued_work() -> void
 
   stdexec::spawn(
     stdexec::schedule(serial->scheduler(pool.scheduler())) | stdexec::then(
-                                                               [&entered, &release]() noexcept -> void
+                                                               [&entered, &release] noexcept -> void
                                                                {
                                                                  entered = true;
                                                                  entered.notify_all();
@@ -77,8 +77,8 @@ auto destroy_from_own_work() -> void
 {
   auto serial = std::make_unique<arude::exec::strand>();
   auto scheduler = serial->scheduler(stdexec::inline_scheduler{});
-  std::ignore = stdexec::sync_wait(
-    stdexec::schedule(scheduler) | stdexec::then([&serial]() noexcept -> void { serial = nullptr; }));
+  std::ignore =
+    stdexec::sync_wait(stdexec::schedule(scheduler) | stdexec::then([&serial] noexcept -> void { serial = nullptr; }));
 }
 
 ///

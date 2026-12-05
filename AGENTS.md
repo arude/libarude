@@ -32,7 +32,7 @@ globs.
 
 ## Formatting
 
-`.clang-format` is authoritative and documented inline. Requires clang-format 21
+`.clang-format` is authoritative and documented inline. Requires clang-format 23
 or newer. Do not hand-format around it — run `clang-format -i` instead.
 
 `.clang-tidy` holds the static analysis config, including the naming rules that

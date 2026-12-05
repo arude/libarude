@@ -92,7 +92,9 @@ public:
 ///
 /// \see arude::exec::global_source_::global_source
 ///
-// NOLINTNEXTLINE(readability-identifier-naming): a _t suffix would rename the type consumers name.
+// A _t suffix would rename the type consumers name, and an alias is what Doxygen documents, where a
+// using-declaration would leave the name consumers use without a page.
+// NOLINTNEXTLINE(readability-identifier-naming,readability-redundant-qualified-alias)
 using global_source = global_source_::global_source;
 
 ///

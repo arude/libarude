@@ -238,7 +238,7 @@ TEST_CASE("an error names the section it is about", "[config][document]")
   {
     CHECK(error.data() == arude::config::config_error::invalid_version);
     CHECK(error.str().contains("'other'"));
-    CHECK(error.str().contains("7"));
+    CHECK(error.str().contains('7'));
   }
 }
 
@@ -401,7 +401,7 @@ TEST_CASE("a move carries the content and the format", "[config][document]")
 TEST_CASE("a moved-from document can be assigned to again", "[config][document]")
 {
   auto source = arude::config::document{arude::config::file_format::toml};
-  auto target = std::move(source);
+  const auto target = std::move(source);
 
   source = arude::config::document{arude::config::file_format::json}; // NOLINT(bugprone-use-after-move)
   source.set("point", document_api_test::point{.x = 1});
@@ -426,7 +426,7 @@ TEST_CASE("a moved-from document is an empty one in the same format", "[config][
   INFO(config_test::name_of(format));
   auto source = arude::config::document{format};
   source.set("point", document_api_test::point{.x = 1});
-  auto target = std::move(source);
+  const auto target = std::move(source);
 
   // NOLINTBEGIN(bugprone-use-after-move): using the moved-from document is what is tested.
   CHECK(source.format() == format);

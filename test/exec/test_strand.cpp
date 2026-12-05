@@ -80,7 +80,10 @@ auto occupancy::enter() -> void
 {
   const auto now = current_.fetch_add(1) + 1;
   auto seen = peak_.load();
-  while(seen < now && !peak_.compare_exchange_weak(seen, now)) {}
+  while(seen < now && !peak_.compare_exchange_weak(seen, now))
+  {
+    // A failed exchange reloads seen, so the condition is retested against the latest peak.
+  }
 }
 
 ///
@@ -142,7 +145,7 @@ auto spawn_held(
   {
     stdexec::spawn(
       stdexec::schedule(scheduler) | stdexec::then(
-                                       [&running, &release]() noexcept -> void
+                                       [&running, &release] noexcept -> void
                                        {
                                          running.enter();
                                          release.wait(false);
@@ -178,7 +181,7 @@ TEST_CASE("A strand runs work on the scheduler underneath", "[exec][strand]")
   auto serial = strand{};
 
   auto work = stdexec::schedule(serial.scheduler(pool.scheduler())) |
-              stdexec::then([&pool]() noexcept -> bool { return pool.is_worker_thread(); });
+              stdexec::then([&pool] noexcept -> bool { return pool.is_worker_thread(); });
   const auto result = stdexec::sync_wait(work);
   REQUIRE(result.has_value());
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the REQUIRE above checks it.
@@ -199,7 +202,7 @@ TEST_CASE("A strand runs no more than its limit at once", "[exec][strand]")
 
     spawn_held(limited.scheduler(pool.scheduler()), scope, limit * 3, running, release);
 
-    REQUIRE(wait_until([&running, limit]() -> bool { return running.current() == limit; }));
+    REQUIRE(wait_until([&running, limit] -> bool { return running.current() == limit; }));
     std::this_thread::sleep_for(std::chrono::milliseconds{50});
     CHECK(running.current() == limit);
 
@@ -225,7 +228,7 @@ TEST_CASE("One limit covers every scheduler a strand wraps", "[exec][strand]")
     const auto prio = index % 2 == 0 ? priority::normal : priority::low;
     stdexec::spawn(
       stdexec::schedule(serial.scheduler(pool.scheduler(prio))) | stdexec::then(
-                                                                    [&running, &completed]() noexcept -> void
+                                                                    [&running, &completed] noexcept -> void
                                                                     {
                                                                       running.enter();
                                                                       std::this_thread::yield();
@@ -255,7 +258,7 @@ TEST_CASE("A strand starts work in the order it was started", "[exec][strand]")
   {
     stdexec::spawn(
       stdexec::schedule(serial.scheduler(pool.scheduler())) |
-        stdexec::then([&order, index]() noexcept -> void { order.push_back(index); }),
+        stdexec::then([&order, index] noexcept -> void { order.push_back(index); }),
       scope.get_token());
   }
 
@@ -277,12 +280,12 @@ TEST_CASE("Work whose stop was requested while it waited completes stopped", "[e
   auto stopped = std::atomic<bool>{false};
 
   spawn_held(serial.scheduler(pool.scheduler()), gate_scope, 1, running, release);
-  REQUIRE(wait_until([&running]() -> bool { return running.current() == 1; }));
+  REQUIRE(wait_until([&running] -> bool { return running.current() == 1; }));
 
   stdexec::spawn(
     stdexec::schedule(serial.scheduler(pool.scheduler())) |
-      stdexec::then([&ran]() noexcept -> void { ran = true; }) |
-      stdexec::upon_stopped([&stopped]() noexcept -> void { stopped = true; }),
+      stdexec::then([&ran] noexcept -> void { ran = true; }) |
+      stdexec::upon_stopped([&stopped] noexcept -> void { stopped = true; }),
     scope.get_token());
   scope.request_stop();
 
@@ -309,9 +312,9 @@ TEST_CASE("A scheduler that completes inline does not nest a strand's slots", "[
   auto lowest = UINTPTR_MAX;
   auto highest = std::uintptr_t{0};
 
-  auto record = [&completed, &lowest, &highest]() noexcept -> void
+  auto record = [&completed, &lowest, &highest] noexcept -> void
   {
-    auto marker = 0;
+    const auto marker = 0;
     const auto address = std::bit_cast<std::uintptr_t>(&marker);
     lowest = std::min(lowest, address);
     highest = std::max(highest, address);
@@ -324,7 +327,7 @@ TEST_CASE("A scheduler that completes inline does not nest a strand's slots", "[
   stdexec::spawn(
     stdexec::schedule(scheduler) |
       stdexec::then(
-        [&scheduler, &scope, &record]() noexcept -> void
+        [&scheduler, &scope, &record] noexcept -> void
         {
           for(auto index = 1; index < task_count; ++index)
           {
@@ -351,21 +354,21 @@ TEST_CASE("Destroying the pool beneath a strand completes what the strand holds"
   auto completed = std::atomic<int>{0};
 
   spawn_held(serial.scheduler(pool->scheduler()), gate_scope, 1, running, release);
-  REQUIRE(wait_until([&running]() -> bool { return running.current() == 1; }));
+  REQUIRE(wait_until([&running] -> bool { return running.current() == 1; }));
 
   for(auto index = 0; index < task_count; ++index)
   {
     stdexec::spawn(
       stdexec::schedule(serial.scheduler(pool->scheduler())) |
-        stdexec::then([&completed]() noexcept -> void { ++completed; }) |
-        stdexec::upon_stopped([&completed]() noexcept -> void { ++completed; }),
+        stdexec::then([&completed] noexcept -> void { ++completed; }) |
+        stdexec::upon_stopped([&completed] noexcept -> void { ++completed; }),
       scope.get_token());
   }
 
   // The worker is held while the dtor begins. Once let go, the strand's slot
   // hands what it holds back to the pool every max_batch tasks, and the pool,
   // going away, completes each stopped on the thread handing it over.
-  auto destroyer = std::jthread{[&pool]() noexcept -> void { pool = nullptr; }};
+  auto destroyer = std::jthread{[&pool] noexcept -> void { pool = nullptr; }};
   std::this_thread::sleep_for(std::chrono::milliseconds{20});
   release = true;
   release.notify_all();

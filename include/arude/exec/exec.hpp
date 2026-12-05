@@ -47,7 +47,7 @@ enum class shutdown_kind : std::uint8_t
 /// {
 ///   arude::exec::start();
 ///   stdexec::spawn(stdexec::schedule(arude::exec::scheduler(arude::exec::priority::low))
-///                    | stdexec::then([]() noexcept { tidy_up(); }),
+///                    | stdexec::then([] noexcept { tidy_up(); }),
 ///                  arude::exec::scope_token());
 ///   ...
 ///   arude::exec::shutdown(arude::exec::shutdown_kind::final);

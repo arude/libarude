@@ -132,7 +132,7 @@ public: // Methods
   [[nodiscard]] auto entries() -> entries_t&;
 
 private: // Variables
-  typename Policy::counter_t refs_{0};
+  Policy::counter_t refs_{0};
   entries_t entries_;
 };
 

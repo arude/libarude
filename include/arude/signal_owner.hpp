@@ -345,7 +345,7 @@ public: // Methods
   /// \return The owner's bundle, mutable.
   ///
   template<typename TDeferred = TSelf>
-  [[nodiscard]] auto sigs() const -> typename TDeferred::sigs_t&;
+  [[nodiscard]] auto sigs() const -> TDeferred::sigs_t&;
 
 private: // Variables
   // Never null: the ctor above is the only one there is, and it takes a
@@ -407,7 +407,7 @@ signal_relay<TSelf>::signal_relay(TOwner& owner)
 ///
 template<typename TSelf>
 template<typename TDeferred>
-auto signal_relay<TSelf>::sigs() const -> typename TDeferred::sigs_t&
+auto signal_relay<TSelf>::sigs() const -> TDeferred::sigs_t&
 {
   return static_cast<signal_owner<typename TDeferred::sigs_t>*>(owner_)->sigs();
 }
@@ -423,7 +423,9 @@ auto signal_relay<TSelf>::sigs() const -> typename TDeferred::sigs_t&
 ///
 /// \see arude::signal_owner_::signal_owner_base
 ///
-// NOLINTNEXTLINE(readability-identifier-naming): a _t suffix would rename the type consumers name.
+// A _t suffix would rename the type consumers name, and an alias is what Doxygen documents, where a
+// using-declaration would leave the name consumers use without a page.
+// NOLINTNEXTLINE(readability-identifier-naming,readability-redundant-qualified-alias)
 using signal_owner_base = signal_owner_::signal_owner_base;
 
 ///

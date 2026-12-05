@@ -262,7 +262,7 @@ TEMPLATE_TEST_CASE(
 
   SECTION("A base-class member function on a derived object")
   {
-    auto object = std::make_shared<derived_receiver>();
+    const auto object = std::make_shared<derived_receiver>();
     const auto connection = signal.connect(&base_receiver::record, object);
     signal(4);
     CHECK(object->values == std::vector{4});
@@ -270,7 +270,7 @@ TEMPLATE_TEST_CASE(
 
   SECTION("A member function with a second tracked object that goes first")
   {
-    auto object = std::make_shared<receiver>();
+    const auto object = std::make_shared<receiver>();
     auto other = std::make_shared<int>(0);
     const auto connection = signal.connect(&receiver::record, object, other);
     other.reset();

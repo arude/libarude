@@ -168,7 +168,8 @@ TEMPLATE_TEST_CASE(
 {
   SECTION("Non-void")
   {
-    auto node = arude::sigslot::detail::make_slot_node<TestType, int(int)>([](int value) -> int { return value * 2; });
+    const auto node =
+      arude::sigslot::detail::make_slot_node<TestType, int(int)>([](int value) -> int { return value * 2; });
     auto result = result_t<TestType, int(int)>{};
     auto argument = 21;
 
@@ -181,7 +182,7 @@ TEMPLATE_TEST_CASE(
   SECTION("Void yields a void_result")
   {
     auto calls = 0;
-    auto node = arude::sigslot::detail::make_slot_node<TestType, void()>([&calls] -> void { ++calls; });
+    const auto node = arude::sigslot::detail::make_slot_node<TestType, void()>([&calls] -> void { ++calls; });
     auto result = result_t<TestType, void()>{};
 
     CHECK(node->call(result));
@@ -193,7 +194,7 @@ TEMPLATE_TEST_CASE(
 
   SECTION("Arguments arrive as lvalues, so no slot can move them away")
   {
-    auto node = arude::sigslot::detail::make_slot_node<TestType, std::size_t(std::string)>(
+    const auto node = arude::sigslot::detail::make_slot_node<TestType, std::size_t(std::string)>(
       [](std::string text) -> std::size_t
       {
         const auto taken = std::move(text);
@@ -217,7 +218,7 @@ TEMPLATE_TEST_CASE(
   custom_policy)
 {
   auto destroyed = false;
-  auto node = arude::sigslot::detail::make_slot_node<TestType, void()>(
+  const auto node = arude::sigslot::detail::make_slot_node<TestType, void()>(
     [probe = destruction_probe{destroyed}] -> void { std::ignore = probe; });
   auto result = result_t<TestType, void()>{};
 
@@ -265,7 +266,7 @@ TEMPLATE_TEST_CASE(
   custom_policy)
 {
   auto destroyed = false;
-  auto node = arude::sigslot::detail::make_slot_node<TestType, void()>(
+  const auto node = arude::sigslot::detail::make_slot_node<TestType, void()>(
     [probe = destruction_probe{destroyed}] -> void
     {
       std::ignore = probe;
@@ -290,7 +291,7 @@ TEMPLATE_TEST_CASE(
   custom_policy)
 {
   auto calls = 0;
-  auto node = arude::sigslot::detail::make_slot_node<TestType, void()>([&calls] -> void { ++calls; });
+  const auto node = arude::sigslot::detail::make_slot_node<TestType, void()>([&calls] -> void { ++calls; });
   auto result = result_t<TestType, void()>{};
 
   node->block();
@@ -344,7 +345,7 @@ TEMPLATE_TEST_CASE(
 {
   auto calls = 0;
   auto tracked = std::make_shared<int>(0);
-  auto node = arude::sigslot::detail::make_slot_node<TestType, void()>(
+  const auto node = arude::sigslot::detail::make_slot_node<TestType, void()>(
     [&calls] -> void { ++calls; }, std::weak_ptr<int>{tracked});
   auto result = result_t<TestType, void()>{};
 

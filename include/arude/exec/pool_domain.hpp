@@ -525,7 +525,7 @@ template<typename TReceiver, typename TFun, typename TShape, typename... TValues
 auto bulk_operation<TReceiver, TFun, TShape, TValues...>::run_chunk(pool_task& task, const bool stopped) noexcept
   -> void
 {
-  auto& chunk = static_cast<chunk_t&>(task);
+  const auto& chunk = static_cast<chunk_t&>(task);
   chunk.operation->run(chunk.index, stopped);
 }
 

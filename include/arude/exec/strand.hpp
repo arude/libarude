@@ -252,7 +252,7 @@ private: // Typedefs
     ///
     // Defined here rather than after the class: MSVC cannot parse an
     // out-of-line conversion to a member alias of the enclosing template.
-    // NOLINTNEXTLINE(google-explicit-constructor): implicit, so that emplace() can use it.
+    // NOLINTNEXTLINE(misc-explicit-constructor): implicit, so that emplace() can use it.
     operator underlying_t() const noexcept
     {
       return stdexec::connect(
@@ -315,7 +315,7 @@ namespace arude::exec
 /// auto pool = arude::exec::thread_pool{4};
 /// auto serial = arude::exec::strand{};
 /// auto scheduler = serial.scheduler(pool.scheduler(arude::exec::priority::low));
-/// stdexec::spawn(stdexec::schedule(scheduler) | stdexec::then([&]() noexcept { ++counter; }),
+/// stdexec::spawn(stdexec::schedule(scheduler) | stdexec::then([&] noexcept { ++counter; }),
 ///                scope.get_token());
 /// \endcode
 ///

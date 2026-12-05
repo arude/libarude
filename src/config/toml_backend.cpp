@@ -334,13 +334,13 @@ auto carry(const value_t& old, value_t& fresh) -> void
       carry(old.as_array().at(index), fresh.as_array().at(index));
     }
   }
-  else if(old.is_integer() && fresh.is_integer())
+  else if(old.is_integer() &&
+          fresh.is_integer() &&
+          (old.as_integer_fmt().fmt == toml::integer_format::dec || fresh.as_integer() >= 0))
   {
-    // A negative number has no hexadecimal, octal or binary spelling in TOML.
-    if(old.as_integer_fmt().fmt == toml::integer_format::dec || fresh.as_integer() >= 0)
-    {
-      fresh.as_integer_fmt() = old.as_integer_fmt();
-    }
+    // Only a decimal format carries over to a negative number: TOML has no
+    // hexadecimal, octal or binary spelling for one.
+    fresh.as_integer_fmt() = old.as_integer_fmt();
   }
 }
 // NOLINTEND(misc-no-recursion)

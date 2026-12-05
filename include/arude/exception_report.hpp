@@ -91,7 +91,9 @@ private: // Data
 
   // The depth this guard entered at. Held per instance rather than read back
   // from depth_, so a guard reports on its own level and not on whatever a
-  // deeper call happens to have left behind.
+  // deeper call happens to have left behind. Set in the constructor rather
+  // than here, beside the destructor's matching decrement of depth_.
+  // NOLINTNEXTLINE(modernize-use-default-member-init,cppcoreguidelines-use-default-member-init)
   std::size_t level_;
 };
 
@@ -344,11 +346,8 @@ inline auto exception_report() -> exception_string_t
       {
         std::rethrow_exception(ex);
       }
-      else
-      {
-        throw exception{"Exception processing without current exception not possible. "
-                        "This function must be called from inside a catch handler"};
-      }
+      throw exception{"Exception processing without current exception not possible. "
+                      "This function must be called from inside a catch handler"};
     }
     catch(const char str)
     {
@@ -428,11 +427,8 @@ inline auto exception_report(const std::exception_ptr& eptr) -> exception_string
     {
       std::rethrow_exception(eptr);
     }
-    else
-    {
-      throw exception{"Exception processing without exception ptr not possible. "
-                      "This function must be called with a valid exception_ptr"};
-    }
+    throw exception{"Exception processing without exception ptr not possible. "
+                    "This function must be called with a valid exception_ptr"};
   }
   catch(...)
   {

@@ -198,7 +198,7 @@ private: // Variables
   std::tuple<Args&...> args_;
   std::size_t next_ = 0;
   bool pending_ = false;
-  typename slot_node_base<Policy, R(Args...)>::result_t current_;
+  slot_node_base<Policy, R(Args...)>::result_t current_;
 };
 
 ///

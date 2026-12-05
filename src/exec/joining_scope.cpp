@@ -49,7 +49,7 @@ auto joining_scope::join() noexcept -> void
 {
   std::call_once(
     join_once_,
-    [this]() noexcept -> void
+    [this] noexcept -> void
     {
       scope_.close();
       std::ignore = stdexec::sync_wait(scope_.join());

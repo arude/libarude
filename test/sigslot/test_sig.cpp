@@ -346,7 +346,7 @@ TEMPLATE_TEST_CASE(
 
 TEST_CASE("sigslot sig refuses a move-only callable passed as an lvalue", "[sigslot][sig]")
 {
-  auto copyable = [] -> void {};
+  const auto copyable = [] -> void {};
   // The analyser loses the callable once it moves into the slot, which the
   // signal's dtor frees; LeakSanitizer is what holds that.
   // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
@@ -355,7 +355,7 @@ TEST_CASE("sigslot sig refuses a move-only callable passed as an lvalue", "[sigs
   STATIC_REQUIRE(connectable_lvalue_c<decltype(copyable)>);
   STATIC_REQUIRE_FALSE(connectable_lvalue_c<decltype(move_only)>);
 
-  auto signal = arude::sigslot::sig<void()>{};
+  const auto signal = arude::sigslot::sig<void()>{};
   const auto connection = signal.connect(std::move(move_only));
   CHECK(connection.connected());
 }
@@ -457,7 +457,7 @@ TEMPLATE_TEST_CASE(
 {
   auto calls = 0;
   auto original = std::make_unique<policy_sig_t<void(), TestType>>();
-  auto connection = original->connect([&calls] -> void { ++calls; });
+  const auto connection = original->connect([&calls] -> void { ++calls; });
 
   auto moved = std::move(*original);
   original.reset();
@@ -477,7 +477,7 @@ TEMPLATE_TEST_CASE(
 {
   auto calls = 0;
   auto signal = policy_sig_t<void(), TestType>{};
-  auto connection = signal.connect([&calls] -> void { ++calls; });
+  const auto connection = signal.connect([&calls] -> void { ++calls; });
 
   connection.block();
   signal.disconnect_all();
@@ -499,7 +499,7 @@ TEMPLATE_TEST_CASE(
   auto signal = policy_sig_t<void(), TestType>{};
   auto inner = arude::sigslot::connection{};
   const auto outer = signal.connect(
-    [&]() -> void
+    [&] -> void
     {
       ++outer_calls;
       if(outer_calls == 1)
@@ -551,8 +551,8 @@ TEMPLATE_TEST_CASE(
   CHECK(signal.empty());
   CHECK(signal.size() == 0);
 
-  auto first = signal.connect([] -> void {});
-  auto second = signal.connect([] -> void {});
+  const auto first = signal.connect([] -> void {});
+  const auto second = signal.connect([] -> void {});
   CHECK(signal.size() == 2);
 
   second.block();
@@ -692,7 +692,7 @@ TEMPLATE_TEST_CASE(
   auto destroyed = false;
   auto connection = arude::sigslot::connection{};
   {
-    auto signal = policy_sig_t<void(), TestType>{};
+    const auto signal = policy_sig_t<void(), TestType>{};
     connection = signal.connect([probe = destruction_probe{destroyed}] -> void { std::ignore = probe; });
     CHECK_FALSE(destroyed);
   }
@@ -762,11 +762,11 @@ TEST_CASE("sigslot sig shared between threads", "[sigslot][sig][threads]")
   for(auto index = 0; index < thread_count; ++index)
   {
     threads.emplace_back(
-      [&signal, &calls]() -> void
+      [&signal, &calls] -> void
       {
         for(auto iteration = 0; iteration < iterations; ++iteration)
         {
-          auto connection = signal.connect([&calls] -> void { calls.fetch_add(1, std::memory_order_relaxed); });
+          const auto connection = signal.connect([&calls] -> void { calls.fetch_add(1, std::memory_order_relaxed); });
           signal();
           connection.block();
           signal();

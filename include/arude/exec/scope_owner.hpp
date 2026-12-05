@@ -279,7 +279,7 @@ auto make_queued(stdexec::scheduler auto scheduler, queueable_c auto&& work)
 {
   using work_t = std::remove_cvref_t<decltype(work)>;
 
-  auto started = [&]() -> auto
+  auto started = [&] -> auto
   {
     if constexpr(stdexec::sender<work_t>)
     {
@@ -288,7 +288,7 @@ auto make_queued(stdexec::scheduler auto scheduler, queueable_c auto&& work)
     else
     {
       return stdexec::schedule(std::move(scheduler)) | stdexec::then(
-                                                         [call = std::forward<decltype(work)>(work)]() mutable -> void
+                                                         [call = std::forward<decltype(work)>(work)] mutable -> void
                                                          {
                                                            if constexpr(std::is_void_v<std::invoke_result_t<work_t&>>)
                                                            {

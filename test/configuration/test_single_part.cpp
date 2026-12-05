@@ -272,7 +272,7 @@ TEST_CASE("a copied or moved-from single-part document stays single-part", "[con
   CHECK(copy.parts() == single_part_test::part_mode::single);
   CHECK(copy.get<single_part_test::network_v2>() == single_part_test::sample());
 
-  auto moved = std::move(file);
+  const auto moved = std::move(file);
   CHECK(moved.get<single_part_test::network_v2>() == single_part_test::sample());
   // A moved-from document is an empty one in the same format and mode.
   // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)

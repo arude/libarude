@@ -55,7 +55,7 @@ forgetful::forgetful(arude::exec::context& ctx)
 ///
 auto forgetful::poke() -> void
 {
-  queue([]() noexcept -> void {});
+  queue([] noexcept -> void {});
 }
 
 ///

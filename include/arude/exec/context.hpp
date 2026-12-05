@@ -30,7 +30,7 @@ namespace arude::exec
 /// \code{.cpp}
 /// auto context = arude::exec::context{4};
 /// stdexec::spawn(stdexec::schedule(context.scheduler(arude::exec::priority::low))
-///                  | stdexec::then([]() noexcept { do_work(); }),
+///                  | stdexec::then([] noexcept { do_work(); }),
 ///                context.scope_token());
 /// context.shutdown(); // Stops what has not run yet, and waits for the rest.
 /// \endcode

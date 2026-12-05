@@ -36,10 +36,10 @@ Each check is pass/fail. Report every failure with file and line.
 clang-format --dry-run --Werror <changed sources>
 ```
 
-`.clang-format` requires clang-format 21 or newer. If the local binary is
+`.clang-format` requires clang-format 23 or newer. If the local binary is
 older, say so and skip this check rather than reporting the diff — older
-versions ignore options they do not know silently, so their output is
-misleading rather than merely incomplete.
+versions either reject the file or ignore options they do not know silently,
+so their output is missing or misleading rather than merely incomplete.
 
 **Licence header.** Every added or modified `.hpp`/`.cpp` must contain:
 

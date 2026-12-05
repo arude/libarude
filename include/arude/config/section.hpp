@@ -65,7 +65,7 @@ template<typename T>
 concept upgradable_c = section_c<T> &&
                        section_c<typename T::previous_t> &&
                        (T::previous_t::version < T::version) &&
-                       requires(const typename T::previous_t& old) {
+                       requires(const T::previous_t& old) {
                          { T::upgrade(old) } -> std::same_as<T>;
                        };
 

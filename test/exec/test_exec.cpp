@@ -44,7 +44,7 @@ TEST_CASE("The global context runs work and can be started again", "[exec][globa
     auto ran = std::atomic<bool>{false};
     auto future = stdexec::spawn_future(
       stdexec::schedule(arude::exec::scheduler(arude::exec::priority::low)) |
-        stdexec::then([&ran]() noexcept -> void { ran = true; }),
+        stdexec::then([&ran] noexcept -> void { ran = true; }),
       arude::exec::scope_token());
     std::ignore = stdexec::sync_wait(std::move(future));
     CHECK(ran);
@@ -67,7 +67,7 @@ TEST_CASE("The global context takes zero threads as one", "[exec][global]")
   const auto guard = test_helpers::exec_shutdown_guard{};
   arude::exec::start(0);
   const auto result =
-    stdexec::sync_wait(stdexec::schedule(arude::exec::scheduler()) | stdexec::then([]() noexcept -> int { return 1; }));
+    stdexec::sync_wait(stdexec::schedule(arude::exec::scheduler()) | stdexec::then([] noexcept -> int { return 1; }));
   CHECK(result.has_value());
 }
 
@@ -78,7 +78,7 @@ TEST_CASE("The global context refuses to shut down from its own threads", "[exec
   auto threw = false;
   std::ignore = stdexec::sync_wait(
     stdexec::schedule(arude::exec::scheduler()) | stdexec::then(
-                                                    [&threw]() -> void
+                                                    [&threw] -> void
                                                     {
                                                       try
                                                       {
@@ -121,7 +121,7 @@ TEST_CASE("Shutting the global context down stops the work in its scope", "[exec
 
   auto ran = std::atomic<bool>{false};
   stdexec::spawn(
-    stdexec::schedule(arude::exec::scheduler()) | stdexec::then([&ran]() noexcept -> void { ran = true; }),
+    stdexec::schedule(arude::exec::scheduler()) | stdexec::then([&ran] noexcept -> void { ran = true; }),
     arude::exec::scope_token());
   arude::exec::shutdown();
 
@@ -143,7 +143,7 @@ TEST_CASE("A shutdown from a worker during the pool's teardown is refused", "[ex
   auto threw = std::atomic<bool>{false};
   stdexec::spawn(
     stdexec::schedule(arude::exec::scheduler()) | stdexec::then(
-                                                    [&entered, &threw]() noexcept -> void
+                                                    [&entered, &threw] noexcept -> void
                                                     {
                                                       entered = true;
                                                       entered.notify_all();

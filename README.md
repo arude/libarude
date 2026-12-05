@@ -319,7 +319,7 @@ cloc --force-lang=C++,cppm --include-lang='C++,C/C++ Header' test
 
 ### Static analysis
 
-`.clang-tidy` requires clang-tidy 21 and a compilation database, which the
+`.clang-tidy` requires clang-tidy 23 and a compilation database, which the
 build always generates:
 
 ```sh
@@ -333,7 +333,7 @@ rather than loosening the config.
 
 ### Formatting
 
-`.clang-format` is authoritative and requires clang-format 21 or newer:
+`.clang-format` is authoritative and requires clang-format 23 or newer:
 
 ```sh
 clang-format -i $(git ls-files --cached --others --exclude-standard '*.hpp' '*.cpp')

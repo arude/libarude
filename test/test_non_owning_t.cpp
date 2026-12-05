@@ -159,7 +159,7 @@ SCENARIO("a non_owning pointer observes its pointee", "[non_owning_t]")
       THEN("the pointee is untouched, because the pointer owns nothing")
       {
         {
-          auto* const scoped_view = arude::non_owning_t<non_owning_t_test::widget>{&owned};
+          const auto* const scoped_view = arude::non_owning_t<non_owning_t_test::widget>{&owned};
           REQUIRE(scoped_view->value() == 42);
         }
         REQUIRE(owned.value() == 42);

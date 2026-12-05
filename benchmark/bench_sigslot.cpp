@@ -36,7 +36,7 @@ auto bench_sigslot_emit(benchmark::State& state) -> void
     connections.push_back(signal.connect([&sink](std::int64_t value) -> void { sink += value; }));
   }
 
-  for([[maybe_unused]] auto _ : state)
+  for([[maybe_unused]] const auto _ : state)
   {
     signal(1);
     benchmark::DoNotOptimize(sink);
@@ -59,7 +59,7 @@ auto bench_sigslot_emit_collect(benchmark::State& state) -> void
     connections.push_back(signal.connect([](std::int64_t value) -> std::int64_t { return value; }));
   }
 
-  for([[maybe_unused]] auto _ : state)
+  for([[maybe_unused]] const auto _ : state)
   {
     benchmark::DoNotOptimize(signal(1));
   }
@@ -74,16 +74,16 @@ BENCHMARK(bench_sigslot_emit_collect<arude::sigslot::multi_thread>)->Arg(8);
 template<typename Policy>
 auto bench_sigslot_connect_disconnect(benchmark::State& state) -> void
 {
-  auto signal = arude::sigslot::sig<void(), arude::sigslot::discard, Policy>{};
+  const auto signal = arude::sigslot::sig<void(), arude::sigslot::discard, Policy>{};
   auto connections = std::vector<arude::sigslot::connection>{};
   for(auto index = std::int64_t{0}; index < state.range(0); ++index)
   {
     connections.push_back(signal.connect([] -> void {}));
   }
 
-  for([[maybe_unused]] auto _ : state)
+  for([[maybe_unused]] const auto _ : state)
   {
-    auto connection = signal.connect([] -> void {});
+    const auto connection = signal.connect([] -> void {});
     connection.disconnect();
   }
 }

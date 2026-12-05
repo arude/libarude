@@ -123,7 +123,7 @@ TEMPLATE_TEST_CASE(
   auto scoped = arude::sigslot::scoped_connection{};
   auto block = arude::sigslot::scoped_block{};
   {
-    auto signal = arude::sigslot::sig<void(), arude::sigslot::discard, TestType>{};
+    const auto signal = arude::sigslot::sig<void(), arude::sigslot::discard, TestType>{};
     scoped = arude::sigslot::scoped_connection{signal.connect([] -> void {})};
     block = arude::sigslot::scoped_block{scoped.get()};
   }
