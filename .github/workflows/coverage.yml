@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: lukka/get-cmake@latest
 
@@ -32,7 +32,7 @@ jobs:
       # change to one starts a new cache; restore-keys still hands that run the
       # last one, so only what changed is downloaded.
       - name: Cache CPM dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-coverage-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
@@ -77,7 +77,7 @@ jobs:
             --xml-pretty -o coverage.xml \
             build
 
-      - uses: codecov/codecov-action@v5
+      - uses: codecov/codecov-action@v7
         with:
           files: coverage.xml
           token: ${{ secrets.CODECOV_TOKEN }}
