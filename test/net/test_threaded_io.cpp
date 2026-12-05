@@ -117,7 +117,7 @@ public: // Methods
   auto sever() -> void;
 
   ///
-  /// Makes every read and write throw.
+  /// Makes every read, write, interrupt and close throw.
   ///
   auto throw_on_calls() -> void;
 
@@ -358,6 +358,10 @@ auto fake_wire::interrupt(const std::size_t side) -> void
   ++interrupts_.at(side);
   ++stats_.at(side).interrupts;
   changed_.notify_all();
+  if(throw_on_calls_)
+  {
+    throw std::runtime_error{"the device failed"};
+  }
 }
 
 ///
@@ -370,6 +374,10 @@ auto fake_wire::close(const std::size_t side) -> void
   stats.closed_during_call = stats.closed_during_call || in_call_.at(side) != 0;
   ended_.at(1 - side) = true;
   changed_.notify_all();
+  if(throw_on_calls_)
+  {
+    throw std::runtime_error{"the device failed"};
+  }
 }
 
 ///
@@ -452,7 +460,7 @@ auto bare_device::do_write_some(const std::span<const std::byte> buffer, [[maybe
 }
 
 ///
-/// Collects the error records logged on the networking's channel, through the
+/// Collects the error records threaded_io logs on the networking's channel, through the
 /// log's callback sink, and clears the callback again on destruction. Declare
 /// it before the session, so the session ends first and drains into it.
 ///
@@ -495,7 +503,12 @@ log_tap::log_tap()
   arude::detail::log_callback(
     [state = state_](const arude::log_record& record) -> void
     {
-      if(record.channel == "arude.net" && record.level == arude::log_level::error)
+      // Only the transport's own: records logged before a session started, by
+      // earlier tests, are replayed when one starts.
+      if(
+        record.channel == "arude.net" &&
+        record.level == arude::log_level::error &&
+        record.message.starts_with("threaded_io: "))
       {
         const auto lock = std::scoped_lock{state->mutex};
         state->messages.emplace_back(record.message);
@@ -1067,19 +1080,24 @@ SCENARIO("a threaded_io reports the device's errors", "[net][threaded_io]")
       const auto session = arude::log_session::start(log_tap::config());
       read_bytes = io.read_some(asio::buffer(buffer), read_ec);
       written_bytes = io.write_some(bytes_of("x"), written_ec);
+      fixture.io.reset();
     }
 
-    THEN("reads and writes fail with io_error rather than ending the process, and the exception is logged")
+    THEN("reads and writes fail with io_error rather than ending the process, and every exception is logged")
     {
       CHECK(read_bytes == 0);
       CHECK(read_ec == std::errc::io_error);
       CHECK(written_bytes == 0);
       CHECK(written_ec == std::errc::io_error);
       const auto messages = errors.messages();
-      REQUIRE(messages.size() == 2);
+      REQUIRE(messages.size() == 4);
       CHECK(messages.at(0).starts_with("threaded_io: fake 0 failed reading: "));
       CHECK(messages.at(0).contains("the device failed"));
       CHECK(messages.at(1).starts_with("threaded_io: fake 0 failed writing: "));
+      // The dtor closes: the interrupt fails without stopping the close, and
+      // the device's own close fails where the dtor cannot throw.
+      CHECK(messages.at(2).starts_with("threaded_io: fake 0 failed interrupting: "));
+      CHECK(messages.at(3).starts_with("threaded_io: fake 0 failed closing: "));
     }
   }
 }
