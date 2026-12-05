@@ -481,10 +481,12 @@ is, so a consumer never sees their headers but cannot link a second SQLite
 beside them.
 
 Asio is the standalone release, not Boost's, and nothing of Boost is fetched.
-It is under the Boost Software License. Nothing in libarude uses it yet, so it
-is not linked into the library: it is the `libarude_net_asio` target, which
-carries its headers, `ASIO_STANDALONE`, `ASIO_NO_DEPRECATED` and the threading
-library.
+It is under the Boost Software License. It is part of the library's interface,
+like magic_enum: `arude/net/` is built on it and its headers include Asio's, so
+a consumer gets them on its include path. It comes as the `libarude_net_asio`
+target, which carries its headers, `ASIO_STANDALONE`, `ASIO_NO_DEPRECATED` and
+the threading library, and which the library links publicly. The script
+debugger's `dap_server` is built on it as well.
 
 Lua 5.5.1 and LuaBridge3 are MIT licensed, and are what the scripting in
 `arude/script/` is built on. Lua is the `libarude_script_lua` static
@@ -578,7 +580,7 @@ speed mid-run; results will be noisy.
 | `BUILD_TESTING` | `ON` | `OFF` skips the Catch2 download and the test target |
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp, toml11, pugixml and JsonCpp downloads, and with them `arude/config.hpp` |
-| `ARUDE_NO_NET` | `OFF` | `ON` skips the standalone Asio download, its `libarude_net_asio` target and its test |
+| `ARUDE_NO_NET` | `OFF` | `ON` skips the standalone Asio download, its `libarude_net_asio` target, and with them `arude/net/` and the script debugger's `dap_server` |
 | `ARUDE_NO_SCRIPT` | `OFF` | `ON` skips the Lua and LuaBridge3 downloads, their `libarude_script_lua` and `libarude_script_luabridge` targets, and with them `arude/script.hpp`. Required with `ARUDE_NO_CONFIG` |
 | `ARUDE_ENABLE_SQLITE` | `OFF` | `ON` fetches SQLiteCpp, compiles it and the SQLite it bundles into libarude, and makes `arude/sqlite.hpp` available |
 | `ARUDE_BUILD_CONFIG_EXAMPLES` | `OFF` | `ON` builds `examples/config`: a TOML file, XML in memory, and an https:// address. The last fetches Asio and needs OpenSSL 3 installed, and is left out without it |
