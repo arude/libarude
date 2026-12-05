@@ -168,10 +168,11 @@ what the project is developed against. The first configure downloads
 [reflect-cpp](https://github.com/getml/reflect-cpp),
 [toml11](https://github.com/ToruNiina/toml11),
 [pugixml](https://github.com/zeux/pugixml),
-[JsonCpp](https://github.com/open-source-parsers/jsoncpp) and Catch2 through
+[JsonCpp](https://github.com/open-source-parsers/jsoncpp),
+[standalone Asio](https://github.com/chriskohlhoff/asio) and Catch2 through
 [CPM](https://github.com/cpm-cmake/CPM.cmake), so it needs network access; later
 ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp, toml11, pugixml and
-JsonCpp.
+JsonCpp, and `-DARUDE_NO_NET=ON` skips Asio.
 
 Of those, only Catch2 is test-only. magic_enum, spdlog, reflect-cpp, toml11,
 pugixml and JsonCpp are MIT licensed, and the last four come with the
@@ -183,6 +184,12 @@ is the back end behind the logging, compiled into libarude and linked into a
 consumer, but no header of libarude includes it, so a consumer never sees its
 headers or its compile definitions. Its symbols are still in the link, so a
 consumer cannot link a second spdlog library beside it.
+
+Asio is the standalone release, not Boost's, and nothing of Boost is fetched.
+It is under the Boost Software License. Nothing in libarude uses it yet, so it
+is not linked into the library: it is the `libarude_net_asio` target, which
+carries its headers, `ASIO_STANDALONE`, `ASIO_NO_DEPRECATED` and the threading
+library.
 
 spdlog formats through `std::format`, not through fmt. Nothing of fmt is
 compiled or included, and no fmt package is fetched; the bundled copy still
@@ -263,6 +270,7 @@ speed mid-run; results will be noisy.
 | `BUILD_TESTING` | `ON` | `OFF` skips the Catch2 download and the test target |
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp, toml11, pugixml and JsonCpp downloads, and with them `arude/config.hpp` |
+| `ARUDE_NO_NET` | `OFF` | `ON` skips the standalone Asio download, its `libarude_net_asio` target and its test |
 | `ARUDE_BUILD_CONFIG_EXAMPLES` | `OFF` | `ON` builds `examples/config`: a TOML file, XML in memory, and an https:// address. The last fetches Asio and needs OpenSSL 3 installed, and is left out without it |
 | `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |
 | `ARUDE_ENABLE_COVERAGE` | `OFF` | Adds `--coverage` instrumentation, for the coverage job |

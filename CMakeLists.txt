@@ -242,6 +242,45 @@ if(NOT ARUDE_NO_CONFIG)
   endforeach()
 endif()
 
+# ---- Networking ----
+
+# Standalone Asio, without Boost, for the networking to be built on it.
+# Fetched by default, so the option declines it, and its polarity follows that
+# default exactly as ARUDE_NO_CONFIG's does: on means nothing is downloaded and
+# no target is created.
+option(ARUDE_NO_NET "Build without standalone Asio for networking" OFF)
+
+if(NOT ARUDE_NO_NET)
+  # Asio is header-only and has no CMake of its own, so CPM only downloads it.
+  # 1.39.0 is newer than the Asio in any Boost release; nothing here has to
+  # match a Boost, so it is pinned to the newest standalone one.
+  #
+  # The package is named asio so that any other CPMAddPackage of it in this
+  # tree resolves to this one rather than fetching a second copy.
+  CPMAddPackage(
+    NAME asio
+    GITHUB_REPOSITORY chriskohlhoff/asio
+    GIT_TAG asio-1-39-0
+    DOWNLOAD_ONLY YES)
+
+  find_package(Threads REQUIRED)
+
+  # The headers are under include/ at the top of the repository. The repository
+  # also has asio/include, but that is only a symlink back to it, which a
+  # Windows checkout may not keep.
+  #
+  # SYSTEM, so Asio's own warnings stay out of our builds and out of
+  # clang-tidy's report. ASIO_NO_DEPRECATED keeps code written against it off
+  # the interfaces Asio is retiring.
+  #
+  # Not linked into the library: nothing in libarude uses it yet. Whatever does
+  # first decides whether a consumer has to see it.
+  add_library(${PROJECT_NAME}_net_asio INTERFACE)
+  target_include_directories(${PROJECT_NAME}_net_asio SYSTEM INTERFACE "${asio_SOURCE_DIR}/include")
+  target_compile_definitions(${PROJECT_NAME}_net_asio INTERFACE ASIO_STANDALONE ASIO_NO_DEPRECATED)
+  target_link_libraries(${PROJECT_NAME}_net_asio INTERFACE Threads::Threads)
+endif()
+
 # ---- Add source files ----
 
 # Note: globbing sources is considered bad practice as CMake's generators may not detect new files
@@ -447,6 +486,12 @@ if(BUILD_TESTING)
     list(FILTER test_sources EXCLUDE REGEX "/test/configuration/")
   endif()
 
+  # test/net covers the networking, whose Asio is not fetched at all when it
+  # was declined.
+  if(ARUDE_NO_NET)
+    list(FILTER test_sources EXCLUDE REGEX "/test/net/")
+  endif()
+
   add_executable(${PROJECT_NAME}_test ${test_sources})
   set_target_properties(${PROJECT_NAME}_test PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
                                                         CXX_STANDARD_REQUIRED ON
@@ -458,6 +503,9 @@ if(BUILD_TESTING)
   # the glob above and need no listing.
   target_include_directories(${PROJECT_NAME}_test PRIVATE ${PROJECT_SOURCE_DIR})
   target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain)
+  if(NOT ARUDE_NO_NET)
+    target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME}_net_asio)
+  endif()
 
   # catch_discover_tests registers each test case with CTest individually.
   list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
