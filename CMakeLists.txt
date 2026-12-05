@@ -436,6 +436,13 @@ if(ARUDE_STACKTRACE_LIBRARY)
   target_link_libraries(${PROJECT_NAME} PUBLIC ${ARUDE_STACKTRACE_LIBRARY})
 endif()
 
+# FSEvents, which arude::fs::watch is told of changes by on macOS. PRIVATE,
+# since no header of ours names it; a static library still passes it on to
+# whatever links the library, as a link dependency only.
+if(APPLE)
+  target_link_libraries(${PROJECT_NAME} PRIVATE "-framework CoreServices")
+endif()
+
 # PUBLIC for the same reason: magic_enum is header-only, and a header of ours
 # that includes it puts it on every consumer's include path too.
 target_link_libraries(${PROJECT_NAME} PUBLIC magic_enum::magic_enum)
