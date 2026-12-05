@@ -20,7 +20,7 @@ jobs:
       # ignores options it does not know silently, so an unpinned install
       # would produce confidently wrong diffs rather than an error.
       - name: Install clang-format
-        run: pip install --disable-pip-version-check clang-format==21.1.8
+        run: pip install --disable-pip-version-check clang-format==23.1.5
 
       - name: Report versions
         run: clang-format --version

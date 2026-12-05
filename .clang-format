@@ -1,10 +1,12 @@
 ---
 # libarude code formatting.
 #
-# Requires clang-format 21 or newer. Pin the version in CI: older clang-format
+# Requires clang-format 23 or newer. Pin the version in CI: older clang-format
 # ignores keys it does not know silently instead of failing, so a contributor
 # on an older build gets quietly different formatting rather than an error.
-# Validated against clang-format 21.
+# Several values below use spellings clang-format 23 introduced, so 22 and
+# older at least reject this file outright rather than misformat with it.
+# Validated against clang-format 23.
 # Option reference: https://clang.llvm.org/docs/ClangFormatStyleOptions.html
 #
 # Run `clang-format --dump-config --style=file` to see the fully resolved
@@ -56,7 +58,11 @@ BraceWrapping:
 
 # Collapse trivial bodies, but never an `if` — a one-line `if` is where the
 # next edit silently introduces a bug.
-AllowShortBlocksOnASingleLine: Always
+# Empty rather than Always: since clang-format 22, Always also merges a short
+# function body onto the line below its signature, as `{ return x; }`, and
+# upstream treats that as intended (llvm-project#151428, #157654). The cost is
+# that an empty loop body is written out as a `{` `}` pair on two lines.
+AllowShortBlocksOnASingleLine: Empty
 AllowShortCaseLabelsOnASingleLine: true
 AllowShortEnumsOnASingleLine: false
 AllowShortFunctionsOnASingleLine: InlineOnly
@@ -72,7 +78,7 @@ IndentAccessModifiers: false
 IndentCaseBlocks: false
 IndentCaseLabels: false
 IndentExternBlock: NoIndent
-IndentGotoLabels: true
+IndentGotoLabels: OuterIndent
 IndentPPDirectives: BeforeHash
 IndentWrappedFunctionNames: false
 LambdaBodyIndentation: Signature
@@ -88,7 +94,17 @@ WrapNamespaceBodyWithEmptyLines: Always
 # --- Alignment -----------------------------------------------------------
 # Consecutive alignment is off by design: it makes an unrelated line reflow
 # whenever the longest name in a group changes, which pollutes diffs.
-AlignAfterOpenBracket: AlwaysBreak
+# Align after the bracket, but break straight after it once the contents
+# have to wrap. clang-format 22 split the old AlwaysBreak value into one
+# switch per kind of bracket. Its automatic mapping of AlwaysBreak turns If
+# on, which reflows long `if` conditions that clang-format 21 left alone, so
+# If is set off here to keep the formatting AlwaysBreak gave.
+AlignAfterOpenBracket: true
+BreakAfterOpenBracketBracedList: true
+BreakAfterOpenBracketFunction: true
+BreakAfterOpenBracketIf: false
+BreakAfterOpenBracketLoop: false
+BreakAfterOpenBracketSwitch: false
 AlignArrayOfStructures: Right
 AlignConsecutiveAssignments: false
 AlignConsecutiveBitFields: false
@@ -103,8 +119,12 @@ AlignTrailingComments:
 # --- Breaking and packing ------------------------------------------------
 # One argument per line once a call has to wrap, rather than filling lines.
 # Adding or removing an argument then touches one line in the diff.
-BinPackArguments: false
-BinPackParameters: false
+# PackArguments and PackParameters replaced BinPackArguments and
+# BinPackParameters in clang-format 23.
+PackArguments:
+  BinPack: OnePerLine
+PackParameters:
+  BinPack: OnePerLine
 AllowAllArgumentsOnNextLine: true
 AllowAllParametersOfDeclarationOnNextLine: true
 PackConstructorInitializers: Never
@@ -127,7 +147,9 @@ SeparateDefinitionBlocks: Leave
 PointerAlignment: Left
 ReferenceAlignment: Left
 DerivePointerAlignment: false
-Cpp11BracedListStyle: true
+# AlignFirstComment is what the former `true` maps to: formatted like a call,
+# with no spaces inside the braces, and a leading comment aligning what follows.
+Cpp11BracedListStyle: AlignFirstComment
 SpaceAfterCStyleCast: false
 SpaceAfterLogicalNot: false
 SpaceAfterTemplateKeyword: false
@@ -139,7 +161,7 @@ SpaceBeforeCtorInitializerColon: true
 SpaceBeforeInheritanceColon: true
 SpaceBeforeRangeBasedForLoopColon: true
 SpaceBeforeSquareBrackets: false
-SpaceInEmptyBlock: false
+SpaceInEmptyBraces: Never
 SpacesBeforeTrailingComments: 1
 SpacesInAngles: Never
 SpacesInContainerLiterals: false
@@ -164,7 +186,9 @@ SpacesInParens: Never
 # the standard library last. Preserve keeps existing blank-line groupings
 # rather than merging everything into one block.
 IncludeBlocks: Preserve
-SortIncludes: CaseInsensitive
+SortIncludes:
+  Enabled: true
+  IgnoreCase: true
 IncludeCategories:
   - Regex: '^"arude/'
     Priority: 1

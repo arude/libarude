@@ -333,7 +333,7 @@ rather than loosening the config.
 
 ### Formatting
 
-`.clang-format` is authoritative and requires clang-format 21 or newer:
+`.clang-format` is authoritative and requires clang-format 23 or newer:
 
 ```sh
 clang-format -i $(git ls-files --cached --others --exclude-standard '*.hpp' '*.cpp')
