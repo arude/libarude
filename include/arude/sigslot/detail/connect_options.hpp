@@ -140,7 +140,7 @@ struct first_tracked<First, Rest...> final
   ///
   /// What it points to.
   ///
-  using type_t = typename tracked_traits<std::remove_cvref_t<First>>::element_t;
+  using type_t = tracked_traits<std::remove_cvref_t<First>>::element_t;
 };
 
 ///
@@ -156,7 +156,7 @@ struct first_tracked<First, Rest...> final
   ///
   /// What the first tracked one among the others points to, or void.
   ///
-  using type_t = typename first_tracked<Rest...>::type_t;
+  using type_t = first_tracked<Rest...>::type_t;
 };
 
 ///
@@ -166,7 +166,7 @@ struct first_tracked<First, Rest...> final
 /// \tparam Options The options given.
 ///
 template<typename... Options>
-using first_tracked_t = typename first_tracked<Options...>::type_t;
+using first_tracked_t = first_tracked<Options...>::type_t;
 
 ///
 /// \param options The options given to connect().

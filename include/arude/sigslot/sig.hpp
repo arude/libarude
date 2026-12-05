@@ -316,7 +316,7 @@ private: // Methods
   /// \return Whether its slot is disconnected, and so may be dropped from the
   ///         list.
   ///
-  static auto disconnected(const typename list_t::entry& entry) -> bool;
+  static auto disconnected(const list_t::entry& entry) -> bool;
 
   ///
   /// Takes the slot list out of this signal, under its lock.
@@ -349,7 +349,7 @@ private: // Methods
 private: // Variables
   // Mutable, because connect() is const: connecting changes which slots the
   // signal calls, which is what a const signal is meant to allow.
-  mutable typename ThreadPolicy::mutex_t mutex_;
+  mutable ThreadPolicy::mutex_t mutex_;
   mutable list_ptr_t slots_;
 };
 
@@ -514,7 +514,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::insert(node_ptr_t node, const det
 {
   // The list is sorted by group, so the slot goes before the first entry that
   // does not belong ahead of it: a later group, or for at_front the same one.
-  const auto ahead = [position](const typename list_t::entry& entry) -> bool
+  const auto ahead = [position](const list_t::entry& entry) -> bool
   { return position.where == placement::front ? entry.group < position.group : entry.group <= position.group; };
 
   if(slots_ && slots_->unique())
@@ -541,7 +541,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::insert(node_ptr_t node, const det
 ///
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
-auto sig<R(Args...), Collector, ThreadPolicy>::disconnected(const typename list_t::entry& entry) -> bool
+auto sig<R(Args...), Collector, ThreadPolicy>::disconnected(const list_t::entry& entry) -> bool
 {
   return !entry.node->connected();
 }

@@ -378,7 +378,7 @@ template<section_c T>
 {
   auto writer = generic_writer{};
   rfl::parsing::Parser<generic_reader, generic_writer, T, rfl::Processors<>>::write(
-    writer, value, typename rfl::parsing::Parent<generic_writer>::Root{});
+    writer, value, rfl::parsing::Parent<generic_writer>::Root{});
   if(writer.too_large.has_value())
   {
     const auto field =

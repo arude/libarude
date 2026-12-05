@@ -43,22 +43,19 @@ namespace arude::sigslot
 /// \tparam T The policy to check.
 ///
 template<typename T>
-concept thread_policy_c = std::constructible_from<typename T::counter_t, std::size_t> &&
-                          std::default_initializable<typename T::mutex_t> &&
-                          requires(
-                            typename T::counter_t& counter,
-                            const typename T::counter_t& const_counter,
-                            typename T::mutex_t& mutex,
-                            std::size_t value) {
-                            { T::load(const_counter) } -> std::same_as<std::size_t>;
-                            { T::exchange(counter, value) } -> std::same_as<std::size_t>;
-                            { T::increment(counter) } -> std::same_as<void>;
-                            { T::decrement(counter) } -> std::same_as<std::size_t>;
-                            { T::increment_if_nonzero(counter) } -> std::same_as<bool>;
-                            { T::decrement_if_nonzero(counter) } -> std::same_as<bool>;
-                            mutex.lock();
-                            mutex.unlock();
-                          };
+concept thread_policy_c =
+  std::constructible_from<typename T::counter_t, std::size_t> &&
+  std::default_initializable<typename T::mutex_t> &&
+  requires(T::counter_t& counter, const T::counter_t& const_counter, T::mutex_t& mutex, std::size_t value) {
+    { T::load(const_counter) } -> std::same_as<std::size_t>;
+    { T::exchange(counter, value) } -> std::same_as<std::size_t>;
+    { T::increment(counter) } -> std::same_as<void>;
+    { T::decrement(counter) } -> std::same_as<std::size_t>;
+    { T::increment_if_nonzero(counter) } -> std::same_as<bool>;
+    { T::decrement_if_nonzero(counter) } -> std::same_as<bool>;
+    mutex.lock();
+    mutex.unlock();
+  };
 
 namespace detail
 {

@@ -203,11 +203,11 @@ private: // Methods
   auto release_live() noexcept -> void;
 
 private: // Variables
-  typename Policy::counter_t refs_{1};
-  typename Policy::counter_t live_{1};
-  typename Policy::counter_t connected_{1};
-  typename Policy::counter_t connection_live_{1};
-  typename Policy::counter_t blocks_{0};
+  Policy::counter_t refs_{1};
+  Policy::counter_t live_{1};
+  Policy::counter_t connected_{1};
+  Policy::counter_t connection_live_{1};
+  Policy::counter_t blocks_{0};
 };
 
 ///

@@ -345,7 +345,7 @@ public: // Methods
   /// \return The owner's bundle, mutable.
   ///
   template<typename TDeferred = TSelf>
-  [[nodiscard]] auto sigs() const -> typename TDeferred::sigs_t&;
+  [[nodiscard]] auto sigs() const -> TDeferred::sigs_t&;
 
 private: // Variables
   // Never null: the ctor above is the only one there is, and it takes a
@@ -407,7 +407,7 @@ signal_relay<TSelf>::signal_relay(TOwner& owner)
 ///
 template<typename TSelf>
 template<typename TDeferred>
-auto signal_relay<TSelf>::sigs() const -> typename TDeferred::sigs_t&
+auto signal_relay<TSelf>::sigs() const -> TDeferred::sigs_t&
 {
   return static_cast<signal_owner<typename TDeferred::sigs_t>*>(owner_)->sigs();
 }

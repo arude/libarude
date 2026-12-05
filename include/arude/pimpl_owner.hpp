@@ -265,7 +265,7 @@ private: // Methods
   ///      moved from. Reading it otherwise is undefined.
   ///
   template<typename TDeferred = TSelf>
-  [[nodiscard]] auto impl() -> typename TDeferred::impl_t&;
+  [[nodiscard]] auto impl() -> TDeferred::impl_t&;
 
   ///
   /// Returns the implementation object, const.
@@ -277,7 +277,7 @@ private: // Methods
   /// \pre The owner holds an implementation. \see impl()
   ///
   template<typename TDeferred = TSelf>
-  [[nodiscard]] auto impl() const -> const typename TDeferred::impl_t&;
+  [[nodiscard]] auto impl() const -> const TDeferred::impl_t&;
 
   ///
   /// Whether the owner holds an implementation.
@@ -357,18 +357,18 @@ auto pimpl_owner<TSelf, TDeleter>::operator=(pimpl_owner&& other) noexcept -> pi
 ///
 template<typename TSelf, typename TDeleter>
 template<typename TDeferred>
-auto pimpl_owner<TSelf, TDeleter>::impl() -> typename TDeferred::impl_t&
+auto pimpl_owner<TSelf, TDeleter>::impl() -> TDeferred::impl_t&
 {
-  return *static_cast<typename TDeferred::impl_t*>(pimpl_);
+  return *static_cast<TDeferred::impl_t*>(pimpl_);
 }
 
 ///
 ///
 template<typename TSelf, typename TDeleter>
 template<typename TDeferred>
-auto pimpl_owner<TSelf, TDeleter>::impl() const -> const typename TDeferred::impl_t&
+auto pimpl_owner<TSelf, TDeleter>::impl() const -> const TDeferred::impl_t&
 {
-  return *static_cast<const typename TDeferred::impl_t*>(pimpl_);
+  return *static_cast<const TDeferred::impl_t*>(pimpl_);
 }
 
 ///
@@ -386,7 +386,7 @@ auto pimpl_owner<TSelf, TDeleter>::reset() noexcept -> void
 {
   if(pimpl_ != nullptr)
   {
-    auto* const impl = static_cast<typename TSelf::impl_t*>(pimpl_);
+    auto* const impl = static_cast<TSelf::impl_t*>(pimpl_);
 
     if constexpr(std::is_same_v<TDeleter, delete_impl_tag>)
     {
