@@ -72,6 +72,11 @@ struct watch_options final
   /// a burst of them, as a copy in progress sends, is handled in one go. The
   /// wait starts at the first of them and is not extended by later ones.
   ///
+  /// It also keeps the two halves of a move together. A move from one
+  /// directory to another is notified for each directory, on Windows in two
+  /// separate deliveries, and it is reported as a move only if both are read
+  /// in the same scan; otherwise it is a removal and a creation.
+  ///
   std::chrono::milliseconds settle = std::chrono::milliseconds{100};
 
   ///

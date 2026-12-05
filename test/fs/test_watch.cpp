@@ -576,9 +576,11 @@ TEST_CASE("A watch hears of changes from the system and reads only where they ar
   const auto base = scan_root{dir.path()}.base();
   auto ctx = context{2};
   auto events = recorder{};
+  // The default settle, which keeps the two halves of a move from one
+  // directory to another in one scan; see watch_options::settle.
   auto options = manual();
   options.notify = true;
-  options.settle = std::chrono::milliseconds{1};
+  options.settle = arude::fs::watch_options{}.settle;
   auto watch = context_watch_t{one_root(dir.path()), options, source_ref{ctx}};
   events.connect(watch.sigs());
   watch.start();
