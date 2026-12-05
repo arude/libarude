@@ -319,8 +319,8 @@ if(NOT ARUDE_NO_NET)
   # clang-tidy's report. ASIO_NO_DEPRECATED keeps code written against it off
   # the interfaces Asio is retiring.
   #
-  # Not linked into the library: nothing in libarude uses it yet. Whatever does
-  # first decides whether a consumer has to see it.
+  # Linked into the library below, PUBLIC: arude/net/ is built on it and its
+  # headers include it.
   add_library(${PROJECT_NAME}_net_asio INTERFACE)
   target_include_directories(${PROJECT_NAME}_net_asio SYSTEM INTERFACE "${asio_SOURCE_DIR}/include")
   target_compile_definitions(${PROJECT_NAME}_net_asio INTERFACE ASIO_STANDALONE ASIO_NO_DEPRECATED)
@@ -391,6 +391,12 @@ endif()
 # src/sqlite likewise includes SQLiteCpp, which is only fetched on request.
 if(NOT ARUDE_ENABLE_SQLITE)
   list(FILTER sources EXCLUDE REGEX "/src/sqlite/")
+endif()
+
+# src/net holds the definitions behind arude/net/, which include Asio. With the
+# networking declined Asio was not fetched, so the same applies.
+if(ARUDE_NO_NET)
+  list(FILTER sources EXCLUDE REGEX "/src/net/")
 endif()
 
 # ---- Create library ----
@@ -516,6 +522,15 @@ target_link_libraries(${PROJECT_NAME} PUBLIC utf8cpp::utf8cpp)
 if(ARUDE_ENABLE_SQLITE)
   target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_ENABLE_SQLITE)
   target_link_libraries(${PROJECT_NAME} PRIVATE SQLiteCpp)
+endif()
+
+# PUBLIC: the headers in arude/net/ include Asio, and com_io's asynchronous
+# operations are templates a consumer instantiates. The definition goes the way
+# ARUDE_NO_CONFIG's does, defined only when the networking was declined.
+if(ARUDE_NO_NET)
+  target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_NO_NET)
+else()
+  target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_net_asio)
 endif()
 
 # PUBLIC, so the library and its consumers are built with the same exception
@@ -667,9 +682,6 @@ if(BUILD_TESTING)
   # the glob above and need no listing.
   target_include_directories(${PROJECT_NAME}_test PRIVATE ${PROJECT_SOURCE_DIR})
   target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain)
-  if(NOT ARUDE_NO_NET)
-    target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME}_net_asio)
-  endif()
 
   # catch_discover_tests registers each test case with CTest individually.
   list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
