@@ -1,0 +1,83 @@
+name: loc
+
+# Reusable rather than triggered by itself: docs.yml calls it, so one count
+# feeds the run summary, the page on the published site and the README badge.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  count:
+    name: lines of code
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cloc
+        run: sudo apt-get update && sudo apt-get install -y cloc
+
+      - name: Report versions
+        run: cloc --version
+
+      # Library and examples only, and only their C++: tests, benchmarks and
+      # the files beside the examples are left out. The checkout is clean, so
+      # counting directories sees tracked files only. Module interface units
+      # are forced to C++ because older cloc does not know .cppm.
+      #
+      # loc.md is the Doxygen page docs.yml adds to the site, and loc.json is
+      # what the README badge reads from there.
+      - name: Count
+        run: |
+          count() {
+            cloc --quiet --hide-rate --force-lang=C++,cppm \
+              --include-lang='C++,C/C++ Header' "$@"
+          }
+          # The CSV header is skipped and the total row renamed and bolded.
+          rows() {
+            count --csv "$@" | awk -F, 'NR > 1 {
+              lang = ($2 == "SUM") ? "**Total**" : $2
+              printf "| %s | %s | %s | %s | %s |\n", lang, $1, $3, $4, $5
+            }'
+          }
+          code() {
+            count --csv "$@" | awk -F, '$2 == "SUM" { print $5 }'
+          }
+
+          mkdir -p loc
+          {
+            echo "| Language | Files | Blank | Comment | Code |"
+            echo "| :-- | --: | --: | --: | --: |"
+            rows include src examples
+            echo
+            echo "| Area | Code |"
+            echo "| :-- | --: |"
+            echo "| Library (\`include\`, \`src\`) | $(code include src) |"
+            echo "| Examples (\`examples\`) | $(code examples) |"
+          } > tables.md
+
+          {
+            echo "## Lines of code"
+            echo
+            cat tables.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "# Lines of code {#loc}"
+            echo
+            echo "C++ in the library and its examples, counted by"
+            echo "[cloc](https://github.com/AlDanial/cloc) $(cloc --version)"
+            echo "at commit ${GITHUB_SHA::7}. Tests and benchmarks are not counted."
+            echo
+            cat tables.md
+          } > loc/loc.md
+
+          count --json include src examples > loc/loc.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loc
+          path: loc
+          retention-days: 14
