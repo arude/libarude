@@ -4,6 +4,8 @@
 [![tidy](https://github.com/arude/libarude/actions/workflows/tidy.yml/badge.svg)](https://github.com/arude/libarude/actions/workflows/tidy.yml)
 [![checks](https://github.com/arude/libarude/actions/workflows/checks.yml/badge.svg)](https://github.com/arude/libarude/actions/workflows/checks.yml)
 [![coverage](https://codecov.io/gh/arude/libarude/graph/badge.svg)](https://codecov.io/gh/arude/libarude)
+[![docs](https://github.com/arude/libarude/actions/workflows/docs.yml/badge.svg)](https://arude.github.io/libarude/)
+[![lines of code](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Farude.github.io%2Flibarude%2Floc.json&query=%24.SUM.code&label=lines%20of%20code)](https://arude.github.io/libarude/loc.html)
 [![license](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSING.md)
 
 A utility and helper library for C++ projects.
@@ -292,7 +294,17 @@ Undocumented public API is written to `docs/warnings.log` rather than stopping
 the run, so the site is produced either way. The log is advisory locally, as
 clang-tidy's warnings are; CI fails the docs job when it is not empty, which
 holds the baseline at zero. The site is uploaded as an artifact on every push,
-including when that check fails.
+including when that check fails, and published to
+[GitHub Pages](https://arude.github.io/libarude/) from `master` once it passes.
+
+The published site has a [lines-of-code page](https://arude.github.io/libarude/loc.html),
+which the README badge reads. It counts the C++ in the library and its examples,
+not tests or benchmarks. To reproduce it locally with
+[cloc](https://github.com/AlDanial/cloc):
+
+```sh
+cloc --force-lang=C++,cppm --include-lang='C++,C/C++ Header' include src examples
+```
 
 ### Static analysis
 
