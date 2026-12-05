@@ -400,6 +400,7 @@ using ::arude::sqlite::detail::sqlite_errors_formatter_t;
 export namespace arude::net
 {
 
+using ::arude::net::blocking_device;
 using ::arude::net::buffer_list;
 using ::arude::net::channel_c;
 using ::arude::net::channel_config;
@@ -428,6 +429,8 @@ using ::arude::net::message_id_t;
 using ::arude::net::received_message;
 using ::arude::net::send_options;
 using ::arude::net::socket_io;
+using ::arude::net::threaded_io;
+using ::arude::net::threaded_io_config;
 using ::arude::net::to_channel;
 using ::arude::net::to_message_id;
 
