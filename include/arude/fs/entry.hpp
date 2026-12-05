@@ -59,11 +59,16 @@ struct file_id final
 /// modification time or identity is a change, and anything else, permissions
 /// and access time among them, is not.
 ///
+/// On Windows a directory's modification time is not recorded, so a
+/// directory is reported modified there only when its identity changes. NTFS
+/// updates the time in the parent directory's listing only lazily, so that it
+/// would seem to change between two scans with nothing changed.
+///
 struct entry final
 {
   entry_type type = entry_type::other;      ///< What kind of thing it is.
   std::uint64_t size = 0;                   ///< Its size in bytes; 0 for a directory.
-  std::filesystem::file_time_type modified; ///< When its contents were last written.
+  std::filesystem::file_time_type modified; ///< When its contents were last written; zero for a directory on Windows.
   file_id id = {};                          ///< Its identity on the filesystem.
 
   ///

@@ -125,6 +125,12 @@ auto join(const DWORD high, const DWORD low) -> std::uint64_t
 
 ///
 /// What the listing says about an entry, as a scan records it.
+///
+/// A directory's time is left at zero. NTFS writes it into the parent's
+/// listing lazily, as when the directory's own handle is next closed, which
+/// a scan's reading the directory does, so the next scan would see it change
+/// with nothing changed. A directory's size is zero everywhere already.
+///
 /// \param info The entry in the listing.
 /// \param volume The serial number of the directory's volume.
 /// \return The entry.
@@ -136,7 +142,8 @@ auto to_entry(const FILE_ID_BOTH_DIR_INFO& info, const std::uint64_t volume) -> 
     .type = type,
     .size = type == entry_type::directory ? std::uint64_t{0}
           : static_cast<std::uint64_t>(info.EndOfFile.QuadPart),
-    .modified = to_file_time(info.LastWriteTime),
+    .modified = type == entry_type::directory ? std::filesystem::file_time_type{}
+          : to_file_time(info.LastWriteTime),
     .id = {.device = volume, .index = static_cast<std::uint64_t>(info.FileId.QuadPart)},
   };
 }
@@ -156,7 +163,8 @@ auto to_entry(const BY_HANDLE_FILE_INFORMATION& info) -> entry
     .type = type,
     .size = type == entry_type::directory ? std::uint64_t{0}
           : join(info.nFileSizeHigh, info.nFileSizeLow),
-    .modified = to_file_time(modified),
+    .modified = type == entry_type::directory ? std::filesystem::file_time_type{}
+          : to_file_time(modified),
     .id =
       {.device = static_cast<std::uint64_t>(info.dwVolumeSerialNumber),
                                                           .index = join(info.nFileIndexHigh, info.nFileIndexLow)},
