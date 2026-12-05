@@ -14,7 +14,10 @@
 #include "arude/net/com_prot_types.hpp"
 #include "arude/net/detail/com_frame.hpp"
 
+#include <asio/associated_executor.hpp>
+#include <asio/bind_executor.hpp>
 #include <asio/buffer.hpp>
+#include <asio/error.hpp>
 #include <asio/io_context.hpp>
 #include <asio/write.hpp>
 
@@ -26,9 +29,11 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
+#include <string>
 #include <system_error>
 #include <thread>
 #include <tuple>
@@ -207,6 +212,124 @@ auto patterned(const std::size_t size, const std::uint8_t seed) -> std::vector<s
     value = static_cast<std::uint8_t>((value * 31U) + 7U);
   }
   return body;
+}
+
+///
+///
+cuttable_io::cuttable_io(std::unique_ptr<arude::net::com_io> inner)
+  : inner_{std::move(inner)}
+{
+}
+
+///
+///
+cuttable_io::~cuttable_io() noexcept = default;
+
+///
+///
+auto cuttable_io::cut() -> void
+{
+  *cut_ = true;
+  inner_->cancel();
+}
+
+///
+///
+auto cuttable_io::do_get_executor() const -> executor_type
+{
+  return inner_->get_executor();
+}
+
+///
+///
+auto cuttable_io::do_is_open() const -> bool
+{
+  return !closed_;
+}
+
+///
+///
+auto cuttable_io::do_description() const -> std::string
+{
+  return "cuttable " + inner_->description();
+}
+
+///
+///
+auto cuttable_io::do_read_some(const mutable_buffers_t& buffers, std::error_code& ec) -> std::size_t
+{
+  if(*cut_)
+  {
+    ec = asio::error::connection_reset;
+    return 0;
+  }
+  return inner_->read_some(buffers, ec);
+}
+
+///
+///
+auto cuttable_io::do_write_some(const const_buffers_t& buffers, std::error_code& ec) -> std::size_t
+{
+  if(*cut_)
+  {
+    ec = asio::error::connection_reset;
+    return 0;
+  }
+  return inner_->write_some(buffers, ec);
+}
+
+///
+///
+auto cuttable_io::do_async_read_some(const mutable_buffers_t& buffers, completion_handler_t handler) -> void
+{
+  inner_->async_read_some(buffers, guarded(std::move(handler)));
+}
+
+///
+///
+auto cuttable_io::do_async_write_some(const const_buffers_t& buffers, completion_handler_t handler) -> void
+{
+  inner_->async_write_some(buffers, guarded(std::move(handler)));
+}
+
+///
+///
+auto cuttable_io::do_cancel() -> void
+{
+  inner_->cancel();
+}
+
+///
+///
+auto cuttable_io::do_close() -> void
+{
+  // Closing a cut side does not reach the far end: the cable is gone.
+  closed_ = true;
+  if(!*cut_)
+  {
+    inner_->close();
+  }
+}
+
+///
+///
+auto cuttable_io::guarded(completion_handler_t handler) -> completion_handler_t
+{
+  // The wrapped transport is kept alive by the handler too, so a completion
+  // arriving after this object is gone still has somewhere to come from.
+  const auto executor = asio::get_associated_executor(handler, inner_->get_executor());
+  return asio::bind_executor(
+    executor,
+    [cut = cut_, inner = inner_, handler = std::move(handler)](
+      const std::error_code ec, const std::size_t bytes) mutable -> void
+    {
+      if(*cut)
+      {
+        std::move(handler)(asio::error::connection_reset, 0);
+        return;
+      }
+      std::move(handler)(ec, bytes);
+    });
 }
 
 ///

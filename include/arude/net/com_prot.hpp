@@ -26,6 +26,7 @@
 #include <functional>
 #include <memory>
 #include <source_location>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -35,6 +36,13 @@ namespace arude::net::detail
 // The session engine, defined in src/net/com_prot.cpp. It is shared with the
 // asynchronous operations it starts, which may outlive the com_prot that owns it.
 class com_session;
+
+// The engine of com_host, which hands sessions transports whose HELLO it has
+// already read; see the friend declaration below.
+class com_host_core;
+
+// Only taken by reference here; the full type is in arude/net/detail/com_frame.hpp.
+struct hello_frame;
 
 } // namespace arude::net::detail
 
@@ -218,6 +226,11 @@ struct com_prot_signals final
 ///
 class com_prot final : public signal_owner<com_prot_signals>
 {
+  // A host serving many clients reads each HELLO itself, to find the session a
+  // resuming client belongs to, and then hands the transport over. Nobody else
+  // has a HELLO in hand, so the two methods for it are private.
+  friend class detail::com_host_core;
+
 public: // Typedefs
   ///
   /// Executor everything runs on.
@@ -365,6 +378,23 @@ public: // Methods
   queued_bytes(channel_c auto channel, std::source_location loc = std::source_location::current()) const -> std::size_t;
 
 private: // Methods
+  ///
+  /// Takes over a transport whose HELLO was already read, as host.
+  /// Resumes the session if the HELLO offers its token, even if it is still
+  /// connected over another transport, which is closed; starts a new one otherwise.
+  ///
+  /// \param io Accepted transport, positioned after the HELLO.
+  /// \param hello The HELLO read from it.
+  ///
+  auto adopt(std::unique_ptr<com_io> io, const detail::hello_frame& hello) -> void;
+
+  ///
+  /// Says whether this is the session a token names.
+  /// \param token A token from a HELLO.
+  /// \return True if the token is nonzero and this session's.
+  ///
+  [[nodiscard]] auto holds_token(std::span<const std::byte, 16> token) const -> bool;
+
   ///
   /// \see com_prot::send
   ///
