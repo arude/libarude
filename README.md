@@ -437,6 +437,47 @@ media.start();
   A directory that cannot be read is reported through `scan_failed`, and
   what was beneath it is kept as it was.
 
+## Networking
+
+`arude/net.hpp` carries messages between two programs over standalone Asio, in
+two layers. [docs/com_prot.md](docs/com_prot.md) specifies the protocol.
+
+```cpp
+namespace an = arude::net;
+
+// A client: connect, handle replies, send a request that must not run late.
+auto client = an::com_prot{context.get_executor()};
+client.on_message(msg::reply, [](an::received_message m) -> void { use(m.body); });
+client.connect(an::socket_io::connect_tcp(context.get_executor(), "controller", "7000"));
+client.send(msg::move, encode(target), {.channel = 0, .ttl = std::chrono::seconds{2}});
+
+// A service: every accepted socket, TCP or local, goes to the host.
+auto host = an::com_host{context.get_executor()};
+std::ignore = host.sigs().on_session_opened.connect(
+  [](const std::shared_ptr<an::com_prot>& session) -> void { install_handlers(*session); });
+host.accept(std::make_unique<an::socket_io>(std::move(accepted_socket)));
+```
+
+- **Transports.** `com_io` is a byte stream to one peer, with a blocking half
+  for a one-shot tool and an asynchronous half for a service, both meeting
+  Asio's stream requirements. `socket_io` covers TCP and local sockets as one
+  type; `memory_io` links two components in one process, and is what the tests
+  run over. A serial line or USB pipe is another `com_io`.
+- **Messages.** An id names the handler, and one of eight channels the
+  priority: a large transfer on a low channel never holds up a command on a
+  high one. A message may carry a deadline, so a command delayed by an outage
+  is dropped rather than run late. A channel may keep only the newest message
+  of each id.
+- **Sessions.** Keepalives find a silent peer in a few seconds. With resume,
+  a lost link suspends the session: the client reconnects within a grace
+  period, both sides replay what was not acknowledged, and nothing is lost or
+  delivered twice. `com_host` routes a reconnecting client to its session even
+  while it still looks connected, so a vanished client never leaves the host
+  "in use".
+- **Threads.** Nothing starts a thread. Everything runs as a strand over the
+  executor given, and handlers run one at a time on a handler executor of the
+  caller's choosing.
+
 ## Building
 
 Requires CMake 4.2 or newer, Ninja, and a C++23-capable compiler — Clang 21 is
