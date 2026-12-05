@@ -75,6 +75,12 @@ auto last_error() -> std::error_code
 ///
 auto to_file_time(const LARGE_INTEGER time) -> std::filesystem::file_time_type
 {
+  #if (defined _MSVC_STL_VERSION)
+  // Microsoft's library counts its file clock as FILETIME does, in 100 ns
+  // ticks since 1601, and gives it from_utc() where others give from_sys(),
+  // which the standard allows. The ticks are taken over as they are.
+  return std::filesystem::file_time_type{std::filesystem::file_time_type::duration{time.QuadPart}};
+  #else
   // The ticks between 1601, where FILETIME starts, and 1970, where
   // std::chrono::system_clock does.
   static constexpr auto ticks_to_unix_epoch = std::int64_t{116'444'736'000'000'000};
@@ -83,6 +89,7 @@ auto to_file_time(const LARGE_INTEGER time) -> std::filesystem::file_time_type
   const auto since_epoch = std::chrono::sys_time<ticks_t>{ticks_t{time.QuadPart - ticks_to_unix_epoch}};
   return std::chrono::time_point_cast<std::filesystem::file_time_type::duration>(
     std::chrono::file_clock::from_sys(since_epoch));
+  #endif // #if (defined _MSVC_STL_VERSION)
 }
 
 ///
