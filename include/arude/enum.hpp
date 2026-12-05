@@ -111,6 +111,7 @@
 #include <magic_enum/magic_enum_bitwise.hpp>
 #include <magic_enum/magic_enum_format.hpp>
 
+#include <concepts>
 #include <format>
 #include <functional>
 #include <source_location>
@@ -126,6 +127,19 @@ namespace arude
 ///
 template<typename T>
 concept enum_c = std::is_enum_v<T>;
+
+namespace detail
+{
+
+///
+/// An integer argument for enum_cast_throw: any integral type but bool, which
+/// is integral yet names no enumerator anyone means to look up.
+/// \tparam T Type to check.
+///
+template<typename T>
+concept enum_integer_arg_c = std::integral<T> && !std::same_as<T, bool>;
+
+} // namespace detail
 
 using magic_enum::case_insensitive;
 using magic_enum::enum_cast;
@@ -163,29 +177,32 @@ using magic_enum::bitwise_operators::operator~;
 } // namespace bitwise_operators
 
 ///
-/// Converts an underlying integer to the enumeration value, throwing if it is not one.
+/// Converts an integer to the enumeration value, throwing if it is not one.
 /// The checked counterpart of enum_cast: the same conversion, subject to the
 /// same reflection range, but an unconvertible input raises instead of
-/// returning an empty optional. Use it where a failure is a defect and there is
-/// nothing sensible to do with a nullopt; prefer enum_cast where failure is
-/// ordinary, which is what the conventions ask of exceptions.
+/// returning an empty optional. The argument keeps its own type until enum_cast
+/// has checked it, so a value that does not fit the underlying type throws
+/// rather than narrowing onto some other enumerator. Use it where a failure is
+/// a defect and there is nothing sensible to do with a nullopt; prefer
+/// enum_cast where failure is ordinary, which is what the conventions ask of
+/// exceptions.
 ///
 /// \tparam E Enumeration to convert to.
-/// \param value Underlying integer of the wanted enumerator. An argument of a
-///        wider type is converted to it at the call, before any check, where
-///        enum_cast would reject one that does not fit.
+/// \param value Underlying value of the wanted enumerator, of any integral
+///        type but bool.
 /// \param loc Call site carried by the exception. Defaulted; pass nothing.
 /// \return The enumerator of E whose underlying value is value.
-/// \throws arude::exception If E has no such enumerator, or has one that
-///         reflection cannot see because it falls outside the range.
+/// \throws arude::exception If value does not fit E's underlying type, if E
+///         has no such enumerator, or if it has one that reflection cannot see
+///         because it falls outside the range.
 ///
 template<enum_c E>
 [[nodiscard]] constexpr auto
-enum_cast_throw(std::underlying_type_t<E> value, std::source_location loc = std::source_location::current()) -> E;
+enum_cast_throw(detail::enum_integer_arg_c auto value, std::source_location loc = std::source_location::current()) -> E;
 
 ///
 /// Converts a name to the enumeration value, throwing if it is not one.
-/// \see enum_cast_throw(std::underlying_type_t<E>, std::source_location)
+/// \see enum_cast_throw(detail::enum_integer_arg_c auto, std::source_location)
 ///
 /// \tparam E Enumeration to convert to.
 /// \tparam BinaryPredicate Character comparison, defaulting to an exact match.
@@ -204,7 +221,7 @@ template<enum_c E, typename BinaryPredicate = std::equal_to<>>
 ///
 ///
 template<enum_c E>
-constexpr auto enum_cast_throw(const std::underlying_type_t<E> value, const std::source_location loc) -> E
+constexpr auto enum_cast_throw(const detail::enum_integer_arg_c auto value, const std::source_location loc) -> E
 {
   const auto result = enum_cast<E>(value);
 
@@ -215,8 +232,8 @@ constexpr auto enum_cast_throw(const std::underlying_type_t<E> value, const std:
     // loc} would build an exception<std::source_location> carrying the location
     // as a payload and report enum.hpp as the throw site.
     //
-    // Unary plus promotes a character-like underlying type to int, so the
-    // message shows a number rather than a glyph.
+    // Unary plus promotes a character-like argument to int, so the message
+    // shows a number rather than a glyph.
     throw exception<void>{
       std::format("arude::enum_cast_throw: {} has no enumerator with value {}", enum_type_name<E>(), +value), loc};
   }

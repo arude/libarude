@@ -16,6 +16,7 @@
 #include <magic_enum/magic_enum_bitwise.hpp>
 
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -102,6 +103,13 @@ enum class level : std::uint8_t
   low = 1,
   high = 0x80
 };
+
+///
+/// Whether enum_cast_throw takes an argument of type T for colour.
+/// \tparam T Argument type to try.
+///
+template<typename T>
+concept castable_from_c = requires(T value) { arude::enum_cast_throw<colour>(value); };
 
 } // namespace enum_test
 
@@ -209,6 +217,58 @@ SCENARIO("enum_cast_throw converts an underlying integer", "[enum]")
         REQUIRE(ex.str().contains("65"));
         REQUIRE(!ex.str().contains("A"));
       }
+    }
+  }
+}
+
+// The parameter used to be the underlying type, so a wider argument narrowed
+// at the call and 257 came back as whatever enumerator 1 is.
+SCENARIO("enum_cast_throw checks an integer before narrowing it", "[enum]")
+{
+  using enum_test::status;
+
+  GIVEN("an integer that does not fit the underlying type")
+  {
+    THEN("it throws rather than wrapping onto an enumerator")
+    {
+      const auto wraps_to_ok = 257;
+      const auto wraps_to_255 = -1;
+
+      REQUIRE_THROWS_AS(arude::enum_cast_throw<status>(wraps_to_ok), arude::exception_base);
+      REQUIRE_THROWS_AS(arude::enum_cast_throw<status>(wraps_to_255), arude::exception_base);
+    }
+
+    THEN("the message reports the value as passed")
+    {
+      try
+      {
+        std::ignore = arude::enum_cast_throw<status>(257);
+        FAIL("enum_cast_throw returned instead of throwing");
+      }
+      catch(const arude::exception_base& ex)
+      {
+        REQUIRE(ex.str().contains("257"));
+      }
+    }
+  }
+
+  GIVEN("an integer of a wider type that does fit")
+  {
+    THEN("it converts like any other")
+    {
+      STATIC_REQUIRE(arude::enum_cast_throw<status>(2LL) == status::failed);
+      STATIC_REQUIRE(arude::enum_cast_throw<status>(std::size_t{1}) == status::ok);
+    }
+  }
+
+  GIVEN("the argument types")
+  {
+    THEN("every integral type is taken but bool")
+    {
+      STATIC_REQUIRE(enum_test::castable_from_c<long long>);
+      STATIC_REQUIRE(enum_test::castable_from_c<unsigned char>);
+      STATIC_REQUIRE(!enum_test::castable_from_c<bool>);
+      STATIC_REQUIRE(!enum_test::castable_from_c<double>);
     }
   }
 }
