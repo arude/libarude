@@ -75,7 +75,7 @@ jobs:
             cxx: clang++
             module: ON
             no_config: ON
-            net: OFF
+            no_net: ON
           # The only row building the HTTPS transport and its test, which runs
           # TLS servers on 127.0.0.1. cpp-httplib is fetched like everything
           # else, but the OpenSSL it builds against has to be on the runner.
@@ -155,8 +155,8 @@ jobs:
           if [ -n "${{ matrix.no_config }}" ]; then
             args+=(-DARUDE_NO_CONFIG=${{ matrix.no_config }})
           fi
-          if [ -n "${{ matrix.net }}" ]; then
-            args+=(-DARUDE_NET=${{ matrix.net }})
+          if [ -n "${{ matrix.no_net }}" ]; then
+            args+=(-DARUDE_NO_NET=${{ matrix.no_net }})
           fi
           if [ -n "${{ matrix.https }}" ]; then
             args+=(-DARUDE_HTTPS=${{ matrix.https }})

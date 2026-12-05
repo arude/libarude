@@ -256,16 +256,13 @@ endif()
 
 # ---- Networking ----
 
-# Standalone Asio, without Boost, for the networking to be built on it. Off
-# means nothing is downloaded and no target is created.
-#
-# On by default and positive in name, like ARUDE_BUILD_BENCHMARKS, unlike the
-# two options above, which pick their polarity so their default is off. If
-# libarude's own headers come to need Asio, it is part of the library in the
-# way the configuration support is, and the option should become ARUDE_NO_NET.
-option(ARUDE_NET "Fetch standalone Asio for networking" ON)
+# Standalone Asio, without Boost, for the networking to be built on it.
+# Fetched by default, so the option declines it, and its polarity follows that
+# default exactly as ARUDE_NO_CONFIG's does: on means nothing is downloaded and
+# no target is created.
+option(ARUDE_NO_NET "Build without standalone Asio for networking" OFF)
 
-if(ARUDE_NET)
+if(NOT ARUDE_NO_NET)
   # Asio is header-only and has no CMake of its own, so CPM only downloads it.
   # 1.39.0 is newer than the Asio in any Boost release; nothing here has to
   # match a Boost, so it is pinned to the newest standalone one.
@@ -523,7 +520,7 @@ if(BUILD_TESTING)
 
   # test/net covers the networking, whose Asio is not fetched at all when it
   # was declined.
-  if(NOT ARUDE_NET)
+  if(ARUDE_NO_NET)
     list(FILTER test_sources EXCLUDE REGEX "/test/net/")
   endif()
 
@@ -538,7 +535,7 @@ if(BUILD_TESTING)
   # the glob above and need no listing.
   target_include_directories(${PROJECT_NAME}_test PRIVATE ${PROJECT_SOURCE_DIR})
   target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain)
-  if(ARUDE_NET)
+  if(NOT ARUDE_NO_NET)
     target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME}_net_asio)
   endif()
 

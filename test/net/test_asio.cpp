@@ -6,8 +6,8 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
-/// Proves the standalone Asio that ARUDE_NET fetches compiles, links and runs
-/// here, before anything in libarude is built on it.
+/// Proves the standalone Asio that is fetched unless ARUDE_NO_NET is set
+/// compiles, links and runs here, before anything in libarude is built on it.
 ///
 
 #include <asio/io_context.hpp>

@@ -155,7 +155,7 @@ what the project is developed against. The first configure downloads
 [reflect-cpp](https://github.com/getml/reflect-cpp),
 [standalone Asio](https://github.com/chriskohlhoff/asio) and Catch2 through
 [CPM](https://github.com/cpm-cmake/CPM.cmake), so it needs network access; later
-ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp, and `-DARUDE_NET=OFF`
+ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp, and `-DARUDE_NO_NET=ON`
 skips Asio.
 
 Of those, only Catch2 is test-only. magic_enum and spdlog are MIT licensed, and
@@ -252,7 +252,7 @@ speed mid-run; results will be noisy.
 | `BUILD_TESTING` | `ON` | `OFF` skips the Catch2 download and the test target |
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp download, and with it `arude/config.hpp` |
-| `ARUDE_NET` | `ON` | `OFF` skips the standalone Asio download, its `libarude_net_asio` target and its test |
+| `ARUDE_NO_NET` | `OFF` | `ON` skips the standalone Asio download, its `libarude_net_asio` target and its test |
 | `ARUDE_HTTPS` | `OFF` | `ON` adds the HTTPS configuration transport: downloads cpp-httplib and needs a TLS backend on the machine |
 | `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |
 | `ARUDE_ENABLE_COVERAGE` | `OFF` | Adds `--coverage` instrumentation, for the coverage job |
