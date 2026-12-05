@@ -75,8 +75,8 @@ namespace arude::fs
 /// | `*.part`         | Anything whose name ends in .part, at any depth. |
 /// | `cache/`         | Any directory named cache; a trailing '/' matches directories only. |
 /// | `/incoming`      | incoming directly beneath the base; a leading '/' anchors it there. |
-/// | `photos/*/thumbs`| thumbs two levels down in photos; a '/' within anchors it too. |
-/// | `**/@eaDir`      | @eaDir at any depth; "**" stands for any number of directories. |
+/// | <tt>photos/*/thumbs</tt> | thumbs two levels down in photos; a '/' within anchors it too. |
+/// | <tt>**/\@eaDir</tt> | \@eaDir at any depth; "**" stands for any number of directories. |
 ///
 /// `*` stands for any run of characters within one name and `?` for any one
 /// character. Matching is case sensitive on every platform. An excluded
