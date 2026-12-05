@@ -283,9 +283,9 @@ public: // Methods
 
 private: // Typedefs
   using list_t = detail::slot_list<ThreadPolicy, R(Args...)>;
-  using list_ptr_t = detail::node_ptr<list_t>;
+  using list_sptr_t = detail::node_ptr<list_t>;
   using node_t = detail::slot_node_base<ThreadPolicy, R(Args...)>;
-  using node_ptr_t = detail::node_ptr<node_t>;
+  using node_sptr_t = detail::node_ptr<node_t>;
 
 private: // Methods
   ///
@@ -297,7 +297,7 @@ private: // Methods
   /// \return The connection to it.
   /// \throws std::bad_alloc, leaving the signal unchanged.
   ///
-  auto attach(node_ptr_t node, detail::slot_position position) const -> connection;
+  auto attach(node_sptr_t node, detail::slot_position position) const -> connection;
 
   ///
   /// Adds a slot to the list, copying the list if anyone besides this signal
@@ -309,7 +309,7 @@ private: // Methods
   ///         after unlocking.
   /// \throws std::bad_alloc, leaving the list unchanged.
   ///
-  auto insert(node_ptr_t node, detail::slot_position position) const -> list_ptr_t;
+  auto insert(node_sptr_t node, detail::slot_position position) const -> list_sptr_t;
 
   ///
   /// \param entry An entry of the slot list.
@@ -322,7 +322,7 @@ private: // Methods
   /// Takes the slot list out of this signal, under its lock.
   /// \return The list, or null if there was none.
   ///
-  auto take() noexcept -> list_ptr_t;
+  auto take() noexcept -> list_sptr_t;
 
   ///
   /// Disconnects every slot in a list taken out of a signal. Called without the
@@ -330,12 +330,12 @@ private: // Methods
   ///
   /// \param list The list, or null.
   ///
-  static auto disconnect_each(const list_ptr_t& list) noexcept -> void;
+  static auto disconnect_each(const list_sptr_t& list) noexcept -> void;
 
   ///
   /// \return A reference to the current slot list, taken under the lock.
   ///
-  auto snapshot() const -> list_ptr_t;
+  auto snapshot() const -> list_sptr_t;
 
   ///
   /// Like snapshot(), but first drops disconnected slots from the list if
@@ -344,13 +344,13 @@ private: // Methods
   ///
   /// \return A reference to the current slot list, taken under the lock.
   ///
-  auto pruned_snapshot() -> list_ptr_t;
+  auto pruned_snapshot() -> list_sptr_t;
 
 private: // Variables
   // Mutable, because connect() is const: connecting changes which slots the
   // signal calls, which is what a const signal is meant to allow.
   mutable ThreadPolicy::mutex_t mutex_;
-  mutable list_ptr_t slots_;
+  mutable list_sptr_t slots_;
 };
 
 ///
@@ -389,7 +389,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::operator=(sig&& other) noexcept -
     // One lock at a time, so two signals moved into each other from two
     // threads cannot deadlock.
     auto incoming = other.take();
-    auto outgoing = list_ptr_t{};
+    auto outgoing = list_sptr_t{};
     {
       const auto lock = std::scoped_lock{mutex_};
       outgoing = std::exchange(slots_, std::move(incoming));
@@ -483,14 +483,14 @@ auto sig<R(Args...), Collector, ThreadPolicy>::empty() const -> bool
 ///
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
-auto sig<R(Args...), Collector, ThreadPolicy>::attach(node_ptr_t node, const detail::slot_position position) const
+auto sig<R(Args...), Collector, ThreadPolicy>::attach(node_sptr_t node, const detail::slot_position position) const
   -> connection
 {
   auto handle = connection{detail::node_ptr<detail::connection_node>{node}};
 
   // Released after the lock: dropping the last reference to a list is cheap,
   // but there is no reason to do it while other threads wait.
-  auto replaced = list_ptr_t{};
+  auto replaced = list_sptr_t{};
   try
   {
     const auto lock = std::scoped_lock{mutex_};
@@ -510,8 +510,8 @@ auto sig<R(Args...), Collector, ThreadPolicy>::attach(node_ptr_t node, const det
 ///
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
-auto sig<R(Args...), Collector, ThreadPolicy>::insert(node_ptr_t node, const detail::slot_position position) const
-  -> list_ptr_t
+auto sig<R(Args...), Collector, ThreadPolicy>::insert(node_sptr_t node, const detail::slot_position position) const
+  -> list_sptr_t
 {
   // The list is sorted by group, so the slot goes before the first entry that
   // does not belong ahead of it: a later group, or for at_front the same one.
@@ -551,7 +551,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::disconnected(const list_t::entry&
 ///
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
-auto sig<R(Args...), Collector, ThreadPolicy>::take() noexcept -> list_ptr_t
+auto sig<R(Args...), Collector, ThreadPolicy>::take() noexcept -> list_sptr_t
 {
   // A std::mutex that cannot be locked throws std::system_error, which only
   // happens on a broken system. This is noexcept because a move and a dtor
@@ -564,7 +564,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::take() noexcept -> list_ptr_t
 ///
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
-auto sig<R(Args...), Collector, ThreadPolicy>::disconnect_each(const list_ptr_t& list) noexcept -> void
+auto sig<R(Args...), Collector, ThreadPolicy>::disconnect_each(const list_sptr_t& list) noexcept -> void
 {
   if(list)
   {
@@ -586,7 +586,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::disconnect_each(const list_ptr_t&
 ///
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
-auto sig<R(Args...), Collector, ThreadPolicy>::snapshot() const -> list_ptr_t
+auto sig<R(Args...), Collector, ThreadPolicy>::snapshot() const -> list_sptr_t
 {
   const auto lock = std::scoped_lock{mutex_};
   return slots_;
@@ -596,7 +596,7 @@ auto sig<R(Args...), Collector, ThreadPolicy>::snapshot() const -> list_ptr_t
 ///
 template<typename R, typename... Args, typename Collector, thread_policy_c ThreadPolicy>
   requires detail::sig_parameters_c<Collector, ThreadPolicy, R, Args...>
-auto sig<R(Args...), Collector, ThreadPolicy>::pruned_snapshot() -> list_ptr_t
+auto sig<R(Args...), Collector, ThreadPolicy>::pruned_snapshot() -> list_sptr_t
 {
   const auto lock = std::scoped_lock{mutex_};
 

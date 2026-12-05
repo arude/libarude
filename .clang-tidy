@@ -192,7 +192,9 @@ CheckOptions:
   - key: readability-identifier-naming.PublicMemberCase
     value: lower_case
 
-  # Type aliases end in _t, following the STL.
+  # Type aliases end in _t, following the STL. The _sptr_t, _wptr_t and _uptr_t
+  # suffixes for smart pointers depend on the aliased type, which this check
+  # cannot see, so review enforces those.
   - key: readability-identifier-naming.TypeAliasCase
     value: lower_case
   - key: readability-identifier-naming.TypeAliasSuffix

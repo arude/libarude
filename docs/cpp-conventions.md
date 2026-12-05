@@ -18,6 +18,11 @@ cleaner interface, take the interface.
 - Functions read as commands: `create_instance()`, `do_start()`.
 - Private and protected data members take a trailing underscore: `counter_`.
 - Type aliases end in `_t`, as in the STL: `value_vec_t`.
+- A smart-pointer alias names its ownership, never a bare `_ptr_t`:
+  `widget_sptr_t` for `std::shared_ptr`, `widget_wptr_t` for `std::weak_ptr`,
+  `widget_uptr_t` for `std::unique_ptr`. An intrusive counted pointer such as
+  `detail::node_ptr` shares ownership, so it takes `_sptr_t`. The naming check
+  cannot see an alias's target, so review has to.
 - Concepts end in `_c`, for the same reason `_t` exists: `enum_c`, and a
   constrained parameter then reads `template<enum_c E>`.
 - Template parameters are `CamelCase` — `T`, `Allocator`, `TFirstParameter`.
