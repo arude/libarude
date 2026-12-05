@@ -465,6 +465,11 @@ host.accept(std::make_unique<an::socket_io>(std::move(accepted_socket)));
   run over. `threaded_io` carries a device whose library only blocks, a USB
   pipe through libusb or an FTDI chip through D2XX, as
   [docs/blocking_device.md](docs/blocking_device.md) describes.
+- **Testing and simulation.** `com_bridge` forwards between two transports,
+  and per direction adds latency, jitter, a line rate, fragmentation or bit
+  errors, holds the bytes as a stalled link would, or drops them as a pulled
+  cable would. `com_bridge::make_pair()` gives two in-memory ends with a bridge
+  between them; between two sockets it is a proxy that watches the traffic.
 - **Messages.** An id names the handler, and one of eight channels the
   priority: a large transfer on a low channel never holds up a command on a
   high one. A message may carry a deadline, so a command delayed by an outage

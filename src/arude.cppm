@@ -516,6 +516,10 @@ export namespace arude::net
 {
 
 using ::arude::net::blocking_device;
+using ::arude::net::bridge_direction;
+using ::arude::net::bridge_flow;
+using ::arude::net::bridge_stats;
+using ::arude::net::bridged_pair;
 using ::arude::net::buffer_list;
 using ::arude::net::channel_c;
 using ::arude::net::channel_config;
@@ -525,6 +529,9 @@ using ::arude::net::channel_t;
 using ::arude::net::close_info;
 using ::arude::net::close_mode;
 using ::arude::net::close_reason;
+using ::arude::net::com_bridge;
+using ::arude::net::com_bridge_config;
+using ::arude::net::com_bridge_signals;
 using ::arude::net::com_host;
 using ::arude::net::com_host_config;
 using ::arude::net::com_host_signals;
@@ -537,6 +544,7 @@ using ::arude::net::com_state;
 using ::arude::net::com_stats;
 using ::arude::net::drop_reason;
 using ::arude::net::dropped_message;
+using ::arude::net::link_impairment;
 using ::arude::net::max_message_id;
 using ::arude::net::memory_io;
 using ::arude::net::message_id_c;
