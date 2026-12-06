@@ -449,6 +449,7 @@ using ::arude::script::engine;
 using ::arude::script::engine_options;
 using ::arude::script::engine_sigs;
 using ::arude::script::exception_t;
+using ::arude::script::folder_access;
 using ::arude::script::folder_backend;
 using ::arude::script::generate_stubs;
 using ::arude::script::gui_dispatcher;
@@ -457,6 +458,7 @@ using ::arude::script::parameter;
 using ::arude::script::parse_addon_manifest;
 using ::arude::script::parse_addon_requirement;
 using ::arude::script::parse_addon_version;
+using ::arude::script::quota_backend;
 using ::arude::script::registry;
 using ::arude::script::resolve_addons;
 using ::arude::script::script_error;
@@ -466,6 +468,8 @@ using ::arude::script::version_constraint;
 using ::arude::script::vfs;
 using ::arude::script::vfs_backend;
 using ::arude::script::vfs_entry;
+using ::arude::script::vfs_info;
+using ::arude::script::write_mode;
 
 } // namespace arude::script
 

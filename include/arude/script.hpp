@@ -40,6 +40,7 @@
 #include "arude/script/folder_backend.hpp"
 #include "arude/script/generate_stubs.hpp"
 #include "arude/script/gui_dispatcher.hpp"
+#include "arude/script/quota_backend.hpp"
 #include "arude/script/registry.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
