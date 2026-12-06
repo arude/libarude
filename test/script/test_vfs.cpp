@@ -212,13 +212,13 @@ SCENARIO("A folder backend lists folders", "[script][vfs]")
     THEN("its top and its folders list by name")
     {
       REQUIRE(
-        backend.list("") == std::vector<vfs_entry>{
-                              vfs_entry{    .name = "a",  .directory = true},
-                              vfs_entry{.name = "b.txt", .directory = false},
+        backend.list("").value() == std::vector<vfs_entry>{
+                                      vfs_entry{    .name = "a",  .directory = true},
+                                      vfs_entry{.name = "b.txt", .directory = false},
       });
       REQUIRE(
-        backend.list("a") == std::vector<vfs_entry>{
-                               vfs_entry{.name = "inner.txt", .directory = false}
+        backend.list("a").value() == std::vector<vfs_entry>{
+                                       vfs_entry{.name = "inner.txt", .directory = false}
       });
     }
 
@@ -258,8 +258,8 @@ SCENARIO("A folder backend will not follow symbolic links or read what it may no
     THEN("links, and names no path can spell, are left out of a listing; a linked folder cannot be listed")
     {
       REQUIRE(
-        backend.list("") == std::vector<arude::script::vfs_entry>{
-                              {.name = "locked.txt", .directory = false}
+        backend.list("").value() == std::vector<arude::script::vfs_entry>{
+                                      {.name = "locked.txt", .directory = false}
       });
       REQUIRE(backend.list("linked_dir").error() == arude::script::script_error::not_found);
     }

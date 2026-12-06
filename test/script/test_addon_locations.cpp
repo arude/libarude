@@ -125,12 +125,12 @@ SCENARIO("Addons are discovered in their locations, a higher origin replacing a 
     THEN("each addon's files are its own folder")
     {
       const auto& files = *found.addons[0].files;
-      REQUIRE(files.read("icons/play.svg") == "<svg/>");
+      REQUIRE(files.read("icons/play.svg").value() == "<svg/>");
       REQUIRE(
-        files.list("") == std::vector<arude::script::vfs_entry>{
-                            {.name = "addon.toml", .directory = false},
-                            {     .name = "icons",  .directory = true},
-                            {  .name = "main.lua", .directory = false},
+        files.list("").value() == std::vector<arude::script::vfs_entry>{
+                                    {.name = "addon.toml", .directory = false},
+                                    {     .name = "icons",  .directory = true},
+                                    {  .name = "main.lua", .directory = false},
       });
       REQUIRE_FALSE(files.is_writable());
     }
