@@ -373,8 +373,9 @@ auto make_plain_wrapper(F function, std::type_identity<R(A...)> /*signature*/);
 
 ///
 /// Says what an operation failed with, as text.
-/// \tparam E The error's type: a std::exception_ptr, a std::error_code, or
-///         text; anything else is described generically.
+/// \tparam E The error's type: a std::exception_ptr, a std::error_code, an
+///         enum, named after its enumerator, or text; anything else is
+///         described generically.
 /// \param error The error.
 /// \return The text.
 ///
@@ -392,6 +393,46 @@ auto describe_error(const E& error) -> std::string;
 ///
 template<typename S>
 auto start_operation(lua_State& state, S sender) -> luabridge::LuaRef;
+
+///
+/// Makes what pushes values into Lua, as an operation's results.
+/// \tparam T The values' types; each must be something Lua can hold.
+/// \param values The values.
+/// \return What pushes them, and says how many it pushed.
+///
+template<typename... T>
+auto push_values(T... values) -> push_results_t;
+
+///
+/// Finishes an operation with what an async function's handler accepted: a
+/// std::expected with its value or its error, anything else as its result.
+/// \tparam T The value's type.
+/// \param completer What finishes the operation.
+/// \param value The value.
+///
+template<typename T>
+auto finish_operation(const operation_completer& completer, T&& value) -> void;
+
+///
+/// Makes what Lua calls for an async function: it connects to the completion
+/// signal, calls the trigger, and returns the operation the handler finishes.
+/// \tparam F The trigger's type.
+/// \tparam Handler The handler's type.
+/// \tparam A The completion signal's arguments.
+/// \tparam Collector The completion signal's collector.
+/// \tparam ThreadPolicy The completion signal's thread policy.
+/// \tparam B The trigger's parameters.
+/// \param trigger The trigger.
+/// \param completion The completion signal.
+/// \param handler The handler.
+/// \return The wrapper.
+///
+template<typename F, typename Handler, typename... A, typename Collector, typename ThreadPolicy, typename... B>
+auto make_async_wrapper(
+  F trigger,
+  sigslot::sig<void(A...), Collector, ThreadPolicy>& completion,
+  Handler handler,
+  std::type_identity<void(B...)> /*signature*/);
 
 ///
 /// Writes a C++ type as Lua Language Server annotations spell it.
@@ -843,6 +884,68 @@ public: // Methods
   auto function(std::string_view name, lua_CFunction function) -> module_builder&;
 
   ///
+  /// Adds a function that starts an operation elsewhere and returns at once,
+  /// with an arude.operation a task can await. The operation finishes when a
+  /// signal announces the end:
+  ///
+  /// \code{.cpp}
+  /// arude::script::module(core, "stage", stage)
+  ///   .async_function(
+  ///     "move_to", &stage::start_move, stage.sigs().move_finished,
+  ///     [](const double reached) -> std::optional<double> { return reached; })
+  ///   .doc("Moves the stage, in millimetres, and gives where it stopped.").params("position");
+  /// \endcode
+  ///
+  /// \code{.lua}
+  /// local reached = arude.tasks.await(stage.move_to(10))
+  /// \endcode
+  ///
+  /// Each call connects to the completion signal, then calls the trigger with
+  /// its arguments. From then on every emission goes to the handler, which
+  /// says whether it finishes the operation: true or a value does, false or
+  /// std::nullopt leaves it waiting, so an emission that does not mark the
+  /// end, such as a progress report, can be passed over. A value that is a
+  /// std::expected finishes the operation with its value, or fails it with
+  /// its error. The handler sees nothing of the call, so calls waiting at the
+  /// same time are all finished by the first emission it accepts.
+  ///
+  /// The handler runs on the thread that emits, and may run there while the
+  /// context goes, so it and what it uses must be safe there and outlive the
+  /// context. The operation finishes on the context's thread. A trigger that
+  /// throws raises the error in the calling script, and nothing waits; a
+  /// handler that throws fails the operation. The connection is released when
+  /// the operation finishes or the context goes.
+  ///
+  /// \tparam Trigger The trigger's type.
+  /// \tparam A The completion signal's arguments.
+  /// \tparam Collector The completion signal's collector.
+  /// \tparam ThreadPolicy The completion signal's thread policy. One emitted
+  ///         on other threads needs sigslot::multi_thread.
+  /// \tparam Handler The handler's type.
+  /// \param name The name.
+  /// \param trigger Starts the operation, returning nothing: a callable, or a
+  ///        member function of Object.
+  /// \param completion The signal the end is announced on. It must outlive
+  ///        the context.
+  /// \param handler Called as handler(const A&...), giving bool or a
+  ///        std::optional of what the operation finishes with.
+  /// \return This builder.
+  /// \throws exception_t script_error::invalid_path if the name is invalid or
+  ///         taken, or a parameter is a class that is not bound.
+  ///
+  template<
+    detail::bindable_c Trigger,
+    typename... A,
+    typename Collector,
+    sigslot::thread_policy_c ThreadPolicy,
+    typename Handler>
+  auto async_function(
+    std::string_view name,
+    Trigger&& trigger,
+    sigslot::sig<void(A...), Collector, ThreadPolicy>& completion,
+    Handler&& handler) -> module_builder&;
+
+  ///
   /// Adds a read-only property: a getter taking nothing, or a const member
   /// function of Object.
   /// \tparam Getter The getter's type.
@@ -1071,6 +1174,16 @@ private: // Methods
   /// \param body The work, given the state and where the module is.
   ///
   auto with_module(auto&& body) -> void;
+
+  ///
+  /// Binds a member function of Object to the builder's object; leaves any
+  /// other callable as it is.
+  /// \tparam F The function's type.
+  /// \param function The function.
+  /// \return What calls it.
+  ///
+  template<typename F>
+  auto bind_object(F&& function);
 
   ///
   /// Turns a function given to the builder into one LuaBridge3 can push.
@@ -1532,6 +1645,12 @@ auto describe_error(const E& error) -> std::string
   {
     return error.message();
   }
+  else if constexpr(std::is_enum_v<E>)
+  {
+    auto message = std::string{enum_name(error)};
+    std::ranges::replace(message, '_', ' ');
+    return message;
+  }
   else if constexpr(std::convertible_to<const E&, std::string_view>)
   {
     return std::string{std::string_view{error}};
@@ -1560,28 +1679,7 @@ auto start_operation(lua_State& state, S sender) -> luabridge::LuaRef
         {
           try
           {
-            completer->succeed(
-              [results = std::tuple<std::decay_t<decltype(values)>...>{std::forward<decltype(values)>(values)...}](
-                lua_State& target) -> int
-              {
-                std::apply(
-                  [&target](const auto&... result) -> void
-                  {
-                    (
-                      [&target](const auto& value) -> void
-                      {
-                        if(const auto pushed =
-                             luabridge::Stack<std::remove_cvref_t<decltype(value)>>::push(&target, value);
-                           !pushed)
-                        {
-                          throw exception_t{pushed.message(), script_error::runtime};
-                        }
-                      }(result),
-                      ...);
-                  },
-                  results);
-                return static_cast<int>(sizeof...(values));
-              });
+            completer->succeed(push_values(std::forward<decltype(values)>(values)...));
           }
           catch(...)
           {
@@ -1614,6 +1712,139 @@ auto start_operation(lua_State& state, S sender) -> luabridge::LuaRef
         }),
     operation_scope(state).token());
   return operation;
+}
+
+///
+///
+template<typename... T>
+auto push_values(T... values) -> push_results_t
+{
+  return [results = std::tuple<T...>{std::move(values)...}](lua_State& target) -> int
+  {
+    std::apply(
+      [&target](const auto&... result) -> void
+      {
+        (
+          [&target](const auto& value) -> void
+          {
+            if(const auto pushed = luabridge::Stack<std::remove_cvref_t<decltype(value)>>::push(&target, value);
+               !pushed)
+            {
+              throw exception_t{pushed.message(), script_error::runtime};
+            }
+          }(result),
+          ...);
+      },
+      results);
+    return static_cast<int>(sizeof...(T));
+  };
+}
+
+///
+///
+template<typename T>
+auto finish_operation(const operation_completer& completer, T&& value) -> void
+{
+  using plain_t = std::remove_cvref_t<T>;
+  if constexpr(is_specialization<plain_t, std::expected>)
+  {
+    if(!value.has_value())
+    {
+      completer.fail(describe_error(value.error()));
+    }
+    else if constexpr(std::is_void_v<typename plain_t::value_type>)
+    {
+      completer.succeed(push_values());
+    }
+    else
+    {
+      completer.succeed(push_values(std::forward<T>(value).value()));
+    }
+  }
+  else
+  {
+    completer.succeed(push_values(std::forward<T>(value)));
+  }
+}
+
+///
+///
+template<typename F, typename Handler, typename... A, typename Collector, typename ThreadPolicy, typename... B>
+auto make_async_wrapper(
+  F trigger,
+  sigslot::sig<void(A...), Collector, ThreadPolicy>& completion,
+  Handler handler,
+  std::type_identity<void(B...)> /*signature*/)
+{
+  return
+    [trigger = std::move(trigger),
+     completion = &completion,
+     handler =
+       std::make_shared<const Handler>(std::move(handler))](B... arguments, lua_State* const state) -> luabridge::LuaRef
+  {
+    try
+    {
+      const auto completer = std::make_shared<const operation_completer>(*state, create_operation(*state));
+      auto operation = luabridge::LuaRef::fromStack(state, -1);
+      lua_pop(state, 1);
+      // Connected before the trigger runs, so a completion it emits at once
+      // is not missed. The slot runs on whichever thread emits, and claims the
+      // operation by disconnecting itself, which exactly one call can do.
+      const auto connection = completion->connect_extended(
+        [completer, handler](const sigslot::connection& self, const std::decay_t<A>&... values) -> void
+        {
+          auto claimed = false;
+          const auto claim = [&self, &claimed] -> bool
+          {
+            claimed = self.disconnect();
+            return claimed;
+          };
+          try
+          {
+            if constexpr(std::same_as<std::invoke_result_t<const Handler&, const std::decay_t<A>&...>, bool>)
+            {
+              if(std::invoke(*handler, values...) && claim())
+              {
+                completer->succeed(push_values());
+              }
+            }
+            else if(auto outcome = std::invoke(*handler, values...); outcome && claim())
+            {
+              finish_operation(*completer, std::move(*outcome));
+            }
+          }
+          catch(...)
+          {
+            try
+            {
+              if(claimed || self.disconnect())
+              {
+                completer->fail(exception_report());
+              }
+            }
+            catch(...)
+            {
+              log_failure("The completion of an operation");
+            }
+          }
+        });
+      keep_connection(*state, sigslot::scoped_connection{connection});
+      try
+      {
+        std::invoke(trigger, std::forward<B>(arguments)...);
+      }
+      catch(...)
+      {
+        connection.disconnect();
+        throw;
+      }
+      return operation;
+    }
+    catch(...)
+    {
+      rethrow_for_lua();
+    }
+  };
 }
 
 ///
@@ -2378,6 +2609,54 @@ auto module_builder<Object>::function(const std::string_view name, const lua_CFu
 ///
 ///
 template<typename Object>
+template<
+  detail::bindable_c Trigger,
+  typename... A,
+  typename Collector,
+  sigslot::thread_policy_c ThreadPolicy,
+  typename Handler>
+auto module_builder<Object>::async_function(
+  const std::string_view name,
+  Trigger&& trigger,
+  sigslot::sig<void(A...), Collector, ThreadPolicy>& completion,
+  Handler&& handler) -> module_builder&
+{
+  using function_t = detail::signature<std::remove_cvref_t<Trigger>>::function_t;
+  using handler_t = std::decay_t<Handler>;
+  static_assert(
+    std::is_void_v<typename detail::signature<std::remove_cvref_t<Trigger>>::result_t>,
+    "arude::script: an async function's trigger returns nothing; the handler gives the result");
+  static_assert(
+    std::invocable<const handler_t&, const std::decay_t<A>&...>,
+    "arude::script: an async function's handler takes the completion signal's arguments");
+  using outcome_t = std::invoke_result_t<const handler_t&, const std::decay_t<A>&...>;
+  static_assert(
+    std::same_as<outcome_t, bool> || detail::is_specialization<outcome_t, std::optional>,
+    "arude::script: an async function's handler returns bool, or a std::optional of the result");
+
+  auto element = descriptor{.path = path_of(name), .kind = element_kind::function};
+  detail::describe_function(element, detail::registry_of(*state_), std::type_identity<function_t>{});
+  element.results = {"arude.operation"};
+  add(std::move(element));
+  with_module(
+    [this, name, &trigger, &completion, &handler](lua_State& state, const int module) -> void
+    {
+      luabridge::LuaRef::newFunction(
+        &state,
+        detail::make_async_wrapper(
+          bind_object(std::forward<Trigger>(trigger)),
+          completion,
+          handler_t{std::forward<Handler>(handler)},
+          std::type_identity<function_t>{}))
+        .push(&state);
+      detail::add_member(state, module, name);
+    });
+  return *this;
+}
+
+///
+///
+template<typename Object>
 template<detail::bindable_c Getter>
 auto module_builder<Object>::property(const std::string_view name, Getter&& getter) -> module_builder&
 {
@@ -2737,22 +3016,30 @@ auto module_builder<Object>::with_module(auto&& body) -> void
 ///
 template<typename Object>
 template<typename F>
-auto module_builder<Object>::wrap(F&& function)
+auto module_builder<Object>::bind_object(F&& function)
 {
   using plain_t = std::remove_cvref_t<F>;
-  using signature_t = detail::signature<plain_t>;
   if constexpr(std::is_member_function_pointer_v<plain_t>)
   {
     static_assert(!std::is_void_v<Object>, "arude::script: a member function needs module(core, path, object)");
-    return detail::make_wrapper(
-      [object = object_, function](auto&&... arguments) -> decltype(auto)
-      { return std::invoke(function, *object, std::forward<decltype(arguments)>(arguments)...); },
-      std::type_identity<typename signature_t::function_t>{});
+    return [object = object_, function](auto&&... arguments) -> decltype(auto)
+    { return std::invoke(function, *object, std::forward<decltype(arguments)>(arguments)...); };
   }
   else
   {
-    return detail::make_wrapper(std::forward<F>(function), std::type_identity<typename signature_t::function_t>{});
+    return std::forward<F>(function);
   }
+}
+
+///
+///
+template<typename Object>
+template<typename F>
+auto module_builder<Object>::wrap(F&& function)
+{
+  using signature_t = detail::signature<std::remove_cvref_t<F>>;
+  return detail::make_wrapper(
+    bind_object(std::forward<F>(function)), std::type_identity<typename signature_t::function_t>{});
 }
 
 ///

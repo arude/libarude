@@ -310,6 +310,10 @@ const auto stubs = arude::script::generate_stubs(core.bindings()); // For a .lua
   an `arude.operation`, which a task waits for with
   `arude.tasks.await(op)`: it returns the sender's values, or raises its
   error. The work runs in a scope the context stops and joins as it goes.
+  Where the host announces an end on a signal instead,
+  `.async_function(name, trigger, completion, handler)` gives the same
+  `arude.operation`: the trigger starts the work, and the handler says which
+  emission of `completion` finishes it, and with what.
 - **Deprecation.** `.deprecated(level, "replacement")` marks an element in
   the stubs, and its first use warns on the channel `lua`.
 - **Paths.** `.path_param(index, access)` checks an argument is a virtual

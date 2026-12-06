@@ -1304,6 +1304,17 @@ or above 95% and lands with its README section.
   running. An operation that failed raises its error in the awaiting task,
   as text; one that was stopped raises "the operation was stopped". A member
   function of a bound type cannot return a sender yet.
+- **Async functions** connect to the completion signal before calling the
+  trigger, so an end the trigger announces at once is not missed. The
+  handler runs on the emitting thread, and the slot claims the operation by
+  disconnecting itself, which only one emission can do; the operation then
+  finishes through the mailbox, as a sender's does. The handler sees only
+  the emission, not the call, so calls waiting together are finished by the
+  same emission. Telling them apart, by a token the trigger returns, waits
+  for a host that needs it: emissions arriving before the token would have
+  to be held back and replayed. The context keeps each call's connection,
+  dropping the ended ones whenever the list has doubled, so a call costs
+  nothing once its operation is done.
 - **Deprecated signals** warn when a script connects to one, as a function
   warns when called.
 - **Stubs** declare a signal as `---@type arude.signal`, with the shape of its

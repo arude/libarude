@@ -37,6 +37,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace arude::script
 {
@@ -320,6 +321,14 @@ auto context::impl_t::failure_handler(failure_handler_t handler) -> void
 ///
 auto context::impl_t::keep(sigslot::scoped_connection connection) -> void
 {
+  // Connections an async function made end when its operation finishes, so
+  // the ended ones are dropped whenever the list has doubled since the last
+  // time, which keeps it in proportion to the live ones at constant cost.
+  if(connections_.size() >= prune_size_)
+  {
+    std::erase_if(connections_, [](const sigslot::scoped_connection& kept) -> bool { return !kept.get().connected(); });
+    prune_size_ = std::max(least_prune_size, connections_.size() * 2);
+  }
   connections_.push_back(std::move(connection));
 }
 

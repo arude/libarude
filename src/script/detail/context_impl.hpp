@@ -144,8 +144,9 @@ public: // Methods
   auto failure_handler(failure_handler_t handler) -> void;
 
   ///
-  /// Keeps a connection of a bound signal until the context goes. It is
-  /// released before the state is closed, so no slot reaches a closed state.
+  /// Keeps a connection of a bound signal until the context goes, or until
+  /// it is disconnected otherwise. It is released before the state is closed,
+  /// so no slot reaches a closed state.
   /// \param connection The connection.
   ///
   auto keep(sigslot::scoped_connection connection) -> void;
@@ -204,6 +205,12 @@ public: // Methods
   ///         its arguments are gone from the stack either way.
   ///
   auto call(int arguments, int results, std::source_location loc) -> void;
+
+private: // Constants
+  ///
+  /// How many connections keep() holds before it first drops ended ones.
+  ///
+  static constexpr auto least_prune_size = std::size_t{64};
 
 private: // Types
   ///
@@ -299,6 +306,7 @@ private: // Variables
   detail::mailbox_sptr_t mailbox_;
   failure_handler_t failure_handler_;
   std::vector<sigslot::scoped_connection> connections_;
+  std::size_t prune_size_ = least_prune_size;
   exec::joining_scope operations_;
 
   // Last, so that it is destroyed first: closing the state runs finalizers,
