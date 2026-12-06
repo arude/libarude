@@ -79,7 +79,13 @@ enum class script_error : std::uint8_t
   /// An addon's manifest does not parse, or breaks the rules
   /// parse_addon_manifest() checks.
   ///
-  invalid_manifest
+  invalid_manifest,
+
+  ///
+  /// What was asked for is taken already: a context has an addon manager,
+  /// or an addon manager has been started.
+  ///
+  in_use
 };
 
 ///

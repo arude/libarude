@@ -30,6 +30,7 @@
 
 // IWYU pragma: begin_exports
 #include "arude/script/addon/addon_locations.hpp"
+#include "arude/script/addon/addon_manager.hpp"
 #include "arude/script/addon/addon_manifest.hpp"
 #include "arude/script/addon/addon_resolution.hpp"
 #include "arude/script/addon/addon_version.hpp"

@@ -275,8 +275,8 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   `gui_dispatcher`, which must never wait.
 - **Errors.** Everything throws `arude::script::exception_t`, whose `data()`
   is a `script_error`: `syntax`, `runtime`, `memory`, `timeout`,
-  `invalid_path`, `not_found`, `io_error`, `would_block`, `stopped` or
-  `invalid_manifest`.
+  `invalid_path`, `not_found`, `io_error`, `would_block`, `stopped`,
+  `invalid_manifest` or `in_use`.
   Runtime errors carry Lua's traceback. A failure the engine isolates, such
   as a script callback raising an error or a posted task throwing, is logged
   and announced through `engine.sigs().script_failed`.
