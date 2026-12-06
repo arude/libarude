@@ -119,6 +119,7 @@ SCENARIO("generate_stubs() writes Lua Language Server stubs for what is bound", 
         "volume", [&volume] -> int { return volume; }, [&volume](const int value) -> void { volume = value; })
       .doc("How loud.")
       .property("peak", [] -> double { return 1.0; })
+      .deprecated(9)
       .value("greeting", std::string{"hello"})
       .value("limit", std::numeric_limits<double>::infinity());
     const auto stubs = arude::script::generate_stubs(lua.bindings());
@@ -134,7 +135,7 @@ SCENARIO("generate_stubs() writes Lua Language Server stubs for what is bound", 
       REQUIRE(stubs.contains(
         "\n---A module for the stubs.\n---Its second line.\n---@class demo\n"
         "---@field volume integer How loud.\n"
-        "---@field peak number Read-only.\n"
+        "---@field peak number Read-only. Deprecated: removed at API level 9.\n"
         "demo = {}\n"));
       REQUIRE(stubs.contains("\n---@class arude.log\narude.log = {}\n"));
     }
