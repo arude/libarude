@@ -21,6 +21,7 @@
 #include "arude/net/socket_io.hpp"
 #include "test/helpers/temp_directory.hpp"
 #include "test/net/com_prot_harness.hpp"
+#include "test/net/local_listener.hpp"
 
 #include <asio/buffer.hpp>
 #include <asio/io_context.hpp>
@@ -424,7 +425,11 @@ SCENARIO("a com_host serves clients on a local socket", "[net][com_host]")
   auto context = asio::io_context{};
   const auto directory = test_helpers::temp_directory{"com_host"};
   const auto path = directory.file("service.sock");
-  auto acceptor = asio::local::stream_protocol::acceptor{context, path.string()};
+  auto acceptor = asio::local::stream_protocol::acceptor{context};
+  if(const auto ec = test_helpers::listen_local(acceptor, path); ec)
+  {
+    SKIP("Local sockets cannot listen here: " << ec.message());
+  }
   auto host = echo_host{context, {}};
 
   // Every accepted socket goes to the host, as a service's listener would do.
