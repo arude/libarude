@@ -23,7 +23,7 @@ namespace arude::net::detail
 ///
 /// Lookup table for CRC-8/AUTOSAR: polynomial 0x2F, not reflected.
 ///
-inline constexpr auto crc8_autosar_table = []() -> std::array<std::uint8_t, 256>
+inline constexpr auto crc8_autosar_table = [] -> std::array<std::uint8_t, 256>
 {
   static constexpr auto polynomial = std::uint8_t{0x2F};
   auto table = std::array<std::uint8_t, 256>{};
@@ -43,7 +43,7 @@ inline constexpr auto crc8_autosar_table = []() -> std::array<std::uint8_t, 256>
 ///
 /// Lookup table for CRC-32C (Castagnoli): reflected polynomial 0x82F63B78.
 ///
-inline constexpr auto crc32c_table = []() -> std::array<std::uint32_t, 256>
+inline constexpr auto crc32c_table = [] -> std::array<std::uint32_t, 256>
 {
   static constexpr auto polynomial = std::uint32_t{0x82F63B78};
   auto table = std::array<std::uint32_t, 256>{};
