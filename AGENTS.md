@@ -27,6 +27,10 @@ documentation silently comes out empty.
 Do not use the long FSF boilerplate. The SPDX identifier is the machine-readable
 part and must stay exactly `AGPL-3.0-or-later`.
 
+Lua files (`.lua`) take the same text with `---` comments, from
+[`support/template_file_header.lua`](support/template_file_header.lua), and are
+formatted with StyLua through `.stylua.toml`.
+
 `support/` holds tooling and templates, not library code — keep it out of build
 globs.
 

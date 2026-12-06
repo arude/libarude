@@ -587,6 +587,28 @@ endif()
 # misc-include-cleaner rejects it as unused.
 target_link_libraries(${PROJECT_NAME} PUBLIC utf8cpp::utf8cpp)
 
+# The Lua half of the scripting base library, compiled in as strings by
+# cmake/embed_lua.cmake. Generated at build time, so editing a .lua file
+# regenerates it, and into the build tree, so it is never committed.
+if(NOT ARUDE_NO_SCRIPT)
+  file(GLOB script_lua_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/script/lua/*.lua")
+  set(script_lua_names "")
+  foreach(script_lua_file IN LISTS script_lua_files)
+    get_filename_component(script_lua_name "${script_lua_file}" NAME_WE)
+    list(APPEND script_lua_names "${script_lua_name}")
+  endforeach()
+  list(JOIN script_lua_names "," script_lua_names)
+  set(script_embedded_lua "${PROJECT_BINARY_DIR}/generated/script/embedded_lua.cpp")
+  add_custom_command(
+    OUTPUT "${script_embedded_lua}"
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src/script/lua" "-DROOT_DIR=${PROJECT_SOURCE_DIR}"
+            "-DNAMES=${script_lua_names}" "-DOUTPUT=${script_embedded_lua}" -P "${PROJECT_SOURCE_DIR}/cmake/embed_lua.cmake"
+    DEPENDS ${script_lua_files} "${PROJECT_SOURCE_DIR}/cmake/embed_lua.cmake"
+    COMMENT "Embedding the Lua half of the scripting base library"
+    VERBATIM)
+  target_sources(${PROJECT_NAME} PRIVATE "${script_embedded_lua}")
+endif()
+
 # PRIVATE: Lua is compiled into libarude behind src/script, and no header of
 # arude/script/ includes it or LuaBridge3. CMake still links the Lua library
 # into a consumer of the static library, as a link-only dependency.

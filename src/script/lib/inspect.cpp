@@ -142,6 +142,49 @@ private:
   auto write_table(int index, int depth) -> void;
 
   ///
+  /// Writes a table's array part, up to its border.
+  /// \param index An absolute index of the table.
+  /// \param depth How many tables deep the table is.
+  /// \param through_pairs Whether to read it through its metamethods.
+  /// \param first Whether no entry has been written yet; updated.
+  /// \return The border: how long the array part is.
+  ///
+  auto write_elements(int index, int depth, bool through_pairs, bool& first) -> lua_Integer;
+
+  ///
+  /// Collects a table's keys outside the array part into a table of keys,
+  /// and sorts them.
+  /// \param index An absolute index of the table.
+  /// \param keys An absolute index of the table of keys to fill.
+  /// \param length The border, below which keys are the array part's.
+  /// \param through_pairs Whether to iterate through __pairs, which is then
+  ///        just below the table of keys.
+  /// \return The keys, in the order they are written.
+  ///
+  auto collect_keys(int index, int keys, lua_Integer length, bool through_pairs) -> std::vector<sort_key>;
+
+  ///
+  /// Notes the key on top of the stack, unless it is in the array part,
+  /// leaving it there.
+  /// \param keys An absolute index of the table of keys.
+  /// \param length The border.
+  /// \param order The keys so far; the new one is appended.
+  ///
+  auto add_key(int keys, lua_Integer length, std::vector<sort_key>& order) -> void;
+
+  ///
+  /// Writes a table's keys outside the array part, with their values.
+  /// \param index An absolute index of the table.
+  /// \param keys An absolute index of the table of keys.
+  /// \param order The keys, in order.
+  /// \param depth How many tables deep the table is.
+  /// \param through_pairs Whether to read values through __index.
+  /// \param first Whether no entry has been written yet; updated.
+  ///
+  auto write_fields(int index, int keys, const std::vector<sort_key>& order, int depth, bool through_pairs, bool& first)
+    -> void;
+
+  ///
   /// Writes one key and its value, as an entry of a table.
   /// \param key An absolute index of the key.
   /// \param value An absolute index of the value.
@@ -223,63 +266,92 @@ auto inspector::write_table(const int index, const int depth) -> void
     text_.append("{...}");
     return;
   }
-  luaL_checkstack(state_, 4, "inspect: nesting too deep");
+  luaL_checkstack(state_, 8, "inspect: nesting too deep");
   path_.push_back(identity);
+
+  // A table with __pairs, such as a read-only view, is written as pairs()
+  // sees it: its length through __len, its elements through __index, and its
+  // other keys through __pairs. Its raw content may well be empty.
+  const auto through_pairs = luaL_getmetafield(state_, index, "__pairs") != LUA_TNIL;
 
   text_.push_back('{');
   auto first = true;
+  const auto length = write_elements(index, depth, through_pairs, first);
+  lua_createtable(state_, 0, 0);
+  const auto keys = lua_gettop(state_);
+  write_fields(index, keys, collect_keys(index, keys, length, through_pairs), depth, through_pairs, first);
+  lua_pop(state_, through_pairs ? 2 : 1);
 
-  // The array part, in order, up to the border Lua reports.
-  const auto length = static_cast<lua_Integer>(lua_rawlen(state_, index));
+  if(options_.block && !first)
+  {
+    text_.push_back('\n');
+    text_.append(static_cast<std::size_t>(depth) * 2, ' ');
+  }
+  text_.push_back('}');
+  path_.pop_back();
+}
+
+///
+///
+auto inspector::write_elements(const int index, const int depth, const bool through_pairs, bool& first) -> lua_Integer
+{
+  const auto length = through_pairs ? luaL_len(state_, index) : static_cast<lua_Integer>(lua_rawlen(state_, index));
   for(auto position = lua_Integer{1}; position <= length; ++position)
   {
     begin_entry(first, depth + 1);
     first = false;
-    lua_rawgeti(state_, index, position);
+    if(through_pairs)
+    {
+      lua_geti(state_, index, position);
+    }
+    else
+    {
+      lua_rawgeti(state_, index, position);
+    }
     write(lua_gettop(state_), depth + 1);
     lua_pop(state_, 1);
   }
+  return length;
+}
 
-  // Every other key, collected into a table of keys and sorted.
-  lua_createtable(state_, 0, 0);
-  const auto keys = lua_gettop(state_);
+///
+///
+auto inspector::collect_keys(const int index, const int keys, const lua_Integer length, const bool through_pairs)
+  -> std::vector<sort_key>
+{
   auto order = std::vector<sort_key>{};
-  lua_pushnil(state_);
-  while(lua_next(state_, index) != 0)
+  if(through_pairs)
   {
-    lua_pop(state_, 1);
-    if(lua_isinteger(state_, -1) != 0)
+    // __pairs gives an iterator, a state and a first control value; the
+    // iterator is called with the other two until the key it gives is nil.
+    lua_pushvalue(state_, keys - 1);
+    lua_pushvalue(state_, index);
+    lua_call(state_, 1, 3);
+    const auto iterator = lua_gettop(state_) - 2;
+    while(true)
     {
-      if(const auto position = lua_tointeger(state_, -1); position >= 1 && position <= length)
+      lua_pushvalue(state_, iterator);
+      lua_pushvalue(state_, iterator + 1);
+      lua_pushvalue(state_, iterator + 2);
+      lua_call(state_, 2, 1);
+      if(lua_isnil(state_, -1))
       {
-        continue;
+        lua_pop(state_, 1);
+        break;
       }
+      add_key(keys, length, order);
+      lua_replace(state_, iterator + 2);
     }
-    auto key = sort_key{.slot = static_cast<lua_Integer>(order.size()) + 1};
-    switch(lua_type(state_, -1))
+    lua_pop(state_, 3);
+  }
+  else
+  {
+    lua_pushnil(state_);
+    while(lua_next(state_, index) != 0)
     {
-    case LUA_TNUMBER: key.number = lua_tonumber(state_, -1); break;
-    case LUA_TSTRING:
-    {
-      key.rank = 1;
-      auto size = std::size_t{0};
-      const auto* const bytes = lua_tolstring(state_, -1, &size);
-      key.text.assign(bytes, size);
-      break;
-    }
-    default:
-    {
-      key.rank = 2;
-      auto size = std::size_t{0};
-      const auto* const description = luaL_tolstring(state_, -1, &size);
-      key.text.assign(description, size);
       lua_pop(state_, 1);
-      break;
+      add_key(keys, length, order);
     }
-    }
-    lua_pushvalue(state_, -1);
-    lua_rawseti(state_, keys, key.slot);
-    order.push_back(std::move(key));
   }
   std::ranges::sort(
     order,
@@ -291,25 +363,73 @@ auto inspector::write_table(const int index, const int depth) -> void
       }
       return lhs.rank == 0 ? lhs.number < rhs.number : lhs.text < rhs.text;
     });
+  return order;
+}
+
+///
+///
+auto inspector::add_key(const int keys, const lua_Integer length, std::vector<sort_key>& order) -> void
+{
+  if(lua_isinteger(state_, -1) != 0)
+  {
+    if(const auto position = lua_tointeger(state_, -1); position >= 1 && position <= length)
+    {
+      return;
+    }
+  }
+  auto key = sort_key{.slot = static_cast<lua_Integer>(order.size()) + 1};
+  auto size = std::size_t{0};
+  switch(lua_type(state_, -1))
+  {
+  case LUA_TNUMBER: key.number = lua_tonumber(state_, -1); break;
+  case LUA_TSTRING:
+  {
+    key.rank = 1;
+    const auto* const bytes = lua_tolstring(state_, -1, &size);
+    key.text.assign(bytes, size);
+    break;
+  }
+  default:
+  {
+    key.rank = 2;
+    const auto* const description = luaL_tolstring(state_, -1, &size);
+    key.text.assign(description, size);
+    lua_pop(state_, 1);
+    break;
+  }
+  }
+  lua_pushvalue(state_, -1);
+  lua_rawseti(state_, keys, key.slot);
+  order.push_back(std::move(key));
+}
+
+///
+///
+auto inspector::write_fields(
+  const int index,
+  const int keys,
+  const std::vector<sort_key>& order,
+  const int depth,
+  const bool through_pairs,
+  bool& first) -> void
+{
   for(const auto& key : order)
   {
     begin_entry(first, depth + 1);
     first = false;
     lua_rawgeti(state_, keys, key.slot);
     lua_pushvalue(state_, -1);
-    lua_rawget(state_, index);
+    if(through_pairs)
+    {
+      lua_gettable(state_, index);
+    }
+    else
+    {
+      lua_rawget(state_, index);
+    }
     write_entry(lua_gettop(state_) - 1, lua_gettop(state_), depth + 1);
     lua_pop(state_, 2);
   }
-  lua_pop(state_, 1);
-
-  if(options_.block && !first)
-  {
-    text_.push_back('\n');
-    text_.append(static_cast<std::size_t>(depth) * 2, ' ');
-  }
-  text_.push_back('}');
-  path_.pop_back();
 }
 
 ///

@@ -13,11 +13,13 @@
 #include "arude/script/script_error.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
+#include "script/lib/embedded_lua.hpp"
 
 #include <lauxlib.h>
 #include <lua.h>
 #include <lualib.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
@@ -136,6 +138,36 @@ auto join_inspected(lua_State& state) -> int
     text.append(detail::inspect(state, index, detail::inspect_options{}));
   }
   lua_pushlstring(&state, text.data(), text.size());
+  return 1;
+}
+
+///
+/// load_module(name, ...): loads an embedded Lua file and runs it with the
+/// remaining arguments, in the scripts' environment, which is the function's
+/// upvalue. Only ever given to the prelude.
+/// \param state The calling state.
+/// \return 1: what the file returns.
+///
+auto load_module(lua_State* const state) -> int
+{
+  auto size = std::size_t{0};
+  const auto* const name = luaL_checklstring(state, 1, &size);
+  const auto chunks = detail::embedded_chunks();
+  const auto chunk = std::ranges::find(chunks, std::string_view{name, size}, &detail::embedded_chunk::name);
+  if(chunk == chunks.end())
+  {
+    lua_pushstring(state, "no embedded Lua file of that name");
+    return lua_error(state);
+  }
+  const auto chunk_name = std::string{"@"}.append(chunk->path);
+  if(luaL_loadbufferx(state, chunk->source.data(), chunk->source.size(), chunk_name.c_str(), "t") != LUA_OK)
+  {
+    return lua_error(state);
+  }
+  lua_pushvalue(state, lua_upvalueindex(1));
+  lua_setupvalue(state, -2, 1);
+  lua_replace(state, 1);
+  lua_call(state, lua_gettop(state) - 1, 1);
   return 1;
 }
 
@@ -393,6 +425,16 @@ auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
   lua_setglobal(state, "load");
 
   detail::register_base_library(*state, self.options_);
+
+  // The prelude adds the parts written in Lua and then makes everything
+  // shared read-only; it is given the loader as its one argument.
+  self.push_environment();
+  lua_pushcclosure(state, &load_module, 1);
+  lua_pushvalue(state, -1);
+  lua_pushstring(state, "prelude");
+  lua_pushvalue(state, -3);
+  lua_call(state, 2, 0);
+  lua_pop(state, 1);
   return 0;
 }
 
