@@ -38,6 +38,8 @@ free of Qt.
 | Tick driver | Later pull request: its own timer, or driven externally by the host |
 | Signals in Lua | Grouped per module as `module.sigs.<name>`, no `on_` prefix, mirroring C++'s `sigs()` bundles. libarude's conventions drop `on_` for C++ signals too |
 | Base library | `arude.log` (addon records to channel `lua_addon.<addon_id>`), `inspect`, `info`, `time`, `table`, `string`, `enum.name`, `sig:once`, `.async_function()`, `.deprecated()`. Framework services under `arude`, host modules top-level. A few parts in embedded Lua (`prelude.lua`) |
+| Bundled addons | Applications may ship features as addons. User copies override bundled ones by id; nothing writes to the bundled location. Bundled addons are trusted while their SHA-256 list matches |
+| Files | `arude.vfs` with virtual paths only (`addon:`, `data:`, `cache:`, host mounts). User-chosen files come as dialog handles; bound path parameters are checked |
 | Waiting on Lua callbacks | Follows the signal's return type; `void` signals can be made to wait. **The GUI thread never waits**; it gets answers through queries, asynchronously. Timeout 1000 ms by default |
 | Debugging | Standard DAP from VS Code. Registered C++ variables get no special handling; they show up through normal Lua debugging |
 | Remote calls and live watching | Later pull request, over the owner's RPC. No JSON-RPC |
@@ -163,8 +165,8 @@ README says so, as it does for reflect-cpp.
     `collectgarbage` are absent unless a permission grants them.
   - `load` accepts text only (mode `"t"`). Lua bytecode can be crafted to
     break memory safety, so it is never loaded.
-  - `require` resolves inside the addon's own files through a small virtual
-    file system.
+  - `require` resolves inside the addon's own files, through the `addon:`
+    mount of the virtual file system (4.7).
 - **Budgets:**
   - *Memory:* the allocator counts bytes per addon and refuses allocations
     over the cap.
@@ -651,7 +653,7 @@ load_before = []
 load_after = []
 load_on_demand = false
 saved_variables = ["SubtitleToolsDB"]
-permissions = []                  # For example "qml.trusted", "filesystem.read".
+permissions = []                  # For example "qml.trusted", "vfs.data".
 ```
 
 **Loading pipeline:**
@@ -688,6 +690,112 @@ ledger in reverse order. Hot reload is shutdown and removal, then load and
 - `arude.addons.get(id).exports`, the explicit way to share, which also implies load
   order.
 
+#### Bundled addons and user copies
+
+Parts of an application can ship as addons on the same public API as
+third-party ones; amps is meant to build some of its features this way. This
+is how WoW's own UI, VS Code's built-in extensions and Factorio's "base" mod
+work. The application using its own API also exposes the API's gaps early.
+
+**Locations,** in priority order:
+
+1. **Development** (optional): a folder given on the command line.
+2. **User:** a writable folder per user.
+3. **Bundled:** shipped with the application and read-only. That may be an
+   install folder, an APK, or Qt resources, through the VFS backends below.
+
+**An addon in a higher location replaces one with the same id in a lower
+one.**
+
+- **Customise and reset.** "Customise" copies a bundled addon into the user
+  folder for editing; "reset" deletes the copy. Nothing ever writes to the
+  bundled location.
+- **Updates.** A copy records what it was made from (`based_on`, written
+  automatically on copy). When the application ships a newer bundled version,
+  the addon manager says so and offers a reset or a comparison.
+
+**Trust follows integrity, not location:**
+
+- At build time the application computes a SHA-256 for every bundled addon
+  file, with CMake's own `file(SHA256)`, and compiles the list into its
+  binary.
+- A bundled addon whose files match is trusted: its declared permissions are
+  granted without asking.
+- A modified copy, or tampered bundled files, are treated like any
+  third-party addon, so editing a bundled addon can never gain rights.
+
+**Split between the libraries:**
+
+- **libarude** provides locations with origin and priority, override by id,
+  and a trust hook that is asked about each addon.
+- **The application** supplies its hash list to that hook.
+
+#### Files: `arude.vfs`
+
+Scripts never see a real path. Every path is virtual and starts with a mount
+name, so escaping to the real file system is impossible by construction, and
+the same script runs unchanged on every platform, an APK included. This is
+why the API is called `vfs` and not `fs`: `fs` would suggest real paths, as
+in Node.js or Python.
+
+| Mount | Contents | Access |
+| --- | --- | --- |
+| `addon:` | The addon's own files: whatever `require` loads, icons, QML, locale files | Read-only, always |
+| `data:` | A persistent folder per addon, under the user's data folder | Read and write with the `vfs.data` permission; size quota, 64 MiB by default |
+| `cache:` | A folder per addon that the application may clear at any time | Same as `data:`, with its own quota |
+| Host-defined, for example `music:` | Whatever the host mounts | Read-only or writable, each behind a permission of its own (`vfs.music`) |
+
+```lua
+local defaults = arude.vfs.read("addon:/defaults.toml")
+arude.vfs.write("data:/history.txt", text)             -- Atomic: temporary file, then rename.
+arude.vfs.append("data:/log.txt", line)
+for _, name in ipairs(arude.vfs.list("data:/")) do end
+local info = arude.vfs.info("data:/history.txt")        -- size, modified
+local file = arude.vfs.open("data:/big.bin", "w")       -- Streaming; closed on shutdown if forgotten.
+local text = arude.tasks.await(arude.vfs.read_async("data:/big.txt"))  -- Large files, off the core thread.
+```
+
+- **Path rules make every valid path portable.** Only `/` as separator.
+  These are refused: `..`, backslashes, drive letters, Windows reserved names
+  (`CON`, `NUL`, …), and the characters `<>:"|?*`. Names that differ only in
+  case collide on Windows and macOS, so they are refused everywhere.
+- **The engine creates each mount's folder** and refuses to follow a symbolic
+  link inside it.
+- **Synchronous calls are capped at 1 MiB,** so one script cannot stall the
+  core thread with a large read. Larger files go through the `_async`
+  variants, which run on the `arude::exec` pool and are awaited in a task.
+- **Open handles are recorded in the addon's ledger** and closed when the
+  addon shuts down.
+- **Saved variables and settings stay engine-owned,** apart from `data:`, so a
+  script cannot corrupt its own stored state with a stray write.
+
+**Backends.** Mounts are served by backends behind one interface. libarude
+has a folder backend; libarudeqt adds a Qt resource backend for bundled
+addons packed into the binary or an APK; zip packages come later as a third.
+
+**Files outside the mounts:**
+
+- **Chosen by the user.** `arude.ui.pick_open_file()` and `pick_save_file()`
+  show a dialog and return an opaque handle that the `arude.vfs` functions
+  and host functions accept; there is never a path string. The user's choice
+  is the permission, as in a browser.
+- **Taken by host functions.** A bound function that takes a path declares
+  it with `.path_param(1, access::write)`. The engine then checks that the
+  path is a virtual path the addon may use before the call. A host function
+  can never be used to write anywhere.
+
+**QML gets the same guard.** In restricted QML:
+
+- `file://` outside the addon's own folder is blocked.
+- `LocalStorage` and file dialogs are not on the allow-list.
+- The application clears `QML_XHR_ALLOW_FILE_READ` and
+  `QML_XHR_ALLOW_FILE_WRITE` before creating the QML engine.
+
+**Scope.** This keeps scripts off the file system. It does not protect against
+someone who can already edit files on the machine; that is the operating
+system's job. The hash check above makes sure such edits cannot turn into
+addon rights.
+
 **Saved variables** are written through `arude::config` at unload and
 shutdown. Only data is persisted: scalars and tables of them.
 
@@ -695,7 +803,8 @@ shutdown. Only data is persisted: scalars and tables of them.
 
 | Permission | Unlocks |
 | --- | --- |
-| `filesystem.read`, `filesystem.write` | Scoped to the addon's data folder unless widened. |
+| `vfs.data` | The `data:` and `cache:` mounts. |
+| `vfs.<mount>` | A host-defined mount, such as `vfs.music`. |
 | `network` | Host-provided network helpers. |
 | `debug_library` | The raw `debug` library; developer mode only. |
 | `qml.trusted` | Unrestricted QML and the escape hatch to the app's QML tree. |
@@ -890,7 +999,11 @@ include/arude/script/
     addon_manager.hpp
     dependency_resolver.hpp
     saved_variables.hpp
-    vfs.hpp
+    addon_locations.hpp    Development, user and bundled; override by id; trust hook.
+  vfs/
+    vfs.hpp                Mount table, path rules, quotas.
+    vfs_backend.hpp        Interface; libarudeqt adds a Qt resource backend.
+    folder_backend.hpp
   ui/
     commands.hpp           Command registry; also used later by the RPC.
     settings.hpp           Schema and storage.
@@ -923,12 +1036,12 @@ or above 95% and lands with its README section.
 | # | Phase | Delivers | Exit criteria |
 | --- | --- | --- | --- |
 | 0 | **Build** | CPM for Lua 5.5.1 as C++ and LuaBridge3; `ARUDE_NO_SCRIPT`; a smoke test | Green on every row of `build.yml`, and on tidy and coverage. An Android compile check is optional. |
-| 1 | **Core state** | Engine, core thread and mailbox, posting from any thread, GUI-dispatcher interface, sandbox, budgets, error routing, base library with embedded `prelude.lua`, `print`, virtual-file-system `require` | Hostile-script suite (bytecode, `string.rep` bomb, endless loop, `io` access) fails safely. Posting from pool threads is clean under a thread sanitiser. |
-| 2 | **Bindings and registry** | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.async_function()`, LuaLS stub writer | Generated stubs pass LuaLS without diagnostics. |
+| 1 | **Core state** | Engine, core thread and mailbox, posting from any thread, GUI-dispatcher interface, sandbox, budgets, error routing, base library with embedded `prelude.lua`, `print`, VFS with the folder backend and the read-only `addon:` mount for `require` | Hostile-script suite (bytecode, `string.rep` bomb, endless loop, `io` access) fails safely. Posting from pool threads is clean under a thread sanitiser. |
+| 2 | **Bindings and registry** | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.async_function()`, `.path_param()`, LuaLS stub writer | Generated stubs pass LuaLS without diagnostics. |
 | 3 | **Signals and callbacks** | Signal binding with waiting by return type, `wait`, `coalesce` and timeouts, queries, script signals, hooks, tasks and timers, `await` on senders, error isolation | Tearing the engine down mid-emission is clean; a waiting signal times out while a script is stuck; a waiting emission on the GUI thread returns at once. |
-| 4 | **Addons** | Manifest, discovery, resolver, environments, `init` / `tick` / `shutdown` with the tick scheduler, ledger, saved variables, permissions, load-on-demand, hot reload, commands, settings, contribution validation | The sample host loads two addons, reloads one, and nothing it registered survives. |
+| 4 | **Addons** | Manifest, locations with override and trust hook, discovery, resolver, `data:` and `cache:` with quotas, environments, `init` / `tick` / `shutdown` with the tick scheduler, ledger, saved variables, permissions, load-on-demand, hot reload, commands, settings, contribution validation | The sample host loads two addons, reloads one, and nothing it registered survives. |
 | 5 | **Debugger** | DAP session and Asio transport, VS Code attach, breakpoints, stepping, variables with getter expansion, evaluate, break on error | VS Code attaches to the sample host, stops in an addon and edits a bound value. |
-| 6 | **libarudeqt** | Dispatcher, slots, model mirrors, restricted and trusted QML, `App.Addon` controls, generated settings, command palette, notifications, dialogs | A restricted addon cannot load outside files, reach the network, or hang the GUI. |
+| 6 | **libarudeqt** | Dispatcher, slots, model mirrors, Qt resource VFS backend, file dialog handles, restricted and trusted QML, `App.Addon` controls, generated settings, command palette, notifications, dialogs | A restricted addon cannot load outside files, reach the network, or hang the GUI. |
 | 7 | **Tick driver** (later pull request) | Own timer sleeping until `next_due()`, or host-driven | Holds 1000 Hz when asked, and idles when no addon ticks. |
 | 8 | **Remote and watch** (later pull request) | Interface for the owner's RPC, `watched<T>`, per-variable opt-in | — |
 | 9 | **Later** | `when` conditions, zip packages, signed addons, localisation, profiler view | — |
