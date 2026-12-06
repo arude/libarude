@@ -105,7 +105,7 @@ auto parse_constraint(const std::string_view text) -> std::optional<version_cons
 ///
 auto spelling_of(const version_comparison comparison) -> std::string_view
 {
-  const auto* const found =
+  const auto found =
     std::ranges::find(comparison_spellings, comparison, &decltype(comparison_spellings)::value_type::second);
   return found->first;
 }
