@@ -1203,9 +1203,12 @@ public: // Methods
 
   ///
   /// Makes the function added last check one of its arguments before it is
-  /// called: that it is a virtual path keeping the rules, naming a mount,
-  /// and, for access::write, a mount that can be written. A host function can
-  /// then never be pointed at a file it should not touch.
+  /// called: that it is a virtual path keeping the rules, naming a mount the
+  /// calling code reaches, and, for access::write, a mount that can be
+  /// written. The function then uses the path through
+  /// context::calling_file_system(), which an addon's mounts are checked
+  /// against, so a host function can never be pointed at a file the caller
+  /// should not touch.
   /// \param index The argument's position, from 1.
   /// \param mode What the function uses the path for.
   /// \return This builder.

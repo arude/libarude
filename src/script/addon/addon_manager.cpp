@@ -699,6 +699,7 @@ auto addon_manager::impl_t::load_one(addon_record& record) -> bool
     record.granted = grant(record);
   }
   const auto files = files_of(record);
+  context::impl_t::owner_of(lua_.state()).owner_files(id, files);
   if(!manifest.saved_variables.empty() && !record.saved)
   {
     record.saved = read_saved(record);
@@ -758,6 +759,7 @@ auto addon_manager::impl_t::load_one(addon_record& record) -> bool
         push_text(state, id);
         lua_call(&state, 1, 0);
       });
+    context::impl_t::owner_of(lua_.state()).owner_files(id, nullptr);
     context::impl_t::owner_of(lua_.state()).report_failure(std::format("Loading addon {}", id), failure);
     change(record, addon_state::failed, std::move(failure));
     return false;
@@ -857,6 +859,7 @@ auto addon_manager::impl_t::shut_down(addon_record& record, const addon_state st
   {
     core.report_failure(std::format("Releasing what addon {} registered", id), release_problem);
   }
+  core.owner_files(id, nullptr);
   change(record, state, std::move(failure));
 }
 

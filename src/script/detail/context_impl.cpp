@@ -240,6 +240,36 @@ auto context::impl_t::file_system() const -> const vfs&
 
 ///
 ///
+auto context::impl_t::calling_file_system() -> std::shared_ptr<const vfs>
+{
+  const auto id = owner();
+  if(id.empty())
+  {
+    // The context outlives whatever is handed this, so it owns nothing.
+    return std::shared_ptr<const vfs>{std::shared_ptr<const vfs>{}, &vfs_};
+  }
+  // An owner with no files is one the manager has let go of: it reaches
+  // nothing.
+  const auto found = owner_files_.find(id);
+  return found == owner_files_.end() ? no_files_ : found->second;
+}
+
+///
+///
+auto context::impl_t::owner_files(const std::string& owner, std::shared_ptr<const vfs> files) -> void
+{
+  if(files)
+  {
+    owner_files_.insert_or_assign(owner, std::move(files));
+  }
+  else
+  {
+    owner_files_.erase(owner);
+  }
+}
+
+///
+///
 auto context::impl_t::bindings() -> registry&
 {
   return bindings_;

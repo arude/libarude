@@ -16,6 +16,7 @@
 #include "arude/script/context_options.hpp"
 #include "arude/script/folder_backend.hpp"
 #include "arude/script/script_error.hpp"
+#include "arude/script/vfs.hpp"
 #include "arude/sigslot/sig.hpp"
 #include "test/helpers/log_recorder.hpp"
 #include "test/helpers/temp_directory.hpp"
@@ -661,7 +662,9 @@ function M.init()
     assert(arude.vfs.write("data:/note.txt", id))
     local _, problem = arude.vfs.write("data:/big.txt", string.rep("x", 64))
     host.note(id .. " " .. problem.code)
+    host.note(id .. " reads " .. files.read("data:/note.txt"))
   end
+  host.note(id .. " " .. (pcall(files.read, "music:/song.txt") and "reads music" or "cannot read music"))
 end
 return M
 )"};
@@ -683,6 +686,15 @@ SCENARIO("Each addon reaches its own files, and the mounts it is granted", "[scr
     std::ranges::find_if(
       addons, [](const arude::script::discovered_addon& addon) -> bool { return addon.manifest.id == "alpha"; })
       ->trusted = true;
+
+    // A host function given a path, which it reads through the files of the
+    // code calling it.
+    arude::script::module(host.lua(), "files")
+      .function(
+        "read",
+        [&host](const std::string& path) -> std::string
+        { return host.lua().calling_file_system()->read(path).value_or("missing"); })
+      .path_param(1, arude::script::access::read);
 
     auto asked = std::vector<std::string>{};
     auto manager = arude::script::addon_manager{
@@ -710,10 +722,15 @@ SCENARIO("Each addon reaches its own files, and the mounts it is granted", "[scr
                                "alpha cache",
                                "alpha music",
                                "alpha over_quota",
+                               "alpha reads alpha",
+                               "alpha reads music",
                                "beta addon",
                                "beta data",
                                "beta over_quota",
+                               "beta reads beta",
+                               "beta cannot read music",
                                "gamma addon",
+                               "gamma cannot read music",
                              });
       REQUIRE(asked == std::vector<std::string>{"beta vfs.data", "beta vfs.music", "beta qml.trusted"});
       REQUIRE(manager.permissions("alpha") == std::vector<std::string>{"vfs.data", "vfs.cache", "vfs.music"});
@@ -738,15 +755,26 @@ SCENARIO("Each addon reaches its own files, and the mounts it is granted", "[scr
       REQUIRE(manager.permissions("beta") == std::vector<std::string>{"vfs.data"});
     }
 
-    THEN("host scripts still reach every mount the host made")
+    THEN("host scripts still reach every mount the host made, and so do host functions they call")
     {
       REQUIRE(host.lua().evaluate("arude.vfs.read('music:/song.txt')") == R"("la")");
+      REQUIRE(host.lua().evaluate("files.read('music:/song.txt')") == R"("la")");
+      REQUIRE_FALSE(host.lua().evaluate("pcall(files.read, 'data:/alpha/note.txt')").starts_with("true"));
+    }
+
+    THEN("unloading an addon leaves host scripts with the files they had")
+    {
+      manager.unload("alpha");
+      REQUIRE(host.lua().evaluate("files.read('music:/song.txt')") == R"("la")");
     }
   }
 
   GIVEN("a trusted addon granted data: by a manager with no folder for it")
   {
     auto host = addon_host{"addons_no_data"};
+    arude::script::module(host.lua(), "files")
+      .function("read", [](const std::string& path) -> std::string { return path; })
+      .path_param(1, arude::script::access::read);
     host.put_addon("alpha", mounts_main, R"(permissions = ["vfs.data"])");
     auto addons = host.discover();
     addons.front().trusted = true;
@@ -755,7 +783,7 @@ SCENARIO("Each addon reaches its own files, and the mounts it is granted", "[scr
 
     THEN("it has no data: mount")
     {
-      REQUIRE(host.take_notes() == std::vector<std::string>{"alpha addon"});
+      REQUIRE(host.take_notes() == std::vector<std::string>{"alpha addon", "alpha cannot read music"});
       REQUIRE(manager.permissions("alpha") == std::vector<std::string>{"vfs.data"});
     }
   }

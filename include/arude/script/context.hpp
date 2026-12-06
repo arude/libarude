@@ -125,6 +125,17 @@ public: // Accessors
   [[nodiscard]] auto file_system() const -> const vfs&;
 
   ///
+  /// Returns the files of the code running now: an addon's own, while its
+  /// code runs, as an addon_manager gives each addon; file_system()
+  /// otherwise. A host function taking a path, checked by .path_param(),
+  /// reads or writes it through these, so that "data:/" is the calling
+  /// addon's data and a mount it was not granted is out of reach. Call it
+  /// from within the bound function, on the context's thread.
+  /// \return The files. Shared, so work the function starts may keep them.
+  ///
+  [[nodiscard]] auto calling_file_system() -> std::shared_ptr<const vfs>;
+
+  ///
   /// Returns the memory the state holds now.
   /// \return Bytes allocated, everything the state holds included.
   ///

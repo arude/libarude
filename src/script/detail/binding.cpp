@@ -304,16 +304,16 @@ auto call_with_path(lua_State& state) -> int
     return luaL_argerror(&state, index, "a virtual path expected");
   }
   const auto path = std::string_view{text, size};
-  const auto& files = context::impl_t::owner_of(state).file_system();
+  const auto files = context::impl_t::owner_of(state).calling_file_system();
   if(!vfs::is_valid_path(path))
   {
     return luaL_argerror(&state, index, "not a valid virtual path");
   }
-  if(!files.allows(path, access::read))
+  if(!files->allows(path, access::read))
   {
     return luaL_argerror(&state, index, "names no mount");
   }
-  if(!files.allows(path, mode))
+  if(!files->allows(path, mode))
   {
     return luaL_argerror(&state, index, "names a mount that cannot be written");
   }

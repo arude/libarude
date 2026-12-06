@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <memory>
 #include <source_location>
 #include <string>
@@ -89,6 +90,20 @@ public: // Accessors
   /// \return The files scripts can reach.
   ///
   [[nodiscard]] auto file_system() const -> const vfs&;
+
+  ///
+  /// \return The files of the code running now; see
+  ///         context::calling_file_system().
+  ///
+  [[nodiscard]] auto calling_file_system() -> std::shared_ptr<const vfs>;
+
+  ///
+  /// Sets the files an addon's code reaches, which calling_file_system()
+  /// gives while it runs.
+  /// \param owner The addon's id.
+  /// \param files Its files; null when it is unloaded.
+  ///
+  auto owner_files(const std::string& owner, std::shared_ptr<const vfs> files) -> void;
 
   ///
   /// \return What has been bound into the state.
@@ -346,6 +361,8 @@ private: // Variables
   std::chrono::steady_clock::time_point deadline_;
   int environment_ = LUA_NOREF;
   int owner_box_ = LUA_NOREF;
+  std::map<std::string, std::shared_ptr<const vfs>, std::less<>> owner_files_;
+  std::shared_ptr<const vfs> no_files_ = std::make_shared<const vfs>();
   detail::mailbox_sptr_t mailbox_;
   failure_handler_t failure_handler_;
   std::vector<sigslot::scoped_connection> connections_;

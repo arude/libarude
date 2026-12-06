@@ -73,6 +73,13 @@ auto context::file_system() const -> const vfs&
 
 ///
 ///
+auto context::calling_file_system() -> std::shared_ptr<const vfs>
+{
+  return impl().calling_file_system();
+}
+
+///
+///
 auto context::memory_used() const -> std::size_t
 {
   return impl().memory_used();
