@@ -66,14 +66,16 @@ public: // Methods
   /// Adds a mount.
   /// \param name The mount's name: lower case letters, digits and "_",
   ///        starting with a letter.
-  /// \param backend Where its files come from; never null.
+  /// \param backend Where its files come from; never null. Shared, so one
+  ///        backend can serve several mounts, or views into it.
   /// \param loc The caller, reported by an exception.
   /// \throws exception_t script_error::invalid_path if the name is not one a
   ///         mount can have, or is taken.
   ///
   auto mount(
-    std::string name, std::unique_ptr<vfs_backend> backend, std::source_location loc = std::source_location::current())
-    -> void;
+    std::string name,
+    std::shared_ptr<const vfs_backend> backend,
+    std::source_location loc = std::source_location::current()) -> void;
 
   ///
   /// Removes a mount, if there is one by that name.
@@ -128,7 +130,7 @@ public: // Methods
   [[nodiscard]] static auto is_valid_mount_name(std::string_view name) -> bool;
 
 private: // Variables
-  std::map<std::string, std::unique_ptr<vfs_backend>, std::less<>> mounts_;
+  std::map<std::string, std::shared_ptr<const vfs_backend>, std::less<>> mounts_;
 };
 
 } // namespace arude::script

@@ -123,7 +123,7 @@ auto split(const std::string_view path) -> std::optional<split_path>
 
 ///
 ///
-auto vfs::mount(std::string name, std::unique_ptr<vfs_backend> backend, const std::source_location loc) -> void
+auto vfs::mount(std::string name, std::shared_ptr<const vfs_backend> backend, const std::source_location loc) -> void
 {
   if(!is_valid_mount_name(name))
   {

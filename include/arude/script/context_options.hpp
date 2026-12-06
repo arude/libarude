@@ -40,6 +40,12 @@ struct application_info final
   /// they were written for, and the level rises whenever the API changes.
   ///
   std::uint32_t api_level = 1;
+
+  ///
+  /// The oldest API level the application still accepts addons for. An addon
+  /// written for a level outside [oldest_api_level, api_level] is not loaded.
+  ///
+  std::uint32_t oldest_api_level = 1;
 };
 
 ///

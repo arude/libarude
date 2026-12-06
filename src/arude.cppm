@@ -416,6 +416,11 @@ export namespace arude::script
 
 using ::arude::script::access;
 using ::arude::script::addon_command;
+using ::arude::script::addon_discovery;
+using ::arude::script::addon_location;
+using ::arude::script::addon_origin;
+using ::arude::script::addon_problem;
+using ::arude::script::addon_trust_t;
 using ::arude::script::addon_keybinding;
 using ::arude::script::addon_manifest;
 using ::arude::script::addon_menu_entry;
@@ -431,6 +436,8 @@ using ::arude::script::context_options;
 using ::arude::script::deprecated_use;
 using ::arude::script::deprecation;
 using ::arude::script::descriptor;
+using ::arude::script::discover_addons;
+using ::arude::script::discovered_addon;
 using ::arude::script::element_kind;
 using ::arude::script::engine;
 using ::arude::script::engine_options;
