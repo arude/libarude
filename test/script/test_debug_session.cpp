@@ -72,11 +72,18 @@ inline constexpr auto mod_lua =
                    "  local text = 'a \"quoted\"\\n line'\n"                                        // 16
                    "  return #list\n"                                                               // 17
                    "end\n"                                                                          // 18
-                   "return M\n"};                                                                   // 19
+                   "local calls = 0\n"                                                              // 19
+                   "function M.counted()\n"                                                         // 20
+                   "  calls = calls + 1\n"                                                          // 21
+                   "  return calls\n"                                                               // 22
+                   "end\n"                                                                          // 23
+                   "return M\n"};                                                                   // 24
 
 ///
+/// Parses without asserting, since it runs on the core thread, where Catch
+/// must not be used; take() checks the result on the test's thread.
 /// \param text JSON text.
-/// \return The value.
+/// \return The value; null if it does not parse.
 ///
 auto parse(const std::string_view text) -> Json::Value
 {
@@ -84,7 +91,10 @@ auto parse(const std::string_view text) -> Json::Value
   const auto reader = std::unique_ptr<Json::CharReader>{builder.newCharReader()};
   auto value = Json::Value{};
   auto errors = std::string{};
-  REQUIRE(reader->parse(text.data(), text.data() + text.size(), &value, &errors));
+  if(!reader->parse(text.data(), text.data() + text.size(), &value, &errors))
+  {
+    return Json::Value{};
+  }
   return value;
 }
 
@@ -368,6 +378,7 @@ auto dap_client::take(const std::function<bool(const Json::Value&)>& matches) ->
       found = std::ranges::find_if(messages_, matches);
       return found != messages_.end();
     });
+  REQUIRE(std::ranges::none_of(messages_, [](const Json::Value& message) -> bool { return message.isNull(); }));
   REQUIRE(arrived);
   auto message = std::move(*found);
   messages_.erase(found);
@@ -727,7 +738,7 @@ SCENARIO("Breakpoints can have conditions, hit counts and messages", "[script][d
     WHEN("breakpoints are logpoints")
     {
       auto logpoint = at_line(4);
-      logpoint["logMessage"] = "sum is {sum}, {nothing.here} and {'text'}";
+      logpoint["logMessage"] = "sum is {sum}, {nothing.here} and {'text'} {unclosed";
       client.set_breakpoints(host.module_file(), {logpoint});
       auto result = run_later(host.lua(), "require('mod').run()");
 
@@ -736,7 +747,7 @@ SCENARIO("Breakpoints can have conditions, hit counts and messages", "[script][d
         REQUIRE(wait_for(result) == "6");
         const auto first = client.event("output")["body"]["output"].asString();
         REQUIRE(first.starts_with("sum is 1, {"));
-        REQUIRE(first.ends_with("and text\n"));
+        REQUIRE(first.ends_with("and text {unclosed\n"));
         REQUIRE(client.event("output")["body"]["output"].asString().starts_with("sum is 3"));
         REQUIRE_FALSE(client.has_event("stopped"));
       }
@@ -761,6 +772,78 @@ SCENARIO("Breakpoints can have conditions, hit counts and messages", "[script][d
         client.request("disconnect");
         REQUIRE(wait_for(result) == "6");
       }
+    }
+  }
+}
+
+SCENARIO("A debugger shows and assigns upvalues, and refuses what it cannot assign", "[script][debug]")
+{
+  GIVEN("a client stopped in a function with an upvalue")
+  {
+    auto host = debug_host{"debug_upvalues"};
+    auto client = dap_client{host.lua()};
+    start(client);
+    client.set_breakpoints(host.module_file(), {at_line(22)});
+    auto result = run_later(host.lua(), "return require('mod').counted()");
+    client.event("stopped");
+    const auto upvalues = client.scope(1, "Upvalues");
+
+    WHEN("the upvalue is listed, set, and changed by an expression")
+    {
+      const auto listed = value_of(client.variables(upvalues), "calls");
+      auto change = Json::Value{Json::objectValue};
+      change["variablesReference"] = upvalues;
+      change["name"] = "calls";
+      change["value"] = "40";
+      const auto set = client.request("setVariable", change)["body"]["value"].asString();
+      REQUIRE(client.evaluate("calls = calls + 1", 1)["success"].asBool());
+      REQUIRE(client.set_breakpoints(host.module_file(), {})["success"].asBool());
+      client.request("continue");
+
+      THEN("the function returns what it was given")
+      {
+        REQUIRE(listed == "1");
+        REQUIRE(set == "40");
+        REQUIRE(wait_for(result) == "41");
+      }
+    }
+
+    WHEN("a variable that is not there, or a reference never handed out, is assigned")
+    {
+      auto missing = Json::Value{Json::objectValue};
+      missing["variablesReference"] = upvalues;
+      missing["name"] = "nope";
+      missing["value"] = "1";
+      const auto refused = client.request("setVariable", missing);
+      auto stale = missing;
+      stale["variablesReference"] = 9999;
+      const auto gone = client.request("setVariable", stale);
+
+      THEN("both are refused, saying why")
+      {
+        REQUIRE_FALSE(refused["success"].asBool());
+        REQUIRE(refused["message"].asString().contains("nope"));
+        REQUIRE_FALSE(gone["success"].asBool());
+        REQUIRE(gone["message"].asString().contains("gone"));
+      }
+    }
+
+    WHEN("a table is evaluated whose key has characters to escape")
+    {
+      const auto table = client.evaluate(R"({["a\nb\r\t\\"] = 1})", 1)["body"];
+      const auto keys = client.variables(table["variablesReference"].asInt());
+
+      THEN("its key is written as Lua would write it")
+      {
+        REQUIRE(keys.size() == 1);
+        REQUIRE(keys.at(0).first == R"(["a\nb\r\t\\"])");
+      }
+    }
+
+    client.request("disconnect");
+    if(result.valid())
+    {
+      REQUIRE_NOTHROW(wait_for(result));
     }
   }
 }

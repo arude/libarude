@@ -41,6 +41,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace
@@ -366,6 +367,37 @@ SCENARIO("A debug server carries a session over TCP", "[script][debug][net]")
       }
     }
 
+    WHEN("a client sends a header, and its body a moment later")
+    {
+      auto client = tcp_client{server.port()};
+      REQUIRE(initialize(client));
+      static constexpr auto threads = std::string_view{R"({"seq": 20, "type": "request", "command": "threads"})"};
+      client.send_raw(std::format("Content-Length: {}\r\n\r\n", threads.size()));
+      // Only so that the server has read the header alone; it waits either way.
+      std::this_thread::sleep_for(50ms);
+      client.send_raw(threads);
+
+      THEN("the body is waited for, and answered")
+      {
+        REQUIRE(client.next().value_or(Json::Value{})["request_seq"] == 20);
+      }
+    }
+
+    WHEN("a client leaves halfway through a message")
+    {
+      {
+        auto leaving = tcp_client{server.port()};
+        REQUIRE(initialize(leaving));
+        leaving.send_raw("Content-Length: 100\r\n\r\n{");
+      }
+      auto client = tcp_client{server.port()};
+
+      THEN("the next client is served")
+      {
+        REQUIRE(initialize(client));
+      }
+    }
+
     WHEN("a second client connects while the first is attached")
     {
       auto first = tcp_client{server.port()};
@@ -388,12 +420,15 @@ SCENARIO("A debug server carries a session over TCP", "[script][debug][net]")
       oversized.send_raw("Content-Length: 999999999999\r\n\r\n");
       auto unparsed = tcp_client{server.port()};
       unparsed.send_raw("Content-Length: lots\r\n\r\n");
+      auto empty = tcp_client{server.port()};
+      empty.send_raw("Content-Length: \r\n\r\n");
 
       THEN("it is dropped, and the next client is served")
       {
         REQUIRE_FALSE(unframed.next().has_value());
         REQUIRE_FALSE(oversized.next().has_value());
         REQUIRE_FALSE(unparsed.next().has_value());
+        REQUIRE_FALSE(empty.next().has_value());
         auto client = tcp_client{server.port()};
         REQUIRE(initialize(client));
       }
@@ -415,13 +450,17 @@ SCENARIO("A debug server carries a session over TCP", "[script][debug][net]")
       }
     }
 
-    WHEN("the server is moved")
+    WHEN("the server is moved into a new one, and that over another")
     {
-      const auto moved = std::move(server);
-      auto client = tcp_client{moved.port()};
+      const auto port = server.port();
+      auto moved = std::move(server);
+      auto other = arude::script::dap_server::listen(lua, 0);
+      other = std::move(moved);
+      auto client = tcp_client{port};
 
-      THEN("the new one serves")
+      THEN("the last serves on the first one's port")
       {
+        REQUIRE(other.port() == port);
         REQUIRE(initialize(client));
       }
     }
