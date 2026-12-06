@@ -210,6 +210,65 @@ while(query.step())
 
 SQLiteCpp and SQLite are compiled into libarude and no header includes either.
 
+## Scripting
+
+`arude/script.hpp` runs Lua 5.5 scripts in a sandbox, for applications that
+want to be extended the way games are by addons. It is built unless the
+build declines it with `-DARUDE_NO_SCRIPT=ON`. The design, and what is still
+to come (bindings, signals, addons, a debugger), is in
+[docs/script-plan.md](docs/script-plan.md).
+
+```cpp
+#include "arude/script.hpp"
+
+auto lua = arude::script::engine::start(); // The core Lua state, on a thread of its own.
+lua.post([](arude::script::context& core) -> void { core.run("greeting = 'hello'", "setup"); });
+const auto greeting = lua.call([](arude::script::context& core) -> std::string { return core.evaluate("greeting"); });
+// greeting == "\"hello\"", written the way arude.inspect writes values.
+```
+
+```lua
+arude.log.info("player", "Loaded %d files", count) -- Formatted only if info is logged.
+local copy = arude.table.deep_copy(settings)
+local parts = arude.string.split("a,b,c", ",")
+local ok, err = xpcall(risky, arude.traceback)
+local helpers = require("util.helpers")             -- From the addon: mount.
+```
+
+- **Sandbox.** Scripts get the base functions, coroutine, string, table,
+  math, utf8 and an `os` that only tells the time. There is no io, debug or
+  package; `load` accepts text, never bytecode; and `setmetatable` refuses
+  `__gc`, since Lua runs finalizers with its hooks off and no time limit could
+  stop one.
+- **Budgets.** A context counts the memory Lua holds against a limit, 64 MiB
+  by default, and stops a call that runs longer than its time limit, 1000 ms
+  by default, with "script ran too long". A script that catches that error
+  with `pcall` or in a coroutine is unwound regardless.
+- **Shared and private.** Everything scripts share is read-only: `arude`,
+  the libraries and the globals, with `_G` as their read-only view. What a
+  script writes stays in its own environment.
+- **Base library.** The global `arude`: `log`, `inspect`, `info`, `time`,
+  `traceback`, `enum`, `table` and `string`. `print` writes to the log on the
+  channel `lua`. `table` and `string` are written in Lua and compiled into
+  libarude as strings by `cmake/embed_lua.cmake`, so nothing is installed
+  beside an application.
+- **Files.** Scripts reach files only through virtual paths, a mount name
+  and a path inside it: `addon:/icons/play.svg`. `arude::script::vfs` checks
+  them against rules that make a valid path valid on every platform, and
+  `folder_backend` serves a folder without following symbolic links.
+  `require` loads modules from the `addon:` mount.
+- **Threads.** An engine runs its context on one thread. `post()` queues work
+  from any thread; `call()` waits for a result, for at most 1000 ms by
+  default, and refuses on the GUI thread the host names through a
+  `gui_dispatcher`, which must never wait.
+- **Errors.** Everything throws `arude::script::exception_t`, whose `data()`
+  is a `script_error`: `syntax`, `runtime`, `memory`, `timeout`,
+  `invalid_path`, `not_found`, `io_error`, `would_block` or `stopped`.
+  Runtime errors carry Lua's traceback.
+
+Lua is compiled into libarude, as C++, so that a Lua error unwinds the C++
+frames it crosses, and no header includes it.
+
 ## Watching directory trees
 
 `arude/fs.hpp` provides `arude::fs::watch`, which reports every entry of the
@@ -317,11 +376,11 @@ is not linked into the library: it is the `libarude_net_asio` target, which
 carries its headers, `ASIO_STANDALONE`, `ASIO_NO_DEPRECATED` and the threading
 library.
 
-Lua 5.5.1 and LuaBridge3 are MIT licensed, and are there for the scripting
-framework planned in [docs/script-plan.md](docs/script-plan.md). Nothing in
-libarude uses them yet, so neither is linked into the library: Lua is the
-`libarude_script_lua` static library, and `libarude_script_luabridge` adds
-LuaBridge3's headers to it. Lua is compiled as C++, so that a Lua error unwinds
+Lua 5.5.1 and LuaBridge3 are MIT licensed, and are what the scripting in
+`arude/script/` is built on. Lua is the `libarude_script_lua` static
+library, and `libarude_script_luabridge` adds LuaBridge3's headers to it.
+Both are linked into libarude privately: no header of libarude includes
+either, but Lua's library is in a consumer's link, as spdlog's is. Lua is compiled as C++, so that a Lua error unwinds
 the C++ frames it crosses instead of jumping over them. Its symbols are
 therefore C++ names: a C Lua elsewhere in the same process cannot clash with
 them, and no Lua module compiled as C can be loaded against them. Include
@@ -409,7 +468,7 @@ speed mid-run; results will be noisy.
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp, toml11, pugixml and JsonCpp downloads, and with them `arude/config.hpp` |
 | `ARUDE_NO_NET` | `OFF` | `ON` skips the standalone Asio download, its `libarude_net_asio` target and its test |
-| `ARUDE_NO_SCRIPT` | `OFF` | `ON` skips the Lua and LuaBridge3 downloads, their `libarude_script_lua` and `libarude_script_luabridge` targets and their test. Required with `ARUDE_NO_CONFIG` |
+| `ARUDE_NO_SCRIPT` | `OFF` | `ON` skips the Lua and LuaBridge3 downloads, their `libarude_script_lua` and `libarude_script_luabridge` targets, and with them `arude/script.hpp`. Required with `ARUDE_NO_CONFIG` |
 | `ARUDE_ENABLE_SQLITE` | `OFF` | `ON` fetches SQLiteCpp, compiles it and the SQLite it bundles into libarude, and makes `arude/sqlite.hpp` available |
 | `ARUDE_BUILD_CONFIG_EXAMPLES` | `OFF` | `ON` builds `examples/config`: a TOML file, XML in memory, and an https:// address. The last fetches Asio and needs OpenSSL 3 installed, and is left out without it |
 | `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |

@@ -1,7 +1,8 @@
 # Plan: Lua scripting in `arude/script`
 
-Status: design agreed, not yet implemented. No code is written until the
-owner confirms.
+Status: phases 0 and 1 are implemented; see the phase table in section 7.
+Where the implementation settled a detail or departed from this plan, the
+section concerned says so.
 
 Scripting support for a QML application that plays video through libmpv. The
 goals:
@@ -156,7 +157,7 @@ README says so, as it does for reflect-cpp.
   `luaL_openselectedlibs`.
 - **Calls into Lua** are protected calls with a traceback handler. Errors go to
   `arude::log` with addon, file and line, and to the engine's
-  `sigs().script_error`.
+  `sigs().script_failed`, once the engine has signals (phase 3).
 - **Sandbox:**
   - The base environment is a curated, read-only table: safe parts of
     `string`, `table`, `math` and `utf8`, plus `coroutine`, and an `os`
@@ -1100,7 +1101,9 @@ examples/script/
 ```
 
 The engine announces through a `signal_owner` bundle, named as the conventions
-ask: `script_error`, `addon_state_changed`, `addon_failed`, `command_added`.
+ask: `script_failed`, `addon_state_changed`, `addon_failed`, `command_added`.
+`script_failed` rather than `script_error`, which as a member would clash
+with the enum of that name.
 
 ---
 
@@ -1111,8 +1114,8 @@ or above 95% and lands with its README section.
 
 | # | Phase | Delivers | Exit criteria |
 | --- | --- | --- | --- |
-| 0 | **Build** | CPM for Lua 5.5.1 as C++ and LuaBridge3; `ARUDE_NO_SCRIPT`; a smoke test | Green on every row of `build.yml`, and on tidy and coverage. An Android compile check is optional. |
-| 1 | **Core state** | Engine, core thread and mailbox, posting from any thread, GUI-dispatcher interface, sandbox, budgets, error routing, base library with embedded `prelude.lua`, `print`, VFS with the folder backend and the read-only `addon:` mount for `require` | Hostile-script suite (bytecode, `string.rep` bomb, endless loop, `io` access) fails safely. Posting from pool threads is clean under a thread sanitiser. |
+| 0 | **Build** (done) | CPM for Lua 5.5.1 as C++ and LuaBridge3; `ARUDE_NO_SCRIPT`; a smoke test | Green on every row of `build.yml`, and on tidy and coverage. An Android compile check is optional. |
+| 1 | **Core state** (done) | Engine, core thread and mailbox, posting from any thread, GUI-dispatcher interface, sandbox, budgets, error routing, base library with embedded `prelude.lua`, `print`, VFS with the folder backend and the read-only `addon:` mount for `require` | Hostile-script suite (bytecode, `string.rep` bomb, endless loop, `io` access) fails safely. Posting from pool threads is clean under a thread sanitiser. |
 | 2 | **Bindings and registry** | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.async_function()`, `.path_param()`, LuaLS stub writer | Generated stubs pass LuaLS without diagnostics. |
 | 3 | **Signals and callbacks** | Signal binding with waiting by return type, `wait`, `coalesce` and timeouts, queries, script signals, hooks, tasks and timers, `await` on senders, error isolation | Tearing the engine down mid-emission is clean; a waiting signal times out while a script is stuck; a waiting emission on the GUI thread returns at once. |
 | 4 | **Addons** | Manifest, locations with override and trust hook, discovery, resolver, `data:` and `cache:` with quotas, environments, `init` / `tick` / `shutdown` with the tick scheduler, ledger, saved variables, permissions, load-on-demand, hot reload, commands, settings, contribution validation | The sample host loads two addons, reloads one, and nothing it registered survives. |
@@ -1123,6 +1126,30 @@ or above 95% and lands with its README section.
 | 9 | **Later** | `when` conditions, zip packages, signed addons, localisation, profiler view | — |
 
 ---
+
+### What phase 1 settled
+
+- **API.** `context::create()` with `run()`, `evaluate()`, `file_system()`
+  and `memory_used()`. `engine::start()` with `post()`, `call()`, `stop()`,
+  `gui()` and `is_core_thread()`. The core thread is an
+  `arude::exec::context` of one thread rather than a loop of its own.
+- **Freezing came early.** The plan put read-only shared tables in phase 4.
+  The prelude has to freeze `arude` anyway, and a read-only `arude` is
+  worthless while `_G`, the library tables and `rawset` still reach the real
+  ones. So phase 1 freezes all of it: `arude`, every library and the
+  globals, `_G` as their proxy, the environment's and the strings'
+  metatables hidden, and `rawset` refusing a frozen table. `arude.inspect`
+  reads such views through `__pairs`, `__len` and `__index`.
+- **Sandbox findings.** `__gc` is refused, because Lua runs finalizers with
+  its hooks off. `warn` is removed. A timeout hook raises on every
+  instruction once it has fired, or a `pcall` loop would outlast it.
+- **Channels.** `print` logs on `lua` and engine failures on
+  `arude.script`. `lua_addon.<addon_id>` and the per-addon rate limit
+  arrive with addons in phase 4.
+- **Not yet.** `arude.info` carries no libarude version, since the build
+  defines none. Scripts have no `arude.vfs` API yet: phase 1 has the C++
+  `vfs`, the folder backend and `require`, and the Lua API comes with
+  `data:` and `cache:` in phase 4.
 
 ## 8. Risks
 
