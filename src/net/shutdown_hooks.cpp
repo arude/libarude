@@ -41,7 +41,7 @@ public: // Constants
   /// The key Asio's service registry finds this service by.
   ///
   // Asio's registry keys on a static member by this name, and constructing it cannot throw.
-  // NOLINTNEXTLINE(readability-identifier-naming,fuchsia-statically-constructed-objects,cert-err58-cpp)
+  // NOLINTNEXTLINE(readability-identifier-naming,bugprone-throwing-static-initialization)
   static inline auto id = asio::execution_context::id{};
 
 public: // Structors
