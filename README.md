@@ -225,7 +225,7 @@ const auto roots = std::array{
 auto media = arude::fs::watch<arude::exec::source_ref<arude::exec::context>>{
   roots, {}, arude::exec::source_ref{ctx}};
 
-const auto connection = arude::sigslot::scoped_connection{media.sigs().on_changes.connect(
+const auto connection = arude::sigslot::scoped_connection{media.sigs().changed.connect(
   [](const std::span<const arude::fs::change> changes) -> void { catalogue(changes); })};
 media.start();
 ```
@@ -265,7 +265,7 @@ media.start();
   everything there. `scan()` and `diff()` do the same without a watch. All of
   it, the watch included, is exported by the `arude` module.
 - **What else is left out.** Symbolic links are reported but never followed.
-  A directory that cannot be read is reported through `on_scan_error`, and
+  A directory that cannot be read is reported through `scan_failed`, and
   what was beneath it is kept as it was.
 
 ## Building

@@ -301,7 +301,7 @@ SCENARIO("the module exports the watch", "[module][fs]")
     {
       auto watch = arude::fs::watch<arude::exec::source_ref<arude::exec::context>>{
         std::array{arude::fs::scan_root{dir}}, {.notify = false}, arude::exec::source_ref{ctx}};
-      const auto connection = arude::sigslot::scoped_connection{watch.sigs().on_changes.connect(
+      const auto connection = arude::sigslot::scoped_connection{watch.sigs().changed.connect(
         [&](const std::span<const arude::fs::change> found) -> void
         {
           const auto lock = std::scoped_lock{mutex};

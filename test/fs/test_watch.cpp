@@ -107,7 +107,7 @@ public:
   [[nodiscard]] auto errors() -> std::vector<scan_error>;
 
   ///
-  /// How many times on_changes was emitted.
+  /// How many times the changed signal was emitted.
   /// \return The count.
   ///
   [[nodiscard]] auto batches() -> std::size_t;
@@ -126,20 +126,20 @@ private:
 ///
 auto recorder::connect(arude::fs::watch_sigs& sigs) -> void
 {
-  connections_.emplace_back(sigs.on_changes.connect(
+  connections_.emplace_back(sigs.changed.connect(
     [this](const std::span<const change> changes) -> void
     {
       const auto lock = std::scoped_lock{mutex_};
       changes_.insert(changes_.end(), changes.begin(), changes.end());
       ++batches_;
     }));
-  connections_.emplace_back(sigs.on_scan_error.connect(
+  connections_.emplace_back(sigs.scan_failed.connect(
     [this](const scan_error& error) -> void
     {
       const auto lock = std::scoped_lock{mutex_};
       errors_.push_back(error);
     }));
-  connections_.emplace_back(sigs.on_scanned.connect(
+  connections_.emplace_back(sigs.scanned.connect(
     [this] -> void
     {
       {
@@ -833,7 +833,7 @@ TEST_CASE("A watch folds rescans asked for while it scans into one", "[fs][watch
 
   // While holding, a scan waits at its first entry until released, so that
   // the requests are all made while one runs. How many scans they fold into
-  // is not fixed: on_scanned is emitted just before a scan counts as done, so
+  // is not fixed: the scanned signal is emitted just before a scan counts as done, so
   // a request made then is folded too.
   auto holding = std::atomic<bool>{false};
   auto released = std::atomic<bool>{false};
@@ -1009,7 +1009,7 @@ TEST_CASE("A watch keeps going when a slot throws", "[fs][watch]")
   auto events = recorder{};
   auto thrown = std::atomic<bool>{false};
   auto watch = context_watch_t{one_root(dir.path()), manual(), source_ref{ctx}};
-  const auto throwing = arude::sigslot::scoped_connection{watch.sigs().on_changes.connect(
+  const auto throwing = arude::sigslot::scoped_connection{watch.sigs().changed.connect(
     [&thrown]([[maybe_unused]] const std::span<const change> changes) -> void
     {
       if(!thrown.exchange(true))
