@@ -1,0 +1,193 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+/// arude::script::context::impl_t, the Lua state behind a context, shared by
+/// the sources in src/script and seen by nothing outside them: it names Lua's
+/// types, which no installed header may.
+///
+#pragma once
+
+#include "arude/script/context.hpp"
+#include "arude/script/context_options.hpp"
+
+#include <lauxlib.h>
+#include <lua.h>
+
+#include <chrono>
+#include <cstddef>
+#include <memory>
+#include <source_location>
+#include <string_view>
+
+namespace arude::script
+{
+
+///
+/// The Lua state behind a context, with the bookkeeping its budgets need.
+///
+/// Its address is the allocator's user data and is what the hook finds the
+/// budgets through, so it must not move once open() has run; a context holds
+/// it behind a pointer for that reason as much as for hiding Lua.
+///
+class context::impl_t final
+{
+public: // Structors / Operators
+  ///
+  /// Ctor, which only keeps the options; open() creates the state.
+  /// \param options The budgets, and what scripts are told about the host.
+  ///
+  explicit impl_t(context_options options);
+
+  ///
+  /// Closes the state.
+  ///
+  ~impl_t() noexcept;
+
+  impl_t(const impl_t&) = delete;
+  impl_t(impl_t&&) = delete;
+  auto operator=(const impl_t&) -> impl_t& = delete;
+  auto operator=(impl_t&&) -> impl_t& = delete;
+
+public: // Accessors
+  ///
+  /// \return The options the context was created with.
+  ///
+  [[nodiscard]] auto options() const -> const context_options&;
+
+  ///
+  /// \return The bytes the state holds now.
+  ///
+  [[nodiscard]] auto memory_used() const -> std::size_t;
+
+  ///
+  /// \return The state. Only valid once open() has succeeded.
+  ///
+  [[nodiscard]] auto state() -> lua_State&;
+
+public: // Methods
+  ///
+  /// Creates the state and prepares its sandbox, in protected mode so that
+  /// running out of memory on the way is an exception rather than a panic.
+  /// \param loc The caller, reported by an exception.
+  /// \throws exception_t script_error::memory if the state cannot be created
+  ///         within the memory limit.
+  ///
+  auto open(std::source_location loc) -> void;
+
+  ///
+  /// Pushes the scripts' environment: the table chunks get as their _ENV.
+  ///
+  auto push_environment() -> void;
+
+  ///
+  /// Loads a chunk of text, with the scripts' environment as its _ENV, and
+  /// leaves it on the stack as a function.
+  /// \param code The source.
+  /// \param chunk_name The name errors give it, without Lua's "=" or "@".
+  /// \param loc The caller, reported by an exception.
+  /// \throws exception_t script_error::syntax if it does not parse or is not
+  ///         text; script_error::memory if there is no memory to load it.
+  ///
+  auto load(std::string_view code, std::string_view chunk_name, std::source_location loc) -> void;
+
+  ///
+  /// Calls the function below the arguments on the stack in protected mode,
+  /// under the time limit, and leaves the results in its place.
+  /// \param arguments How many arguments are above the function.
+  /// \param results How many results to keep, or LUA_MULTRET for all.
+  /// \param loc The caller, reported by an exception.
+  /// \throws exception_t script_error::runtime with the traceback,
+  ///         script_error::memory or script_error::timeout. The function and
+  ///         its arguments are gone from the stack either way.
+  ///
+  auto call(int arguments, int results, std::source_location loc) -> void;
+
+private: // Types
+  ///
+  /// Deleter closing a Lua state.
+  ///
+  struct state_closer final
+  {
+    ///
+    /// Closes the state.
+    /// \param state The state; never null.
+    ///
+    auto operator()(lua_State* state) const noexcept -> void;
+  };
+
+private: // Lua callbacks
+  ///
+  /// The state's allocator: realloc and free, counted against the memory
+  /// limit. An allocation beyond the limit fails, which Lua raises as a memory
+  /// error; freeing and shrinking never fail, as Lua requires.
+  ///
+  static auto allocate(void* user_data, void* block, std::size_t old_size, std::size_t new_size) noexcept -> void*;
+
+  ///
+  /// The count hook, which raises "script ran too long" once a call into Lua
+  /// has passed its deadline. From then on it runs on every instruction and
+  /// raises every time, until the outermost call returns, so a script cannot
+  /// catch its way past it.
+  ///
+  static auto check_deadline(lua_State* state, lua_Debug* debug) -> void;
+
+  ///
+  /// The message handler of every protected call: adds a traceback to the
+  /// error, turning an error object that is not a string into one.
+  ///
+  static auto add_traceback(lua_State* state) -> int;
+
+  ///
+  /// setmetatable() as scripts see it: Lua's own, refusing a metatable with a
+  /// __gc field. Lua runs finalizers with hooks switched off, so the time limit
+  /// could not stop one that never returns, and Lua marks a table for
+  /// finalization only if __gc is there when setmetatable() is called, so
+  /// refusing it here is enough. Its upvalue is Lua's own setmetatable.
+  ///
+  static auto set_metatable_without_finalizer(lua_State* state) -> int;
+
+  ///
+  /// Prepares the sandbox; run in protected mode by open(). Its one argument
+  /// is the impl_t, as light userdata.
+  ///
+  static auto prepare_sandbox(lua_State* state) -> int;
+
+  ///
+  /// load() as scripts see it: text only, and running in the scripts'
+  /// environment unless given another. Its upvalues are Lua's own load and
+  /// that environment.
+  ///
+  static auto load_text_only(lua_State* state) -> int;
+
+private: // Methods
+  ///
+  /// Marks a call into Lua as begun, starting the deadline if it is the
+  /// outermost.
+  ///
+  auto enter() -> void;
+
+  ///
+  /// Marks a call into Lua as ended.
+  /// \return Whether the deadline had passed during it.
+  ///
+  auto leave() -> bool;
+
+private: // Variables
+  context_options options_;
+  std::size_t used_ = 0;
+  int depth_ = 0;
+  bool timed_out_ = false;
+  std::chrono::steady_clock::time_point deadline_;
+  int environment_ = LUA_NOREF;
+
+  // Last, so that it is destroyed first: closing the state runs finalizers,
+  // which the hook and the allocator count against the members above.
+  std::unique_ptr<lua_State, state_closer> state_;
+};
+
+} // namespace arude::script

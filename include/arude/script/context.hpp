@@ -1,0 +1,125 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+#pragma once
+
+#include "arude/pimpl_owner.hpp"
+#include "arude/script/context_options.hpp"
+
+#include <cstddef>
+#include <memory>
+#include <source_location>
+#include <string_view>
+
+namespace arude::script
+{
+
+///
+/// One Lua state, sandboxed, with the budgets its options set.
+///
+/// Scripts run in an environment of their own, which falls back to the
+/// state's globals for reading and keeps what they write. What they can reach
+/// is cut down to what is safe for code nobody has vetted:
+///
+/// - Libraries: the base functions, coroutine, string, table, math and utf8,
+///   and an os reduced to time, clock and date. There is no io, debug or
+///   package, no dofile, loadfile or collectgarbage, and no string.dump.
+/// - load() accepts text only, never precompiled chunks, since crafted bytecode
+///   can break Lua's memory safety. A chunk it loads runs in the scripts'
+///   environment unless it is given another.
+/// - setmetatable() refuses a metatable with a __gc field. Lua runs finalizers
+///   with its debug hooks off, so the time limit could not stop one that never
+///   returns.
+///
+/// \code{.cpp}
+/// auto lua = arude::script::context::create();
+/// lua.run("greeting = 'hello'", "setup");
+/// \endcode
+///
+/// Lua itself is compiled into libarude, as C++, and nothing of it is visible
+/// in this header. Not thread-safe: a context, like the Lua state inside it,
+/// is used from one thread at a time.
+///
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions): the copy members come deleted from arude::noncopyable.
+class context final : private pimpl_owner<context>
+{
+public: // Typedefs
+  ///
+  /// The implementation, defined in src/script; incomplete everywhere else.
+  ///
+  class impl_t;
+
+public: // Structors / Operators
+  ///
+  /// Closes the state.
+  ///
+  ~context();
+
+  ///
+  /// Takes over other's state; other may then only be destroyed or assigned
+  /// to.
+  /// \param other The context to move from.
+  ///
+  context(context&& other) noexcept;
+
+  ///
+  /// Closes this state and takes over other's.
+  /// \param other The context to move from.
+  /// \return This context.
+  ///
+  auto operator=(context&& other) noexcept -> context&;
+
+public: // Factories
+  ///
+  /// Creates a state and prepares its sandbox.
+  /// \param options The budgets, and what scripts are told about the host.
+  /// \param loc The caller, reported by an exception.
+  /// \return The context, ready to run scripts.
+  /// \throws exception_t script_error::memory if the state cannot be created
+  ///         within options.memory_limit.
+  ///
+  [[nodiscard]] static auto
+  create(context_options options = {}, std::source_location loc = std::source_location::current()) -> context;
+
+public: // Accessors
+  ///
+  /// Returns the options the context was created with.
+  /// \return The options.
+  ///
+  [[nodiscard]] auto options() const -> const context_options&;
+
+  ///
+  /// Returns the memory the state holds now.
+  /// \return Bytes allocated, everything the state holds included.
+  ///
+  [[nodiscard]] auto memory_used() const -> std::size_t;
+
+public: // Methods
+  ///
+  /// Runs a chunk of Lua source in the scripts' environment.
+  /// \param code The source; text only.
+  /// \param chunk_name The name errors and tracebacks give the chunk.
+  /// \param loc The caller, reported by an exception.
+  /// \throws exception_t script_error::syntax if the chunk does not parse;
+  ///         script_error::runtime if it raises an error, with the traceback;
+  ///         script_error::memory or script_error::timeout if it runs over
+  ///         its budget.
+  ///
+  auto
+  run(std::string_view code, std::string_view chunk_name, std::source_location loc = std::source_location::current())
+    -> void;
+
+private: // Structors
+  ///
+  /// Takes over a prepared state.
+  /// \param impl The state.
+  ///
+  explicit context(std::unique_ptr<impl_t> impl);
+};
+
+} // namespace arude::script

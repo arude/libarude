@@ -40,6 +40,13 @@
   #include "arude/config.hpp"
 #endif // #if !(defined ARUDE_NO_CONFIG)
 
+// Scripting is included unless the build has declined it, as with the
+// configuration support: ARUDE_NO_SCRIPT is what the build defines to say that
+// Lua was not built.
+#if !(defined ARUDE_NO_SCRIPT)
+  #include "arude/script.hpp"
+#endif // #if !(defined ARUDE_NO_SCRIPT)
+
 // The SQLite wrapper is opt-in, so the guard goes the other way round:
 // ARUDE_ENABLE_SQLITE is what the build defines to say it was built.
 #if (defined ARUDE_ENABLE_SQLITE)

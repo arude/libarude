@@ -165,13 +165,21 @@ README says so, as it does for reflect-cpp.
     `collectgarbage` are absent unless a permission grants them.
   - `load` accepts text only (mode `"t"`). Lua bytecode can be crafted to
     break memory safety, so it is never loaded.
+  - `setmetatable` refuses a metatable with a `__gc` field. Lua runs
+    finalizers with its debug hooks switched off, so the time limit could
+    never stop one that does not return, and Lua only marks a table for
+    finalization if `__gc` is there when `setmetatable` is called.
   - `require` resolves inside the addon's own files, through the `addon:`
     mount of the virtual file system (4.7).
 - **Budgets:**
   - *Memory:* the allocator counts bytes per addon and refuses allocations
     over the cap.
   - *CPU:* a count hook checks a deadline for each entry into Lua and raises
-    "script ran too long".
+    "script ran too long". From then on it runs on every instruction, so a
+    script that catches the error with `pcall` unwinds anyway instead of
+    looping forever around it. A pattern match inside `string.find` and its
+    kin runs in C without VM instructions, so a pathological pattern is the
+    main thing the hook cannot interrupt.
   - *Reporting:* both are reported per addon.
 - **Strict globals (optional):** Lua 5.5's `global` declarations can make
   undeclared globals a compile error. A manifest flag could turn that on per

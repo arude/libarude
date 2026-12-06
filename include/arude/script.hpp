@@ -1,0 +1,42 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+#pragma once
+
+///
+/// Umbrella header for libarude's Lua scripting.
+///
+/// Include this one rather than the headers below. There unless the library
+/// was built with ARUDE_NO_SCRIPT, which the build then defines for its
+/// consumers as well. An arude::script::context is one sandboxed Lua state:
+///
+/// ```cpp
+/// auto lua = arude::script::context::create();
+/// lua.run("greeting = 'hello'", "setup");
+/// ```
+///
+/// Lua 5.5 is compiled into libarude, as C++, and is not visible in a header.
+/// Every error arrives as an arude::script::exception_t carrying a
+/// script_error. The design, and what is still to come, is in
+/// docs/script-plan.md.
+///
+
+// IWYU pragma: begin_exports
+#include "arude/script/context.hpp"
+#include "arude/script/context_options.hpp"
+#include "arude/script/script_error.hpp"
+// IWYU pragma: end_exports
+
+///
+/// Lua scripting, sandboxed: contexts, the base library every script gets,
+/// and, as the framework grows, bindings, signals and addons.
+///
+namespace arude::script
+{
+
+}

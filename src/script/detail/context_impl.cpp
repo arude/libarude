@@ -1,0 +1,360 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+#include "script/detail/context_impl.hpp"
+
+#include "arude/script/context.hpp"
+#include "arude/script/context_options.hpp"
+#include "arude/script/script_error.hpp"
+
+#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdlib>
+#include <memory>
+#include <source_location>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace arude::script
+{
+namespace
+{
+
+// How many VM instructions run between two looks at the deadline: rarely
+// enough to cost next to nothing, often enough that a script is stopped well
+// within a millisecond of it.
+inline constexpr auto deadline_check_interval = 1000;
+
+// The libraries scripts get. io, debug and package, which brings require, are
+// left out altogether; os is opened only to be cut down to what is harmless.
+inline constexpr auto sandbox_libraries = static_cast<int>(
+  unsigned{LUA_GLIBK} |
+  unsigned{LUA_COLIBK} |
+  unsigned{LUA_MATHLIBK} |
+  unsigned{LUA_OSLIBK} |
+  unsigned{LUA_STRLIBK} |
+  unsigned{LUA_TABLIBK} |
+  unsigned{LUA_UTF8LIBK});
+
+///
+/// \param state The state.
+/// \param index Where the error object is.
+/// \return The error as text; Lua's own errors are always strings.
+///
+auto error_text(lua_State& state, const int index) -> std::string
+{
+  const auto* const text = lua_tostring(&state, index);
+  return text == nullptr ? std::string{"(error object is not a string)"} : std::string{text};
+}
+
+///
+/// \param status What lua_pcall() returned, other than LUA_OK.
+/// \param timed_out Whether the call ran past its deadline.
+/// \return The error to report.
+///
+auto error_of(const int status, const bool timed_out) -> script_error
+{
+  if(status == LUA_ERRMEM)
+  {
+    return script_error::memory;
+  }
+  return timed_out ? script_error::timeout : script_error::runtime;
+}
+
+} // namespace
+
+///
+///
+context::impl_t::impl_t(context_options options)
+  : options_{std::move(options)}
+{
+}
+
+///
+///
+context::impl_t::~impl_t() noexcept = default;
+
+///
+///
+auto context::impl_t::options() const -> const context_options&
+{
+  return options_;
+}
+
+///
+///
+auto context::impl_t::memory_used() const -> std::size_t
+{
+  return used_;
+}
+
+///
+///
+auto context::impl_t::state() -> lua_State&
+{
+  return *state_;
+}
+
+///
+///
+auto context::impl_t::open(const std::source_location loc) -> void
+{
+  state_.reset(lua_newstate(&allocate, this, luaL_makeseed(nullptr)));
+  if(!state_)
+  {
+    throw exception_t{"cannot create a Lua state within the memory limit", script_error::memory, loc};
+  }
+  if(options_.time_limit != std::chrono::milliseconds::zero())
+  {
+    lua_sethook(state_.get(), &check_deadline, LUA_MASKCOUNT, deadline_check_interval);
+  }
+  lua_pushcfunction(state_.get(), &prepare_sandbox);
+  lua_pushlightuserdata(state_.get(), this);
+  call(1, 0, loc);
+}
+
+///
+///
+auto context::impl_t::push_environment() -> void
+{
+  lua_rawgeti(state_.get(), LUA_REGISTRYINDEX, environment_);
+}
+
+///
+///
+auto context::impl_t::load(
+  const std::string_view code, const std::string_view chunk_name, const std::source_location loc) -> void
+{
+  auto* const state = state_.get();
+  const auto name = std::string{"="}.append(chunk_name);
+  if(const auto status = luaL_loadbufferx(state, code.data(), code.size(), name.c_str(), "t"); status != LUA_OK)
+  {
+    auto message = error_text(*state, -1);
+    lua_pop(state, 1);
+    throw exception_t{std::move(message), status == LUA_ERRMEM ? script_error::memory : script_error::syntax, loc};
+  }
+  // A main chunk's first upvalue is always its _ENV.
+  push_environment();
+  lua_setupvalue(state, -2, 1);
+}
+
+///
+///
+auto context::impl_t::call(const int arguments, const int results, const std::source_location loc) -> void
+{
+  auto* const state = state_.get();
+  const auto handler = lua_gettop(state) - arguments;
+  lua_pushcfunction(state, &add_traceback);
+  lua_insert(state, handler);
+  enter();
+  const auto status = lua_pcall(state, arguments, results, handler);
+  const auto timed_out = leave();
+  if(status == LUA_OK)
+  {
+    lua_remove(state, handler);
+    return;
+  }
+  auto message = error_text(*state, -1);
+  lua_settop(state, handler - 1);
+  throw exception_t{std::move(message), error_of(status, timed_out), loc};
+}
+
+///
+///
+auto context::impl_t::state_closer::operator()(lua_State* const state) const noexcept -> void
+{
+  lua_close(state);
+}
+
+///
+///
+auto context::impl_t::allocate(
+  void* const user_data, void* const block, const std::size_t old_size, const std::size_t new_size) noexcept -> void*
+{
+  auto& self = *static_cast<impl_t*>(user_data);
+  // For a new block, Lua passes the kind of object in old_size, not a size.
+  const auto held = block == nullptr ? std::size_t{0} : old_size;
+  if(new_size == 0)
+  {
+    std::free(block); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): Lua's allocator contract
+                      // is realloc's and free's.
+    self.used_ -= held;
+    return nullptr;
+  }
+  const auto limit = self.options_.memory_limit;
+  if(new_size > held && limit != 0 && self.used_ - held + new_size > limit)
+  {
+    return nullptr;
+  }
+  auto* const resized =
+    std::realloc(block, new_size); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): as above.
+  if(resized != nullptr)
+  {
+    self.used_ = self.used_ - held + new_size;
+  }
+  return resized;
+}
+
+///
+///
+auto context::impl_t::check_deadline(lua_State* const state, [[maybe_unused]] lua_Debug* const debug) -> void
+{
+  auto* user_data = static_cast<void*>(nullptr);
+  lua_getallocf(state, &user_data);
+  auto& self = *static_cast<impl_t*>(user_data);
+  if(self.depth_ == 0 || std::chrono::steady_clock::now() < self.deadline_)
+  {
+    return;
+  }
+  // From here on the hook runs on every instruction, on this thread and on
+  // the main one, which is what a coroutine's error returns to. A script that
+  // catches the error with pcall cannot then run a single instruction outside
+  // the pcall before the error is raised again, so it unwinds level by level
+  // to the outermost call. Checking only every so often, the error would land
+  // inside the inner pcall time after time and a loop around it would never
+  // end. A coroutine the error is raised in cannot survive it, since every
+  // instruction it runs raises again, so only the main thread is still alive
+  // to be set back, which leave() does.
+  self.timed_out_ = true;
+  lua_sethook(state, &check_deadline, LUA_MASKCOUNT, 1);
+  lua_sethook(self.state_.get(), &check_deadline, LUA_MASKCOUNT, 1);
+  lua_pushstring(state, "script ran too long");
+  lua_error(state);
+}
+
+///
+///
+auto context::impl_t::add_traceback(lua_State* const state) -> int
+{
+  luaL_traceback(state, state, luaL_tolstring(state, 1, nullptr), 1);
+  return 1;
+}
+
+///
+///
+auto context::impl_t::set_metatable_without_finalizer(lua_State* const state) -> int
+{
+  lua_settop(state, 2);
+  lua_pushstring(state, "__gc");
+  const auto finalizer = lua_type(state, 2) == LUA_TTABLE && lua_rawget(state, 2) != LUA_TNIL;
+  if(finalizer)
+  {
+    lua_pushstring(state, "__gc is not available to scripts");
+    return lua_error(state);
+  }
+  lua_settop(state, 2);
+  lua_pushvalue(state, lua_upvalueindex(1));
+  lua_insert(state, 1);
+  lua_call(state, 2, 1);
+  return 1;
+}
+
+///
+///
+auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
+{
+  auto& self = *static_cast<impl_t*>(lua_touserdata(state, 1));
+  luaL_openselectedlibs(state, sandbox_libraries, 0);
+
+  // Each of these reaches the file system or the collector, which scripts
+  // have no business with.
+  for(const auto* const name : {"dofile", "loadfile", "collectgarbage"})
+  {
+    lua_pushnil(state);
+    lua_setglobal(state, name);
+  }
+
+  // Bytecode is never loaded, so there is nothing to make it for.
+  lua_getglobal(state, "string");
+  lua_pushnil(state);
+  lua_setfield(state, -2, "dump");
+  lua_pop(state, 1);
+
+  // os, cut down to telling the time.
+  lua_getglobal(state, "os");
+  lua_createtable(state, 0, 3);
+  for(const auto* const name : {"clock", "date", "time"})
+  {
+    lua_getfield(state, -2, name);
+    lua_setfield(state, -2, name);
+  }
+  lua_setglobal(state, "os");
+  lua_pop(state, 1);
+
+  // The scripts' environment: reads fall back to the globals, writes stay in
+  // the environment.
+  lua_createtable(state, 0, 0);
+  lua_createtable(state, 0, 1);
+  lua_pushglobaltable(state);
+  lua_setfield(state, -2, "__index");
+  lua_setmetatable(state, -2);
+  self.environment_ = luaL_ref(state, LUA_REGISTRYINDEX);
+
+  lua_getglobal(state, "setmetatable");
+  lua_pushcclosure(state, &set_metatable_without_finalizer, 1);
+  lua_setglobal(state, "setmetatable");
+
+  lua_getglobal(state, "load");
+  self.push_environment();
+  lua_pushcclosure(state, &load_text_only, 2);
+  lua_setglobal(state, "load");
+  return 0;
+}
+
+///
+///
+auto context::impl_t::load_text_only(lua_State* const state) -> int
+{
+  // load(chunk, chunkname, mode, env). Lua treats an env given as nil as given,
+  // and so does this.
+  const auto environment_given = lua_gettop(state) >= 4;
+  lua_settop(state, 4);
+  lua_pushstring(state, "t");
+  lua_replace(state, 3);
+  if(!environment_given)
+  {
+    lua_pushvalue(state, lua_upvalueindex(2));
+    lua_replace(state, 4);
+  }
+  lua_pushvalue(state, lua_upvalueindex(1));
+  lua_insert(state, 1);
+  lua_call(state, 4, LUA_MULTRET);
+  return lua_gettop(state);
+}
+
+///
+///
+auto context::impl_t::enter() -> void
+{
+  if(depth_ == 0)
+  {
+    deadline_ = std::chrono::steady_clock::now() + options_.time_limit;
+  }
+  ++depth_;
+}
+
+///
+///
+auto context::impl_t::leave() -> bool
+{
+  const auto timed_out = timed_out_;
+  --depth_;
+  if(depth_ == 0 && timed_out_)
+  {
+    timed_out_ = false;
+    lua_sethook(state_.get(), &check_deadline, LUA_MASKCOUNT, deadline_check_interval);
+  }
+  return timed_out;
+}
+
+} // namespace arude::script

@@ -395,10 +395,8 @@ if(NOT ARUDE_NO_SCRIPT)
     DOWNLOAD_ONLY YES)
 
   # SYSTEM for the same reason as Lua's headers; it also hides LuaBridge3's
-  # deprecated std::is_trivial at C++26.
-  #
-  # Neither target is linked into the library yet: nothing in libarude uses
-  # them. The first phase of the framework links them in.
+  # deprecated std::is_trivial at C++26. Linked into the library privately,
+  # below, where the library's link dependencies are.
   add_library(${PROJECT_NAME}_script_luabridge INTERFACE)
   target_include_directories(${PROJECT_NAME}_script_luabridge SYSTEM INTERFACE "${LuaBridge3_SOURCE_DIR}/Source")
   target_link_libraries(${PROJECT_NAME}_script_luabridge INTERFACE ${PROJECT_NAME}_script_lua)
@@ -463,6 +461,12 @@ file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c
 # compile, and nothing would call it.
 if(ARUDE_NO_CONFIG)
   list(FILTER sources EXCLUDE REGEX "/src/config/")
+endif()
+
+# src/script includes Lua's headers, which are not fetched when scripting was
+# declined.
+if(ARUDE_NO_SCRIPT)
+  list(FILTER sources EXCLUDE REGEX "/src/script/")
 endif()
 
 # src/sqlite likewise includes SQLiteCpp, which is only fetched on request.
@@ -582,6 +586,18 @@ endif()
 # utf8/cpp17.h, rather than utf8.h: that only includes the others, and
 # misc-include-cleaner rejects it as unused.
 target_link_libraries(${PROJECT_NAME} PUBLIC utf8cpp::utf8cpp)
+
+# PRIVATE: Lua is compiled into libarude behind src/script, and no header of
+# arude/script/ includes it or LuaBridge3. CMake still links the Lua library
+# into a consumer of the static library, as a link-only dependency.
+#
+# The definition goes the same way round as the option, as ARUDE_NO_CONFIG's
+# does: defined only when scripting was declined.
+if(ARUDE_NO_SCRIPT)
+  target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_NO_SCRIPT)
+else()
+  target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_script_luabridge)
+endif()
 
 # PRIVATE: SQLiteCpp, and the SQLite it brings, are behind src/sqlite, and no
 # header of arude/sqlite/ includes either. CMake still links them into a
