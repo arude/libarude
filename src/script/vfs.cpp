@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace arude::script
 {
@@ -93,9 +94,10 @@ auto is_valid_part(const std::string_view part) -> bool
 
 ///
 /// \param path A virtual path.
+/// \param top Whether a mount's name with ":/" alone, its top, is valid.
 /// \return Its mount and relative path, or nothing if it breaks the rules.
 ///
-auto split(const std::string_view path) -> std::optional<split_path>
+auto split(const std::string_view path, const bool top = false) -> std::optional<split_path>
 {
   const auto at = path.find(mount_separator);
   if(at == std::string_view::npos)
@@ -105,9 +107,13 @@ auto split(const std::string_view path) -> std::optional<split_path>
   const auto parts = split_path{.mount = path.substr(0, at), .relative = path.substr(at + mount_separator.size())};
   // An empty path would split into no parts at all, so nothing below would
   // refuse it.
-  if(!vfs::is_valid_mount_name(parts.mount) || parts.relative.empty())
+  if(!vfs::is_valid_mount_name(parts.mount) || (parts.relative.empty() && !top))
   {
     return std::nullopt;
+  }
+  if(parts.relative.empty())
+  {
+    return parts;
   }
   for(const auto part : parts.relative | std::views::split('/'))
   {
@@ -162,6 +168,26 @@ auto vfs::is_mounted(const std::string_view name) const -> bool
 
 ///
 ///
+auto vfs::backend(const std::string_view name) const -> std::shared_ptr<const vfs_backend>
+{
+  const auto found = mounts_.find(name);
+  return found == mounts_.end() ? nullptr : found->second;
+}
+
+///
+///
+auto vfs::mount_names() const -> std::vector<std::string>
+{
+  auto names = std::vector<std::string>{};
+  for(const auto& name : mounts_ | std::views::keys)
+  {
+    names.push_back(name);
+  }
+  return names;
+}
+
+///
+///
 auto vfs::allows(const std::string_view path, const access mode) const -> bool
 {
   const auto parts = split(path);
@@ -178,17 +204,52 @@ auto vfs::allows(const std::string_view path, const access mode) const -> bool
 auto vfs::read(const std::string_view path, const std::source_location loc) const
   -> std::expected<std::string, script_error>
 {
-  const auto parts = split(path);
-  if(!parts)
+  const auto [backend, relative] = locate(path, false, loc);
+  return backend.read(relative);
+}
+
+///
+///
+auto vfs::list(const std::string_view path, const std::source_location loc) const
+  -> std::expected<std::vector<vfs_entry>, script_error>
+{
+  const auto [backend, relative] = locate(path, true, loc);
+  return backend.list(relative);
+}
+
+///
+///
+auto vfs::info(const std::string_view path, const std::source_location loc) const
+  -> std::expected<vfs_info, script_error>
+{
+  const auto [backend, relative] = locate(path, true, loc);
+  return backend.info(relative);
+}
+
+///
+///
+auto vfs::write(
+  const std::string_view path, const std::string_view data, const write_mode mode, const std::source_location loc) const
+  -> std::expected<void, script_error>
+{
+  const auto [backend, relative] = locate(path, false, loc);
+  if(!backend.is_writable())
   {
-    throw exception_t{std::format("'{}' is not a valid virtual path", path), script_error::invalid_path, loc};
+    return std::unexpected{script_error::read_only};
   }
-  const auto found = mounts_.find(parts->mount);
-  if(found == mounts_.end())
+  return backend.write(relative, data, mode);
+}
+
+///
+///
+auto vfs::remove(const std::string_view path, const std::source_location loc) const -> std::expected<void, script_error>
+{
+  const auto [backend, relative] = locate(path, false, loc);
+  if(!backend.is_writable())
   {
-    throw exception_t{std::format("'{}' names no mount", path), script_error::invalid_path, loc};
+    return std::unexpected{script_error::read_only};
   }
-  return found->second->read(parts->relative);
+  return backend.remove(relative);
 }
 
 ///
@@ -207,6 +268,24 @@ auto vfs::is_valid_mount_name(const std::string_view name) -> bool
          lower(name.front()) &&
          std::ranges::all_of(
            name, [&](const char c) -> bool { return lower(c) || (c >= '0' && c <= '9') || c == '_'; });
+}
+
+///
+///
+auto vfs::locate(const std::string_view path, const bool top, const std::source_location loc) const
+  -> std::pair<const vfs_backend&, std::string_view>
+{
+  const auto parts = split(path, top);
+  if(!parts)
+  {
+    throw exception_t{std::format("'{}' is not a valid virtual path", path), script_error::invalid_path, loc};
+  }
+  const auto found = mounts_.find(parts->mount);
+  if(found == mounts_.end())
+  {
+    throw exception_t{std::format("'{}' names no mount", path), script_error::invalid_path, loc};
+  }
+  return {*found->second, parts->relative};
 }
 
 } // namespace arude::script

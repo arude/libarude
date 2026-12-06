@@ -85,7 +85,22 @@ enum class script_error : std::uint8_t
   /// What was asked for is taken already: a context has an addon manager,
   /// or an addon manager has been started.
   ///
-  in_use
+  in_use,
+
+  ///
+  /// A path names a mount scripts may only read.
+  ///
+  read_only,
+
+  ///
+  /// A write would take a mount past its quota.
+  ///
+  over_quota,
+
+  ///
+  /// A file is too large to be read or written at once, on the core thread.
+  ///
+  too_large
 };
 
 ///

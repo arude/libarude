@@ -20,6 +20,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -233,6 +234,91 @@ SCENARIO("A folder backend lists folders", "[script][vfs]")
   }
 }
 
+SCENARIO("A writable folder backend writes, adds to and removes files", "[script][vfs]")
+{
+  GIVEN("a vfs with a writable folder that does not exist yet, and a read-only one")
+  {
+    const auto folder = test_helpers::temp_directory{"vfs_writes"};
+    auto files = arude::script::vfs{};
+    files.mount(
+      "data",
+      std::make_shared<arude::script::folder_backend>(
+        folder.path() / "data", arude::script::folder_access::read_write));
+    files.mount("addon", std::make_shared<arude::script::folder_backend>(folder.path()));
+
+    THEN("a file written is made with its folders, replaced whole, and added to")
+    {
+      REQUIRE(files.write("data:/notes/today.txt", "first").has_value());
+      REQUIRE(files.read("data:/notes/today.txt").value() == "first");
+      REQUIRE(files.write("data:/notes/today.txt", "second").has_value());
+      REQUIRE(files.write("data:/notes/today.txt", " and third", arude::script::write_mode::append).has_value());
+      REQUIRE(files.read("data:/notes/today.txt").value() == "second and third");
+      REQUIRE(files.write("data:/log.txt", "a", arude::script::write_mode::append).has_value());
+      REQUIRE(
+        files.list("data:/").value() == std::vector<arude::script::vfs_entry>{
+                                          {.name = "log.txt", .directory = false},
+                                          {  .name = "notes",  .directory = true},
+      });
+    }
+
+    THEN("info says what is there")
+    {
+      REQUIRE(files.write("data:/notes/today.txt", "12345").has_value());
+      const auto file = files.info("data:/notes/today.txt").value();
+      REQUIRE(file.size == 5);
+      REQUIRE_FALSE(file.directory);
+      REQUIRE(file.modified > std::chrono::system_clock::now() - std::chrono::hours{1});
+      REQUIRE(files.info("data:/notes").value().directory);
+      REQUIRE(files.info("data:/").value().directory);
+      REQUIRE(files.info("data:/missing").error() == arude::script::script_error::not_found);
+    }
+
+    THEN("a name differing only in case, or a folder or file in the way, is refused")
+    {
+      REQUIRE(files.write("data:/notes/today.txt", "x").has_value());
+      REQUIRE(files.write("data:/Notes/other.txt", "x").error() == arude::script::script_error::invalid_path);
+      REQUIRE(files.write("data:/notes/TODAY.txt", "x").error() == arude::script::script_error::invalid_path);
+      REQUIRE(files.write("data:/notes", "x").error() == arude::script::script_error::invalid_path);
+      REQUIRE(files.write("data:/notes/today.txt/inner", "x").error() == arude::script::script_error::invalid_path);
+    }
+
+    THEN("files and empty folders are removed, and a folder with files in it is not")
+    {
+      REQUIRE(files.write("data:/notes/today.txt", "x").has_value());
+      REQUIRE(files.remove("data:/notes").error() == arude::script::script_error::invalid_path);
+      REQUIRE(files.remove("data:/notes/today.txt").has_value());
+      REQUIRE(files.remove("data:/notes").has_value());
+      REQUIRE(files.remove("data:/notes").error() == arude::script::script_error::not_found);
+      REQUIRE(files.list("data:/").value().empty());
+    }
+
+    THEN("a read-only mount refuses writes, and a path breaking the rules throws")
+    {
+      REQUIRE(files.write("addon:/x.txt", "x").error() == arude::script::script_error::read_only);
+      REQUIRE(files.remove("addon:/x.txt").error() == arude::script::script_error::read_only);
+      REQUIRE_THROWS_AS(std::ignore = files.write("data:/", "x"), arude::script::exception_t);
+      REQUIRE_THROWS_AS(std::ignore = files.list("nowhere:/"), arude::script::exception_t);
+      REQUIRE(files.backend("data") != nullptr);
+      REQUIRE(files.backend("nowhere") == nullptr);
+      REQUIRE(files.mount_names() == std::vector<std::string>{"addon", "data"});
+    }
+  }
+
+  GIVEN("a read-only folder backend used directly")
+  {
+    const auto folder = test_helpers::temp_directory{"vfs_read_only"};
+    const auto backend = arude::script::folder_backend{folder.path()};
+
+    THEN("it refuses to write or remove")
+    {
+      REQUIRE(
+        backend.write("x.txt", "x", arude::script::write_mode::replace).error() ==
+        arude::script::script_error::read_only);
+      REQUIRE(backend.remove("x.txt").error() == arude::script::script_error::read_only);
+    }
+  }
+}
+
 #if !(defined _WIN32)
 
 SCENARIO("A folder backend will not follow symbolic links or read what it may not", "[script][vfs]")
@@ -262,6 +348,20 @@ SCENARIO("A folder backend will not follow symbolic links or read what it may no
                                       {.name = "locked.txt", .directory = false}
       });
       REQUIRE(backend.list("linked_dir").error() == arude::script::script_error::not_found);
+    }
+
+    THEN("a writable backend will not write or remove through a link")
+    {
+      const auto writable = arude::script::folder_backend{folder.path(), arude::script::folder_access::read_write};
+      REQUIRE(
+        writable.write("link.txt", "x", arude::script::write_mode::replace).error() ==
+        arude::script::script_error::invalid_path);
+      REQUIRE(
+        writable.write("linked_dir/new.txt", "x", arude::script::write_mode::replace).error() ==
+        arude::script::script_error::invalid_path);
+      REQUIRE(writable.remove("link.txt").error() == arude::script::script_error::not_found);
+      REQUIRE(writable.info("link.txt").error() == arude::script::script_error::not_found);
+      REQUIRE(std::filesystem::exists(outside.path() / "secret.txt"));
     }
 
     THEN("a file that cannot be opened is an I/O error")

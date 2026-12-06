@@ -54,6 +54,34 @@ auto subfolder_backend::do_is_writable() const -> bool
 
 ///
 ///
+auto subfolder_backend::do_info(const std::string_view relative) const -> std::expected<vfs_info, script_error>
+{
+  return parent_->info(in_parent(relative));
+}
+
+///
+///
+auto subfolder_backend::do_write(
+  const std::string_view relative, const std::string_view data, const write_mode mode) const
+  -> std::expected<void, script_error>
+{
+  return parent_->write(in_parent(relative), data, mode);
+}
+
+///
+///
+auto subfolder_backend::do_remove(const std::string_view relative) const -> std::expected<void, script_error>
+{
+  // The folder itself is the mount's top, which is never removed.
+  if(relative.empty())
+  {
+    return std::unexpected{script_error::not_found};
+  }
+  return parent_->remove(in_parent(relative));
+}
+
+///
+///
 auto subfolder_backend::in_parent(const std::string_view relative) const -> std::string
 {
   return relative.empty() ? folder_ : std::format("{}/{}", folder_, relative);

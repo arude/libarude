@@ -52,6 +52,22 @@ private: // Virtuals
   ///
   [[nodiscard]] auto do_is_writable() const -> bool override;
 
+  ///
+  /// \copydoc vfs_backend::do_info
+  ///
+  [[nodiscard]] auto do_info(std::string_view relative) const -> std::expected<vfs_info, script_error> override;
+
+  ///
+  /// \copydoc vfs_backend::do_write
+  ///
+  [[nodiscard]] auto do_write(std::string_view relative, std::string_view data, write_mode mode) const
+    -> std::expected<void, script_error> override;
+
+  ///
+  /// \copydoc vfs_backend::do_remove
+  ///
+  [[nodiscard]] auto do_remove(std::string_view relative) const -> std::expected<void, script_error> override;
+
 private: // Methods
   ///
   /// \param relative A path inside the folder; empty for the folder.

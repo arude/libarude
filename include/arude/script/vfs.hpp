@@ -19,6 +19,8 @@
 #include <source_location>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace arude::script
 {
@@ -92,6 +94,17 @@ public: // Methods
   [[nodiscard]] auto is_mounted(std::string_view name) const -> bool;
 
   ///
+  /// \param name A mount's name.
+  /// \return Its backend, or null if there is no such mount.
+  ///
+  [[nodiscard]] auto backend(std::string_view name) const -> std::shared_ptr<const vfs_backend>;
+
+  ///
+  /// \return The names of the mounts, in order.
+  ///
+  [[nodiscard]] auto mount_names() const -> std::vector<std::string>;
+
+  ///
   /// Says whether a path may be used as asked: whether it keeps the rules,
   /// names a mount, and, to be written, a mount whose backend can be written.
   /// Whether a file is there is not looked at.
@@ -116,6 +129,53 @@ public: // Methods
     -> std::expected<std::string, script_error>;
 
   ///
+  /// Lists a folder, as vfs_backend::list() does.
+  /// \param path A virtual path; a mount's name with ":/" alone lists its
+  ///        top.
+  /// \param loc The caller, reported by an exception.
+  /// \return The entries, by name, or why there are none.
+  /// \throws exception_t script_error::invalid_path as read() does.
+  ///
+  [[nodiscard]] auto list(std::string_view path, std::source_location loc = std::source_location::current()) const
+    -> std::expected<std::vector<vfs_entry>, script_error>;
+
+  ///
+  /// Says what is at a path, as vfs_backend::info() does.
+  /// \param path A virtual path; a mount's name with ":/" alone is its top.
+  /// \param loc The caller, reported by an exception.
+  /// \return What is there, or why nothing is.
+  /// \throws exception_t script_error::invalid_path as read() does.
+  ///
+  [[nodiscard]] auto info(std::string_view path, std::source_location loc = std::source_location::current()) const
+    -> std::expected<vfs_info, script_error>;
+
+  ///
+  /// Writes a file, as vfs_backend::write() does.
+  /// \param path A virtual path.
+  /// \param data The bytes.
+  /// \param mode Whether to replace the file or add to it.
+  /// \param loc The caller, reported by an exception.
+  /// \return Nothing, or why not; script_error::read_only on a mount that
+  ///         cannot be written.
+  /// \throws exception_t script_error::invalid_path as read() does.
+  ///
+  [[nodiscard]] auto write(
+    std::string_view path,
+    std::string_view data,
+    write_mode mode = write_mode::replace,
+    std::source_location loc = std::source_location::current()) const -> std::expected<void, script_error>;
+
+  ///
+  /// Removes a file or an empty folder, as vfs_backend::remove() does.
+  /// \param path A virtual path.
+  /// \param loc The caller, reported by an exception.
+  /// \return Nothing, or why not.
+  /// \throws exception_t script_error::invalid_path as read() does.
+  ///
+  [[nodiscard]] auto remove(std::string_view path, std::source_location loc = std::source_location::current()) const
+    -> std::expected<void, script_error>;
+
+  ///
   /// Says whether a virtual path keeps the rules, whatever is mounted.
   /// \param path The path.
   /// \return Whether it does.
@@ -128,6 +188,19 @@ public: // Methods
   /// \return Whether it is.
   ///
   [[nodiscard]] static auto is_valid_mount_name(std::string_view name) -> bool;
+
+private: // Methods
+  ///
+  /// Finds the mount a path is on.
+  /// \param path A virtual path.
+  /// \param top Whether the mount's top, its name with ":/" alone, will do.
+  /// \param loc The caller, reported by an exception.
+  /// \return The mount's backend, and the path inside it.
+  /// \throws exception_t script_error::invalid_path if the path breaks the
+  ///         rules or names no mount.
+  ///
+  [[nodiscard]] auto locate(std::string_view path, bool top, std::source_location loc) const
+    -> std::pair<const vfs_backend&, std::string_view>;
 
 private: // Variables
   std::map<std::string, std::shared_ptr<const vfs_backend>, std::less<>> mounts_;

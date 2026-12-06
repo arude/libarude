@@ -10,6 +10,8 @@
 
 #include "arude/script/script_error.hpp"
 
+#include <chrono>
+#include <cstdint>
 #include <expected>
 #include <string>
 #include <string_view>
@@ -33,13 +35,34 @@ struct vfs_entry final
 };
 
 ///
+/// What vfs_backend::info() says about a file or folder.
+///
+struct vfs_info final
+{
+  std::uint64_t size = 0;                         ///< In bytes; 0 for a folder.
+  bool directory = false;                         ///< Whether it is a folder rather than a file.
+  std::chrono::system_clock::time_point modified; ///< When it was last written.
+};
+
+///
+/// How vfs_backend::write() treats a file that is there.
+///
+enum class write_mode : std::uint8_t
+{
+  replace, ///< Replaced as a whole, so a reader sees the old file or the new, never half of one.
+  append   ///< Added to at the end.
+};
+
+///
 /// Where the files behind one mount of an arude::script::vfs come from: a
 /// folder, and later Qt resources or a zip package.
 ///
 /// A backend is handed paths the vfs has already checked: relative, with "/"
 /// between the parts, and free of "..", empty parts and anything a file system
 /// could take differently on another platform. A backend deriving from this
-/// implements do_read(), and do_is_writable() if it can be written.
+/// implements do_read(), do_list() and do_info(), and do_is_writable(),
+/// do_write() and do_remove() if it can be written. Writing changes what the
+/// backend serves, not the backend, so the writing members are const too.
 ///
 class vfs_backend
 {
@@ -99,6 +122,38 @@ public: // Methods
   ///
   [[nodiscard]] auto is_writable() const -> bool;
 
+  ///
+  /// Says what is at a path.
+  /// \param relative The path inside the mount, already checked by the vfs;
+  ///        empty for the mount's own top.
+  /// \return What is there; script_error::not_found if there is nothing a
+  ///         script may reach, script_error::io_error if it could not be read.
+  ///
+  [[nodiscard]] auto info(std::string_view relative) const -> std::expected<vfs_info, script_error>;
+
+  ///
+  /// Writes a file, making the folders it is in.
+  /// \param relative The path inside the mount, already checked by the vfs.
+  /// \param data The bytes.
+  /// \param mode Whether to replace the file or add to it.
+  /// \return Nothing; script_error::read_only if the mount cannot be
+  ///         written, script_error::invalid_path if a folder or a name
+  ///         differing only in case is in the way, script_error::over_quota
+  ///         if the mount has no room, script_error::io_error if it failed.
+  ///
+  [[nodiscard]] auto write(std::string_view relative, std::string_view data, write_mode mode) const
+    -> std::expected<void, script_error>;
+
+  ///
+  /// Removes a file, or a folder that is empty.
+  /// \param relative The path inside the mount, already checked by the vfs.
+  /// \return Nothing; script_error::read_only if the mount cannot be
+  ///         written, script_error::not_found if nothing is there,
+  ///         script_error::invalid_path for a folder that is not empty,
+  ///         script_error::io_error if it failed.
+  ///
+  [[nodiscard]] auto remove(std::string_view relative) const -> std::expected<void, script_error>;
+
 protected: // Structors
   ///
   /// Default ctor, for the deriving class. Declared because the deleted copy
@@ -128,6 +183,31 @@ private: // Virtuals
   /// \return Whether it may be written.
   ///
   [[nodiscard]] virtual auto do_is_writable() const -> bool { return {}; }
+
+  ///
+  /// Says what is at a path; see info().
+  /// \param relative The path inside the mount.
+  /// \return What is there, or why nothing is.
+  ///
+  [[nodiscard]] virtual auto do_info(std::string_view relative) const -> std::expected<vfs_info, script_error> = 0;
+
+  ///
+  /// Writes a file; see write(). A backend that cannot be written refuses.
+  /// \param relative The path inside the mount.
+  /// \param data The bytes.
+  /// \param mode Whether to replace the file or add to it.
+  /// \return Nothing, or why not.
+  ///
+  [[nodiscard]] virtual auto do_write(std::string_view relative, std::string_view data, write_mode mode) const
+    -> std::expected<void, script_error>;
+
+  ///
+  /// Removes a file or an empty folder; see remove(). A backend that cannot
+  /// be written refuses.
+  /// \param relative The path inside the mount.
+  /// \return Nothing, or why not.
+  ///
+  [[nodiscard]] virtual auto do_remove(std::string_view relative) const -> std::expected<void, script_error>;
 };
 
 ///
@@ -137,8 +217,6 @@ inline auto vfs_backend::read(const std::string_view relative) const -> std::exp
   return do_read(relative);
 }
 
-///
-///
 ///
 ///
 inline auto vfs_backend::list(const std::string_view relative) const
@@ -152,6 +230,47 @@ inline auto vfs_backend::list(const std::string_view relative) const
 inline auto vfs_backend::is_writable() const -> bool
 {
   return do_is_writable();
+}
+
+///
+///
+inline auto vfs_backend::info(const std::string_view relative) const -> std::expected<vfs_info, script_error>
+{
+  return do_info(relative);
+}
+
+///
+///
+inline auto
+vfs_backend::write(const std::string_view relative, const std::string_view data, const write_mode mode) const
+  -> std::expected<void, script_error>
+{
+  return do_write(relative, data, mode);
+}
+
+///
+///
+inline auto vfs_backend::remove(const std::string_view relative) const -> std::expected<void, script_error>
+{
+  return do_remove(relative);
+}
+
+///
+///
+inline auto vfs_backend::do_write(
+  [[maybe_unused]] const std::string_view relative,
+  [[maybe_unused]] const std::string_view data,
+  [[maybe_unused]] const write_mode mode) const -> std::expected<void, script_error>
+{
+  return std::unexpected{script_error::read_only};
+}
+
+///
+///
+inline auto vfs_backend::do_remove([[maybe_unused]] const std::string_view relative) const
+  -> std::expected<void, script_error>
+{
+  return std::unexpected{script_error::read_only};
 }
 
 } // namespace arude::script
