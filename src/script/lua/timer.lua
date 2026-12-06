@@ -9,10 +9,10 @@
 --- arude.timer: functions called once after a delay, or again and again at an interval.
 ---
 
--- The C++ side passes, through the prelude, the set of read-only tables,
--- Lua's traceback, the function that reports a failure, the context's clock
--- in seconds, and the scheduler arude.tasks shares.
-local frozen, traceback, report, now, schedule = ...
+-- The C++ side passes, through the prelude, the set of read-only tables, the
+-- function that reports a failure, the context's clock in seconds, the
+-- scheduler arude.tasks shares, and the ledger.
+local frozen, report, now, schedule, ledger = ...
 
 local M = {}
 
@@ -41,6 +41,7 @@ function timer_methods.cancel(timer)
   if not state then
     error("not a timer; call methods with ':', as in timer:cancel()", 2)
   end
+  ledger.forget(state.ledger_entry)
   if state.entry then
     state.entry.cancelled = true
     state.entry = nil
@@ -57,7 +58,11 @@ local function start(what, seconds, fn, interval)
     error(what .. " calls a function, not " .. type(fn), 3)
   end
   local timer = setmetatable({}, timer_meta)
-  local state = {}
+  -- It runs as the addon that started it, which owns it until it stops.
+  local state = { owner = ledger.owner() }
+  state.ledger_entry = ledger.record(function()
+    timer_methods.cancel(timer)
+  end)
   timer_state[timer] = state
   frozen[timer] = true
   local function run(due)
@@ -73,8 +78,10 @@ local function start(what, seconds, fn, interval)
       state.entry = schedule(next_due, function()
         run(next_due)
       end)
+    else
+      ledger.forget(state.ledger_entry)
     end
-    local ok, err = xpcall(fn, traceback)
+    local ok, err = ledger.xpcall_as(state.owner, fn)
     if not ok then
       report("A timer", err)
     end

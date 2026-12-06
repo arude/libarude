@@ -9,11 +9,11 @@
 --- arude.signals: signals scripts connect callbacks to, and create for each other.
 ---
 
--- The C++ side passes the set of read-only tables, Lua's traceback for
--- xpcall, the function that reports a failure, and the one that
--- notes the use of a deprecated signal. It gets create() and deprecate() back,
+-- The C++ side passes the set of read-only tables, the function that reports
+-- a failure, the one that notes the use of a deprecated signal, and the
+-- ledger, which also calls the callbacks. It gets create() and deprecate() back,
 -- through the prelude, for the signals it binds.
-local frozen, traceback, report, note_deprecated = ...
+local frozen, report, note_deprecated, ledger = ...
 
 local M = {}
 
@@ -55,6 +55,7 @@ function connection_methods.disconnect(connection)
     error("not a connection; call methods with ':', as in conn:disconnect()", 2)
   end
   state.slot.connected = false
+  ledger.forget(state.slot.entry)
 end
 
 local signal_methods = {}
@@ -78,7 +79,11 @@ local function add(signal, callback, once)
   if state.deprecated then
     note_deprecated(state.name)
   end
-  local slot = { callback = callback, connected = true, once = once }
+  -- A callback runs as the addon that connected it, and goes when it does.
+  local slot = { callback = callback, connected = true, once = once, owner = ledger.owner() }
+  slot.entry = ledger.record(function()
+    slot.connected = false
+  end)
   -- Disconnected slots are dropped here, so a signal connected and
   -- disconnected over and over does not grow.
   local slots = {}
@@ -130,8 +135,9 @@ local function deliver(state, before, after, ...)
     if slot.connected then
       if slot.once then
         slot.connected = false
+        ledger.forget(slot.entry)
       end
-      local ok, result = xpcall(slot.callback, traceback, ...)
+      local ok, result = ledger.xpcall_as(slot.owner, slot.callback, ...)
       if not ok then
         report("A callback of " .. state.name, result)
       elseif after then

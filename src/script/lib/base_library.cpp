@@ -39,12 +39,15 @@ auto register_base_library(lua_State& state, const context_options& options) -> 
   register_tasks(state);
 
   // The prelude adds the other embedded files, the parts written in Lua; their
-  // descriptors come from the annotations in their source.
+  // descriptors come from the annotations in their source. A file whose
+  // comment does not name it as a module of arude is internal, as the prelude
+  // and the ledger are, and scripts never see it.
   for(const auto& chunk : embedded_chunks())
   {
-    if(chunk.name != "prelude")
+    const auto path = std::format("arude.{}", chunk.name);
+    if(chunk.source.contains(std::format("\n--- {}: ", path)))
     {
-      describe_lua_module(registry_of(state), std::format("arude.{}", chunk.name), chunk.source);
+      describe_lua_module(registry_of(state), path, chunk.source);
     }
   }
 }

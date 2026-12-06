@@ -10,13 +10,14 @@
 ---
 
 -- The C++ side passes, through the prelude, the set of read-only tables,
--- Lua's traceback, and the function that reports a failure.
-local frozen, traceback, report = ...
+-- the function that reports a failure, and the ledger.
+local frozen, report, ledger = ...
 
 local M = {}
 
 -- The chains, by table and then by name. A chain holds the function it
--- replaced, the function standing in for it, and its hooks of each kind.
+-- replaced, the function standing in for it, and its hooks of each kind,
+-- each kept as an entry of its function and the addon that added it.
 -- The lists are never changed in place, only replaced, so a call that is
 -- running keeps the hooks it started with.
 local chains = setmetatable({}, { __mode = "k" })
@@ -56,33 +57,35 @@ local function with(list, entry)
   return copy
 end
 
--- Calls a pre- or post-hook; one that fails is reported, and the call goes on.
-local function run_aside(chain, fn, ...)
-  local ok, err = xpcall(fn, traceback, ...)
+-- Calls a pre- or post-hook as the addon that added it; one that fails is
+-- reported, and the call goes on.
+local function run_aside(chain, entry, ...)
+  local ok, err = ledger.xpcall_as(entry.owner, entry.fn, ...)
   if not ok then
     report("A hook on " .. chain.name, err)
   end
 end
 
 -- Calls the wrappers from the last added inwards, each given the next as
--- super, and the original function inside them all.
+-- super, and the original function inside them all. A wrapper stands in for
+-- the function, so it runs as whoever called it.
 local function call_wrapped(chain, wraps, index, ...)
   if index == 0 then
     return chain.original(...)
   end
-  return wraps[index](function(...)
+  return wraps[index].fn(function(...)
     return call_wrapped(chain, wraps, index - 1, ...)
   end, ...)
 end
 
 local function dispatch(chain, ...)
   local pres, wraps, posts = chain.pres, chain.wraps, chain.posts
-  for _, fn in ipairs(pres) do
-    run_aside(chain, fn, ...)
+  for _, entry in ipairs(pres) do
+    run_aside(chain, entry, ...)
   end
   local results = table.pack(call_wrapped(chain, wraps, #wraps, ...))
-  for _, fn in ipairs(posts) do
-    run_aside(chain, fn, ...)
+  for _, entry in ipairs(posts) do
+    run_aside(chain, entry, ...)
   end
   return table.unpack(results, 1, results.n)
 end
@@ -128,9 +131,14 @@ local function add(what, kind, target, name, fn)
   if type(fn) ~= "function" then
     error(what .. " takes a function as the hook, not " .. type(fn), 2)
   end
-  chain[kind] = with(chain[kind], fn)
+  local entry = { fn = fn, owner = ledger.owner() }
+  chain[kind] = with(chain[kind], entry)
   local hook = setmetatable({}, hook_meta)
-  hook_state[hook] = { chain = chain, target = target, kind = kind, fn = fn }
+  local state = { chain = chain, target = target, kind = kind, entry = entry }
+  state.ledger_entry = ledger.record(function()
+    hook_methods.remove(hook)
+  end)
+  hook_state[hook] = state
   frozen[hook] = true
   return hook
 end
@@ -147,7 +155,8 @@ function hook_methods.remove(hook)
     return
   end
   state.chain = nil
-  chain[state.kind] = without(chain[state.kind], state.fn)
+  ledger.forget(state.ledger_entry)
+  chain[state.kind] = without(chain[state.kind], state.entry)
   if #chain.pres + #chain.wraps + #chain.posts == 0 and state.target[chain.name] == chain.dispatcher then
     state.target[chain.name] = chain.original
     chains[state.target][chain.name] = nil

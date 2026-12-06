@@ -10,11 +10,11 @@
 ---
 
 -- The C++ side passes the set of read-only tables, Lua's traceback, the
--- function that reports a failure, and the context's clock in seconds. It gets
--- the scheduler back, through the prelude: run_next() and next_due() for
--- context::run_due() and next_due(), schedule() for arude.timer, and
--- create_operation() for what C++ hands scripts to await.
-local frozen, traceback, report, now = ...
+-- function that reports a failure, the context's clock in seconds, and the
+-- ledger. It gets the scheduler back, through the prelude: run_next() and
+-- next_due() for context::run_due() and next_due(), schedule() for
+-- arude.timer, and create_operation() for what C++ hands scripts to await.
+local frozen, traceback, report, now, ledger = ...
 
 local M = {}
 
@@ -136,12 +136,15 @@ local function resume(state, ...)
   end
   -- The body runs under xpcall inside the coroutine, so a failure carries the
   -- task's own traceback; anything failing outside it is reported as it is.
-  local resumed, ok, err = coroutine.resume(state.co, wake, ...)
+  -- It runs as the addon that spawned it.
+  local resumed, ok, err = ledger.call_as(state.owner, coroutine.resume, state.co, wake, ...)
   if not resumed then
     state.status = "failed"
+    ledger.forget(state.ledger_entry)
     report("A task", ok)
   elseif coroutine.status(state.co) == "dead" then
     state.status = ok and "done" or "failed"
+    ledger.forget(state.ledger_entry)
     if not ok then
       report("A task", err)
     end
@@ -183,6 +186,7 @@ function task_methods.cancel(task)
     return
   end
   state.status = "cancelled"
+  ledger.forget(state.ledger_entry)
   if state.entry then
     state.entry.cancelled = true
   end
@@ -206,7 +210,10 @@ function M.spawn(fn, ...)
     return xpcall(fn, traceback, ...)
   end)
   local task = setmetatable({}, task_meta)
-  local state = { co = co, status = "running" }
+  local state = { co = co, status = "running", owner = ledger.owner() }
+  state.ledger_entry = ledger.record(function()
+    task_methods.cancel(task)
+  end)
   task_state[task] = state
   task_of_coroutine[co] = state
   frozen[task] = true

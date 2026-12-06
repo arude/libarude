@@ -296,7 +296,53 @@ auto context::impl_t::leave() -> bool
     timed_out_ = false;
     lua_sethook(state_.get(), &check_deadline, LUA_MASKCOUNT, deadline_check_interval);
   }
+  if(depth_ == 0)
+  {
+    clear_owner();
+  }
   return timed_out;
+}
+
+///
+///
+auto context::impl_t::owner() -> std::string
+{
+  auto* const state = state_.get();
+  if(owner_box_ == LUA_NOREF || lua_checkstack(state, 2) == 0)
+  {
+    return {};
+  }
+  lua_rawgeti(state, LUA_REGISTRYINDEX, owner_box_);
+  lua_rawgeti(state, -1, 1);
+  auto size = std::size_t{0};
+  const auto* const text = lua_type(state, -1) == LUA_TSTRING ? lua_tolstring(state, -1, &size) : nullptr;
+  auto id = text == nullptr ? std::string{} : std::string{text, size};
+  lua_pop(state, 2);
+  return id;
+}
+
+///
+///
+auto context::impl_t::clear_owner() noexcept -> void
+{
+  // Setting a field that exists to nil allocates nothing, so nothing here can
+  // raise; this runs as calls return, outside protected mode.
+  auto* const state = state_.get();
+  if(owner_box_ == LUA_NOREF || lua_checkstack(state, 2) == 0)
+  {
+    return;
+  }
+  lua_rawgeti(state, LUA_REGISTRYINDEX, owner_box_);
+  lua_pushnil(state);
+  lua_rawseti(state, -2, 1);
+  lua_pop(state, 1);
+}
+
+///
+///
+auto context::impl_t::push_owner_box() -> void
+{
+  lua_rawgeti(state_.get(), LUA_REGISTRYINDEX, owner_box_);
 }
 
 ///
@@ -556,6 +602,10 @@ auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
   lua_setmetatable(state, -2);
   self.environment_ = luaL_ref(state, LUA_REGISTRYINDEX);
 
+  // Created with its slot, so setting the owner never allocates.
+  lua_createtable(state, 1, 0);
+  self.owner_box_ = luaL_ref(state, LUA_REGISTRYINDEX);
+
   lua_getglobal(state, "setmetatable");
   lua_pushcclosure(state, &set_metatable_without_finalizer, 1);
   lua_setglobal(state, "setmetatable");
@@ -594,6 +644,8 @@ auto context::impl_t::run_prelude(lua_State* const state) -> int
   detail::push_module_values(*state, -1);
   lua_remove(state, -2);
   detail::push_internal_table(*state);
+  self.push_owner_box();
+  lua_setfield(state, -2, "owner_box");
   lua_call(state, 5, 0);
   lua_pop(state, 1);
   return 0;

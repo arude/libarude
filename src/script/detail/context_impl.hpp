@@ -28,6 +28,7 @@
 #include <functional>
 #include <memory>
 #include <source_location>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -128,6 +129,24 @@ public: // Methods
   /// \return Whether the deadline had passed during it.
   ///
   auto leave() -> bool;
+
+  ///
+  /// Returns the owner: the id of the addon whose code is running.
+  /// \return It, or empty while the host's own scripts run, or none.
+  ///
+  [[nodiscard]] auto owner() -> std::string;
+
+  ///
+  /// Clears the owner, as every outermost call into Lua does as it returns.
+  /// Lua sets it, around the calls it makes into an addon's code.
+  ///
+  auto clear_owner() noexcept -> void;
+
+  ///
+  /// Pushes the table whose first field is the owner, which the prelude
+  /// hands the ledger.
+  ///
+  auto push_owner_box() -> void;
 
   ///
   /// Reports a script failure the context isolated: logs it on the channel
@@ -303,6 +322,7 @@ private: // Variables
   bool timed_out_ = false;
   std::chrono::steady_clock::time_point deadline_;
   int environment_ = LUA_NOREF;
+  int owner_box_ = LUA_NOREF;
   detail::mailbox_sptr_t mailbox_;
   failure_handler_t failure_handler_;
   std::vector<sigslot::scoped_connection> connections_;
