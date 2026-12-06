@@ -15,7 +15,6 @@
 #include <cstddef>
 #include <iterator>
 #include <span>
-#include <type_traits>
 
 namespace arude::net
 {
@@ -68,7 +67,6 @@ public: // Structors
   /// \param buffers Any buffer sequence whose buffers convert to Buffer.
   ///
   template<typename BufferSequence>
-    requires(!std::same_as<std::remove_cvref_t<BufferSequence>, buffer_list>)
   explicit buffer_list(const BufferSequence& buffers);
 
 public: // Methods
@@ -117,8 +115,7 @@ private: // Variables
 ///
 template<typename Buffer>
   requires std::same_as<Buffer, asio::const_buffer> || std::same_as<Buffer, asio::mutable_buffer>
-                                                     template<typename BufferSequence>
-             requires(!std::same_as<std::remove_cvref_t<BufferSequence>, buffer_list<Buffer>>)
+template<typename BufferSequence>
 buffer_list<Buffer>::buffer_list(const BufferSequence& buffers)
 {
   const auto last = asio::buffer_sequence_end(buffers);
