@@ -1422,6 +1422,31 @@ or above 95% and lands with its README section.
   function, called by another addon, works with the caller's files.
 - **Streaming and `_async` reads** wait for a later step; 1 MiB a call
   covers settings, histories and logs.
+- **Commands are implemented once, by their own addon.** An addon may only
+  implement a command its manifest declares, and only once while it is
+  loaded; unloading forgets the implementation. `invoke(command)` takes no
+  arguments yet; the RPC pull request can add them. It loads an addon that
+  is resolved and waits to be asked for, but not one shut down or failed,
+  whose menus are no longer offered.
+- **Contributions are offered by addons resolved or initialised,** read
+  through `contributions()` when `state_changed` fires, rather than through
+  a signal of their own such as the `command_added` the engine section
+  names.
+- **Settings live on the addon handle,** as `addon.settings.<key>`, read-only,
+  and `addon.sigs.settings_changed`, so a setting's key can never shadow the
+  signal. The host changes them through `addon_manager::setting()`, which
+  checks type and range and refuses with `script_error::invalid_value`; an
+  integer is taken for a number. They are stored per addon in the same form
+  as saved variables, read for every addon at start, so the settings page
+  shows them before an addon loaded on demand runs. A stored value that no
+  longer fits, after an update changed the schema, falls back to the
+  default and is logged.
+- **Contributions are checked across addons at start.** A menu entry or
+  keybinding may name its own commands or a hard dependency's, which is
+  then certain to be there; a menu entry or panel must name a slot the host
+  lists, if it lists any. An addon failing either check fails with its
+  dependents. Keys bound twice are the host's to settle, since the user may
+  rebind them anyway.
 
 ## 8. Risks
 
