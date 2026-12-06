@@ -79,6 +79,14 @@ module;
   #include "arude/sqlite.hpp"
 #endif // #if (defined ARUDE_ENABLE_SQLITE)
 
+// The networking, guarded as arude/arude.hpp guards it. It brings
+// Asio's headers into the fragment, which a module consumer of com_io's
+// asynchronous operations needs, since they are templates instantiated in the
+// consumer's own translation unit.
+#if !(defined ARUDE_NO_NET)
+  #include "arude/net.hpp"
+#endif // #if !(defined ARUDE_NO_NET)
+
 // Named directly by the bitwise operator re-exports below, rather than reached
 // through arude/enum.hpp.
 #include <magic_enum/magic_enum_bitwise.hpp>
@@ -381,3 +389,59 @@ using ::arude::sqlite::detail::sqlite_errors_formatter_t;
 } // namespace arude::sqlite::detail
 
 #endif // #if (defined ARUDE_ENABLE_SQLITE)
+
+#if !(defined ARUDE_NO_NET)
+
+///
+/// The networking interface, re-exported.
+/// Everything arude/net.hpp offers, under the same guard. The wire format in
+/// arude::net::detail stays out: it is the implementation, and only its tests use it.
+///
+export namespace arude::net
+{
+
+using ::arude::net::blocking_device;
+using ::arude::net::bridge_direction;
+using ::arude::net::bridge_flow;
+using ::arude::net::bridge_stats;
+using ::arude::net::bridged_pair;
+using ::arude::net::buffer_list;
+using ::arude::net::channel_c;
+using ::arude::net::channel_config;
+using ::arude::net::channel_count;
+using ::arude::net::channel_policy;
+using ::arude::net::channel_t;
+using ::arude::net::close_info;
+using ::arude::net::close_mode;
+using ::arude::net::close_reason;
+using ::arude::net::com_bridge;
+using ::arude::net::com_bridge_config;
+using ::arude::net::com_bridge_signals;
+using ::arude::net::com_host;
+using ::arude::net::com_host_config;
+using ::arude::net::com_host_signals;
+using ::arude::net::com_io;
+using ::arude::net::com_prot;
+using ::arude::net::com_prot_config;
+using ::arude::net::com_prot_signals;
+using ::arude::net::com_role;
+using ::arude::net::com_state;
+using ::arude::net::com_stats;
+using ::arude::net::drop_reason;
+using ::arude::net::dropped_message;
+using ::arude::net::link_impairment;
+using ::arude::net::max_message_id;
+using ::arude::net::memory_io;
+using ::arude::net::message_id_c;
+using ::arude::net::message_id_t;
+using ::arude::net::received_message;
+using ::arude::net::send_options;
+using ::arude::net::socket_io;
+using ::arude::net::threaded_io;
+using ::arude::net::threaded_io_config;
+using ::arude::net::to_channel;
+using ::arude::net::to_message_id;
+
+} // namespace arude::net
+
+#endif // #if !(defined ARUDE_NO_NET)

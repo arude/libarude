@@ -45,6 +45,12 @@
 #if (defined ARUDE_ENABLE_SQLITE)
   #include "arude/sqlite.hpp"
 #endif // #if (defined ARUDE_ENABLE_SQLITE)
+
+// The networking is optional as the configuration support is: ARUDE_NO_NET
+// declines it.
+#if !(defined ARUDE_NO_NET)
+  #include "arude/net.hpp"
+#endif // #if !(defined ARUDE_NO_NET)
 // IWYU pragma: end_exports
 
 ///

@@ -268,6 +268,55 @@ media.start();
   A directory that cannot be read is reported through `on_scan_error`, and
   what was beneath it is kept as it was.
 
+## Networking
+
+`arude/net.hpp` carries messages between two programs over standalone Asio, in
+two layers. [docs/com_prot.md](docs/com_prot.md) specifies the protocol.
+
+```cpp
+namespace an = arude::net;
+
+// A client: connect, handle replies, send a request that must not run late.
+auto client = an::com_prot{context.get_executor()};
+client.on_message(msg::reply, [](an::received_message m) -> void { use(m.body); });
+client.connect(an::socket_io::connect_tcp(context.get_executor(), "controller", "7000"));
+client.send(msg::move, encode(target), {.channel = 0, .ttl = std::chrono::seconds{2}});
+
+// A service: every accepted socket, TCP or local, goes to the host.
+auto host = an::com_host{context.get_executor()};
+std::ignore = host.sigs().on_session_opened.connect(
+  [](const std::shared_ptr<an::com_prot>& session) -> void { install_handlers(*session); });
+host.accept(std::make_unique<an::socket_io>(std::move(accepted_socket)));
+```
+
+- **Transports.** `com_io` is a byte stream to one peer, with a blocking half
+  for a one-shot tool and an asynchronous half for a service, both meeting
+  Asio's stream requirements. `socket_io` covers TCP and local sockets as one
+  type; `memory_io` links two components in one process, and is what the tests
+  run over. `threaded_io` carries a device whose library only blocks, a USB
+  pipe through libusb or an FTDI chip through D2XX, as
+  [docs/blocking_device.md](docs/blocking_device.md) describes.
+- **Testing and simulation.** `com_bridge` forwards between two transports,
+  and per direction adds latency, jitter, a line rate, fragmentation or bit
+  errors, holds the bytes as a stalled link would, or drops them as a pulled
+  cable would. `com_bridge::make_pair()` gives two in-memory ends with a bridge
+  between them; between two sockets it is a proxy that watches the traffic.
+- **Messages.** An id names the handler, and one of eight channels the
+  priority: a large transfer on a low channel never holds up a command on a
+  high one. A message may carry a deadline, so a command delayed by an outage
+  is dropped rather than run late. A channel may keep only the newest message
+  of each id.
+- **Sessions.** Keepalives find a silent peer in a few seconds. With resume,
+  a lost link suspends the session: the client reconnects within a grace
+  period, both sides replay what was not acknowledged, and nothing is lost or
+  delivered twice. `com_host` routes a reconnecting client to its session even
+  while it still looks connected, so a vanished client never leaves the host
+  "in use".
+- **Threads.** Only `threaded_io` starts threads, one per direction for its
+  device's blocking calls. Everything else runs as a strand over the executor
+  given, and handlers run one at a time on a handler executor of the caller's
+  choosing.
+
 ## Building
 
 Requires CMake 4.2 or newer, Ninja, and a C++23-capable compiler — Clang 21 is
@@ -309,10 +358,11 @@ is, so a consumer never sees their headers but cannot link a second SQLite
 beside them.
 
 Asio is the standalone release, not Boost's, and nothing of Boost is fetched.
-It is under the Boost Software License. Nothing in libarude uses it yet, so it
-is not linked into the library: it is the `libarude_net_asio` target, which
-carries its headers, `ASIO_STANDALONE`, `ASIO_NO_DEPRECATED` and the threading
-library.
+It is under the Boost Software License. It is part of the library's interface,
+like magic_enum: `arude/net/` is built on it and its headers include Asio's, so
+a consumer gets them on its include path. It comes as the `libarude_net_asio`
+target, which carries its headers, `ASIO_STANDALONE`, `ASIO_NO_DEPRECATED` and
+the threading library, and which the library links publicly.
 
 spdlog formats through `std::format`, not through fmt. Nothing of fmt is
 compiled or included, and no fmt package is fetched; the bundled copy still
@@ -393,7 +443,7 @@ speed mid-run; results will be noisy.
 | `BUILD_TESTING` | `ON` | `OFF` skips the Catch2 download and the test target |
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp, toml11, pugixml and JsonCpp downloads, and with them `arude/config.hpp` |
-| `ARUDE_NO_NET` | `OFF` | `ON` skips the standalone Asio download, its `libarude_net_asio` target and its test |
+| `ARUDE_NO_NET` | `OFF` | `ON` skips the standalone Asio download, its `libarude_net_asio` target, and with them `arude/net/` |
 | `ARUDE_ENABLE_SQLITE` | `OFF` | `ON` fetches SQLiteCpp, compiles it and the SQLite it bundles into libarude, and makes `arude/sqlite.hpp` available |
 | `ARUDE_BUILD_CONFIG_EXAMPLES` | `OFF` | `ON` builds `examples/config`: a TOML file, XML in memory, and an https:// address. The last fetches Asio and needs OpenSSL 3 installed, and is left out without it |
 | `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |
