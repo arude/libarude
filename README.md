@@ -210,6 +210,64 @@ while(query.step())
 
 SQLiteCpp and SQLite are compiled into libarude and no header includes either.
 
+## Watching directory trees
+
+`arude/fs.hpp` provides `arude::fs::watch`, which reports every entry of the
+trees it watches when it starts, and then what is created, removed, modified
+and moved.
+
+```cpp
+auto ctx = arude::exec::context{4};
+const auto roots = std::array{
+  arude::fs::scan_root{"/srv/media/movies", {"*.part", ".grab/"}},
+  arude::fs::scan_root{"/srv/media/shows", {"@eaDir", "/incoming"}},
+};
+auto media = arude::fs::watch<arude::exec::source_ref<arude::exec::context>>{
+  roots, {}, arude::exec::source_ref{ctx}};
+
+const auto connection = arude::sigslot::scoped_connection{media.sigs().on_changes.connect(
+  [](const std::span<const arude::fs::change> changes) -> void { catalogue(changes); })};
+media.start();
+```
+
+- **What it watches.** Any range of `scan_root`s, each a base directory with
+  excludes in the style of a `.gitignore` (`*.part`, `cache/`, `/incoming`,
+  `**/@eaDir`) and an optional filter. An excluded directory is not read at
+  all. A root may lie in a part another excludes, so a tree of check boxes
+  maps onto roots directly: each checked directory whose parent is not
+  checked is a root, and each unchecked directory beneath a root is one of
+  its excludes. Paths in the listing and the changes are full paths, so a
+  move from one root to another is reported as a move.
+- **How changes are found.** As git finds them in a working tree: a scan
+  reads every entry's type, size, modification time and identity (device and
+  inode, or volume and file ID on Windows) and compares them with what it
+  read before. An entry gone from one path and present at another with the
+  same identity is a move. Contents are not read, so a rewrite that keeps
+  both size and modification time goes unnoticed.
+- **When it scans.** Everything once when it starts. After that, the
+  operating system says which directories changed (inotify on Linux,
+  FSEvents on macOS, `ReadDirectoryChangesW` on Windows), and only those are
+  read again, along with anything new in them; what it says about excluded
+  parts is ignored. A full scan follows a notification that changes were
+  lost. Full scans at intervals are off by default: `recheck_interval` turns
+  them on as a safety net, and `poll_interval` for when notifications are
+  off or failing, as when inotify runs out of watches. `rescan()` scans
+  everything now; `rescan(paths)` scans only those paths, and leaves out
+  what the excludes leave out. Scans never overlap, and requests made during
+  one are folded into the next.
+- **Where the work runs.** On schedulers from an injected source, one task per
+  directory: the process-wide context by default, a `source_ref` to a context
+  or pool, or a `strand_source` to cap how many directories are read at once.
+  Parallel reads help on an SSD, a network share or a warm cache, where the
+  time goes on waiting for metadata; a spinning disk may prefer a low limit.
+- **Across runs.** `start()` takes a listing kept from an earlier run, so the
+  first scan reports what changed while nobody was watching rather than
+  everything there. `scan()` and `diff()` do the same without a watch. All of
+  it, the watch included, is exported by the `arude` module.
+- **What else is left out.** Symbolic links are reported but never followed.
+  A directory that cannot be read is reported through `on_scan_error`, and
+  what was beneath it is kept as it was.
+
 ## Building
 
 Requires CMake 4.2 or newer, Ninja, and a C++23-capable compiler — Clang 21 is

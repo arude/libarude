@@ -19,6 +19,7 @@
 #include "arude/exception.hpp"
 #include "arude/exception_report.hpp"
 #include "arude/exec.hpp"
+#include "arude/fs.hpp"
 #include "arude/function_signature.hpp"
 #include "arude/hello_world.hpp"
 #include "arude/log.hpp"

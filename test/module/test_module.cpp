@@ -17,17 +17,26 @@
 #include "test/module/header_consumer.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <stdexec/execution.hpp>
 
+#include <array>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <format>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <random>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -242,6 +251,110 @@ SCENARIO("the module exports the public interface", "[module]")
         REQUIRE(bell.sigs().rung == 1);
         STATIC_REQUIRE(std::is_base_of_v<arude::signal_owner_base, module_test::bell>);
       }
+    }
+  }
+}
+
+// stdexec is a header library this file includes; what it names is stdexec's.
+// Everything arude below has to have come through the module.
+SCENARIO("the module exports the execution support", "[module][exec]")
+{
+  GIVEN("a pool made through the import")
+  {
+    auto pool = arude::exec::thread_pool{2};
+
+    THEN("work scheduled on it runs")
+    {
+      auto work = stdexec::schedule(pool.scheduler(arude::exec::priority::low)) |
+                  stdexec::then([] noexcept -> int { return 42; });
+      const auto [value] = stdexec::sync_wait(std::move(work)).value();
+      REQUIRE(value == 42);
+    }
+
+    THEN("work scheduled through a strand on it runs")
+    {
+      auto serial = arude::exec::strand{1};
+      auto work =
+        stdexec::schedule(serial.scheduler(pool.scheduler())) | stdexec::then([] noexcept -> int { return 7; });
+      const auto [value] = stdexec::sync_wait(std::move(work)).value();
+      REQUIRE(value == 7);
+      STATIC_REQUIRE(arude::exec::scheduler_source_c<arude::exec::source_ref<arude::exec::thread_pool>>);
+    }
+  }
+}
+
+SCENARIO("the module exports the watch", "[module][fs]")
+{
+  GIVEN("a directory with one file, watched through the import")
+  {
+    // A name of its own, since test/helpers would be an include of ours.
+    auto random = std::random_device{};
+    const auto dir = std::filesystem::temp_directory_path() / std::format("arude_module_watch_{}", random());
+    std::filesystem::create_directories(dir);
+    std::filesystem::create_directories(dir / "inside");
+
+    auto ctx = arude::exec::context{2};
+    auto mutex = std::mutex{};
+    auto scanned = std::condition_variable{};
+    auto changes = std::vector<arude::fs::change>{};
+    auto done = false;
+    {
+      auto watch = arude::fs::watch<arude::exec::source_ref<arude::exec::context>>{
+        std::array{arude::fs::scan_root{dir}}, {.notify = false}, arude::exec::source_ref{ctx}};
+      const auto connection = arude::sigslot::scoped_connection{watch.sigs().on_changes.connect(
+        [&](const std::span<const arude::fs::change> found) -> void
+        {
+          const auto lock = std::scoped_lock{mutex};
+          changes.assign(found.begin(), found.end());
+          done = true;
+          scanned.notify_all();
+        })};
+      watch.start();
+
+      auto lock = std::unique_lock{mutex};
+      REQUIRE(scanned.wait_for(lock, std::chrono::seconds{10}, [&done] -> bool { return done; }));
+    }
+    std::filesystem::remove_all(dir);
+
+    THEN("the first scan lists it")
+    {
+      REQUIRE(changes.size() == 1);
+      REQUIRE(changes.front().kind == arude::fs::change_kind::existing);
+      REQUIRE(changes.front().path.filename() == "inside");
+    }
+  }
+}
+
+SCENARIO("the module exports the filesystem scanning", "[module][fs]")
+{
+  GIVEN("nothing imported but arude")
+  {
+    const auto root = arude::fs::scan_root{"no_such_directory", {"*.part"}};
+
+    THEN("a root's excludes apply")
+    {
+      REQUIRE_FALSE(root.includes("movie.mkv.part", {.type = arude::fs::entry_type::file}));
+      REQUIRE(root.includes("movie.mkv", {.type = arude::fs::entry_type::file}));
+      STATIC_REQUIRE(arude::fs::scan_roots_c<std::vector<arude::fs::scan_root>>);
+    }
+
+    THEN("a scan links, and reports a base that is not there")
+    {
+      const auto result = arude::fs::scan(root);
+      REQUIRE(result.listing.empty());
+      REQUIRE(result.errors.size() == 1);
+    }
+
+    THEN("listings compare")
+    {
+      auto after = arude::fs::listing_t{};
+      after.insert({
+        "a", arude::fs::entry{.type = arude::fs::entry_type::file, .id = {.device = 1, .index = 2}}
+      });
+      const auto changes = arude::fs::diff({}, after);
+      REQUIRE(changes.size() == 1);
+      REQUIRE(changes.front().kind == arude::fs::change_kind::created);
+      REQUIRE(arude::fs::list_existing(after).front().kind == arude::fs::change_kind::existing);
     }
   }
 }
