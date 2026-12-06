@@ -22,6 +22,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -64,7 +65,63 @@ auto read_error(const arude::script::vfs& files, const std::string_view path) ->
   return arude::script::script_error::runtime;
 }
 
+///
+/// A backend that only reads, leaving writing to vfs_backend's defaults.
+///
+class reading_backend final : public arude::script::vfs_backend
+{
+private:
+  ///
+  /// \copydoc arude::script::vfs_backend::do_read
+  ///
+  [[nodiscard]] auto do_read(std::string_view relative) const
+    -> std::expected<std::string, arude::script::script_error> override;
+
+  ///
+  /// \copydoc arude::script::vfs_backend::do_list
+  ///
+  [[nodiscard]] auto do_list([[maybe_unused]] std::string_view relative) const
+    -> std::expected<std::vector<arude::script::vfs_entry>, arude::script::script_error> override
+  {
+    return {};
+  }
+
+  ///
+  /// \copydoc arude::script::vfs_backend::do_info
+  ///
+  [[nodiscard]] auto do_info([[maybe_unused]] std::string_view relative) const
+    -> std::expected<arude::script::vfs_info, arude::script::script_error> override
+  {
+    return {};
+  }
+};
+
+///
+///
+auto reading_backend::do_read([[maybe_unused]] const std::string_view relative) const
+  -> std::expected<std::string, arude::script::script_error>
+{
+  return "read";
+}
+
 } // namespace
+
+SCENARIO("A backend that does not say it can be written is read-only", "[script][vfs]")
+{
+  GIVEN("a backend implementing only reading")
+  {
+    const auto backend = reading_backend{};
+
+    THEN("it is not writable, and refuses writes and removals")
+    {
+      REQUIRE(backend.read("x").value() == "read");
+      REQUIRE_FALSE(backend.is_writable());
+      REQUIRE(
+        backend.write("x", "y", arude::script::write_mode::append).error() == arude::script::script_error::read_only);
+      REQUIRE(backend.remove("x").error() == arude::script::script_error::read_only);
+    }
+  }
+}
 
 SCENARIO("Virtual paths keep rules that make them valid on every platform", "[script][vfs]")
 {

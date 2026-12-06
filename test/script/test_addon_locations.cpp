@@ -12,6 +12,7 @@
 #include "arude/script/addon/addon_locations.hpp"
 #include "arude/script/context_options.hpp"
 #include "arude/script/folder_backend.hpp"
+#include "arude/script/script_error.hpp"
 #include "arude/script/vfs_backend.hpp"
 #include "test/helpers/temp_directory.hpp"
 #include "test/helpers/write_text.hpp"
@@ -195,6 +196,35 @@ SCENARIO("Folders that are not usable addons are reported", "[script][addons]")
       REQUIRE(found.addons.size() == 1);
       REQUIRE(found.addons[0].manifest.name == "First");
       REQUIRE(problem_with(found, "twice") == "a second addon 'twice' was found among the bundled addons");
+    }
+  }
+}
+
+SCENARIO("An addon found in a writable location sees only its own folder of it", "[script][addons]")
+{
+  GIVEN("an addon in a location whose backend can be written")
+  {
+    const auto folder = test_helpers::temp_directory{"addons_writable"};
+    put_addon(folder.path(), "notes", "Notes");
+    const auto locations = std::vector{
+      arude::script::addon_location{
+                                    .origin = arude::script::addon_origin::development,
+                                    .files =
+          std::make_shared<arude::script::folder_backend>(folder.path(), arude::script::folder_access::read_write)}
+    };
+    const auto found = arude::script::discover_addons(locations, arude::script::application_info{});
+    REQUIRE(found.addons.size() == 1);
+    const auto& files = *found.addons.front().files;
+
+    THEN("its files are written, described and removed inside its folder, whose top cannot be removed")
+    {
+      REQUIRE(files.is_writable());
+      REQUIRE(files.write("cache/list.txt", "x", arude::script::write_mode::replace).has_value());
+      REQUIRE(std::filesystem::exists(folder.path() / "notes" / "cache" / "list.txt"));
+      REQUIRE(files.info("cache/list.txt").value().size == 1);
+      REQUIRE(files.info("").value().directory);
+      REQUIRE(files.remove("cache/list.txt").has_value());
+      REQUIRE(files.remove("").error() == arude::script::script_error::not_found);
     }
   }
 }
