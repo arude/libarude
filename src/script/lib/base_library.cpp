@@ -10,9 +10,12 @@
 
 #include "arude/script/bind.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/detail/binding.hpp"
+#include "script/lib/embedded_lua.hpp"
 
 #include <lua.h>
 
+#include <format>
 #include <source_location>
 
 namespace arude::script::detail
@@ -32,6 +35,16 @@ auto register_base_library(lua_State& state, const context_options& options) -> 
   register_time(state);
   register_traceback(state);
   register_enum(state);
+
+  // The prelude adds these, as the parts written in Lua; their descriptors
+  // come from the annotations in their source.
+  for(const auto& chunk : embedded_chunks())
+  {
+    if(chunk.name == "table" || chunk.name == "string")
+    {
+      describe_lua_module(registry_of(state), std::format("arude.{}", chunk.name), chunk.source);
+    }
+  }
 }
 
 } // namespace arude::script::detail

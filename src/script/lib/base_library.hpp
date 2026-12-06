@@ -13,10 +13,12 @@
 #pragma once
 
 #include "arude/script/context_options.hpp"
+#include "arude/script/registry.hpp"
 
 #include <lua.h>
 
 #include <string>
+#include <string_view>
 
 namespace arude::script::detail
 {
@@ -95,6 +97,19 @@ auto register_traceback(lua_State& state) -> void;
 /// \param state The state.
 ///
 auto register_enum(lua_State& state) -> void;
+
+///
+/// Records the descriptors of a part of arude written in Lua, read from the
+/// Lua Language Server annotations in its source: the module, described by
+/// the file's comment "--- <path>: ...", and each "function M.name(" with
+/// the description, ---@param and ---@return lines above it. A ---@generic
+/// type becomes any.
+/// \param bindings Where to record them.
+/// \param path The module's path, such as "arude.table".
+/// \param source The file's text.
+/// \throws exception_t script_error::invalid_path if a path is taken.
+///
+auto describe_lua_module(registry& bindings, std::string_view path, std::string_view source) -> void;
 
 ///
 /// Says where the Lua code is that called the running C function, directly

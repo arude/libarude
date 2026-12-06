@@ -368,6 +368,30 @@ SCENARIO("The base library is described in the registry", "[script][base]")
       REQUIRE(name->kind == arude::script::element_kind::value);
       REQUIRE(name->literal == R"("amps")");
     }
+
+    THEN("the parts written in Lua are described by their annotations")
+    {
+      const auto* const table = bindings.find("arude.table");
+      REQUIRE(table != nullptr);
+      REQUIRE(table->doc == "copying, comparing, merging and protecting tables.");
+
+      const auto* const deep_copy = bindings.find("arude.table.deep_copy");
+      REQUIRE(deep_copy != nullptr);
+      REQUIRE(deep_copy->doc.starts_with(
+        "Copies a value and every table it holds, keeping shared and cyclic tables "
+        "shared and cyclic in the copy."));
+      REQUIRE(deep_copy->parameters.size() == 1);
+      REQUIRE(deep_copy->parameters[0].type == "any");
+      REQUIRE(deep_copy->results == std::vector<std::string>{"any"});
+
+      const auto* const join = bindings.find("arude.string.join");
+      REQUIRE(join != nullptr);
+      REQUIRE(join->parameters.size() == 2);
+      REQUIRE(join->parameters[0].type == "any[]");
+      REQUIRE(join->parameters[1].name == "separator");
+      REQUIRE(join->parameters[1].type == "string?");
+      REQUIRE(join->results == std::vector<std::string>{"string"});
+    }
   }
 }
 
