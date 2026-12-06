@@ -94,11 +94,13 @@ struct linked_pair final
 
 ///
 ///
-linked_pair::linked_pair(const arude::net::com_prot_config& client_config, const arude::net::com_prot_config& host_config)
+linked_pair::linked_pair(
+  const arude::net::com_prot_config& client_config, const arude::net::com_prot_config& host_config)
   : client{context.get_executor(), client_config}
   , host{context.get_executor(), host_config}
-  , client_events{client, {1, 2, 3, 4}}
-  , host_events{host, {1, 2, 3, 4}}
+  // Parentheses: clang-format 23 garbles a braced list nested in braces here.
+  , client_events(client, {1, 2, 3, 4})
+  , host_events(host, {1, 2, 3, 4})
 {
 }
 

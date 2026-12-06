@@ -223,7 +223,8 @@ auto com_host_core::start_pending(std::unique_ptr<com_io> io) -> void
     io->close();
     return;
   }
-  const auto link = std::make_shared<pending_link>(pending_link{.io = std::move(io), .timer = asio::steady_timer{strand_}});
+  const auto link =
+    std::make_shared<pending_link>(pending_link{.io = std::move(io), .timer = asio::steady_timer{strand_}});
   pending_.push_back(link);
   link->timer.expires_after(config_.session.handshake_timeout);
   link->timer.async_wait(
@@ -273,11 +274,10 @@ auto com_host_core::on_hello_read(
   {
     // Hunt for a HELLO one byte at a time, past whatever came before it.
     const auto header = decode_header(buffer.subspan(begin).first<header_size>());
-    if(
-      !header ||
-      !header->control ||
-      header->id != static_cast<std::uint16_t>(control_type::hello) ||
-      header->length > buffer.size())
+    if(!header ||
+       !header->control ||
+       header->id != static_cast<std::uint16_t>(control_type::hello) ||
+       header->length > buffer.size())
     {
       ++begin;
       continue;

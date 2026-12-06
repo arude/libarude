@@ -957,10 +957,9 @@ auto com_session::queue_close() -> void
 ///
 auto com_session::check_flush_complete() -> void
 {
-  if(
-    !flushing_ ||
-    tx_acked_ != tx_frames_ ||
-    std::ranges::any_of(current_, [](const out_sptr_t& m) -> bool { return m != nullptr; }))
+  if(!flushing_ ||
+     tx_acked_ != tx_frames_ ||
+     std::ranges::any_of(current_, [](const out_sptr_t& m) -> bool { return m != nullptr; }))
   {
     return;
   }
@@ -1541,10 +1540,9 @@ auto com_session::wake_tx() -> void
 auto com_session::pump_tx() -> void
 {
   const auto current = state_.load();
-  if(
-    writing_ ||
-    !io_ ||
-    (current != com_state::handshaking && current != com_state::connected && current != com_state::closing))
+  if(writing_ ||
+     !io_ ||
+     (current != com_state::handshaking && current != com_state::connected && current != com_state::closing))
   {
     return;
   }
