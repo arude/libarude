@@ -878,8 +878,8 @@ in Node.js or Python.
 local defaults = arude.vfs.read("addon:/defaults.toml")
 arude.vfs.write("data:/history.txt", text)             -- Atomic: temporary file, then rename.
 arude.vfs.append("data:/log.txt", line)
-for _, name in ipairs(arude.vfs.list("data:/")) do end
-local info = arude.vfs.info("data:/history.txt")        -- size, modified
+for _, entry in ipairs(arude.vfs.list("data:/")) do end  -- name, directory
+local info = arude.vfs.info("data:/history.txt")        -- size, directory, modified
 local file = arude.vfs.open("data:/big.bin", "w")       -- Streaming; closed on shutdown if forgotten.
 local text = arude.tasks.await(arude.vfs.read_async("data:/big.txt"))  -- Large files, off the core thread.
 ```
@@ -1387,6 +1387,41 @@ or above 95% and lands with its README section.
   as an array and a table with string keys as an object; anything else, a
   string that is not UTF-8, and tables nested 16 deep are left out and
   logged. A file that does not parse is logged and the addon starts afresh.
+- **Files are per addon, and so is the shared `arude`.** An addon's
+  environment holds an `arude` that reads through to the shared one but for
+  `vfs`, and `_G` is the environment itself, so the shared `arude.vfs`, with
+  every mount the host made, is out of reach. `vfs.lua` is loaded again for
+  each addon over its own files, handed `error` and `type` as the prelude
+  found them, since by then scripts may have changed their environment.
+- **Permissions are asked for once,** at an addon's first load, so an
+  addon loaded on demand never prompts until it is needed, and a reload
+  keeps what was granted. A trusted addon has every permission it asks
+  for; one that is not has those the host's grant hook allows, and none
+  without a hook. `vfs.data` and `vfs.cache` give folders under the
+  folders the host names, which are absent if it names none; `vfs.<name>`
+  gives the host's mount of that name as the host made it. `addon:`,
+  `data:` and `cache:` are always the addon's own, whatever the host has by
+  those names.
+- **Quotas count bytes in files,** walking the folder the first time a
+  write needs the total and keeping count after. A write that would end
+  past the quota is refused whole; one that shrinks a file goes through,
+  so an addon over its quota, after the host lowered it, can make room.
+- **A writable folder refuses names that differ only in case** from one
+  already there, comparing ASCII letters, so a folder behaves the same on
+  every platform. A replacing write goes through a temporary file renamed
+  over the old one; an append writes in place.
+- **arude.vfs returns failures and raises mistakes.** A missing file, a
+  read-only mount, a full quota or more than 1 MiB in one call returns
+  `nil` and an error; a path that breaks the rules, or names a mount the
+  caller cannot reach, raises an error in the caller. A success returns its
+  result alone, so `print()` shows no trailing `nil`.
+- **Host functions taking a path use the caller's files.** `.path_param()`
+  checks the path against `context::calling_file_system()`, the files of
+  the addon whose code runs, which the function then reads or writes
+  through. Whose code runs is the dynamic owner, so an addon's exported
+  function, called by another addon, works with the caller's files.
+- **Streaming and `_async` reads** wait for a later step; 1 MiB a call
+  covers settings, histories and logs.
 
 ## 8. Risks
 
