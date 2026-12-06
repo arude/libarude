@@ -11,6 +11,7 @@
 #include "arude/net/com_io.hpp"
 #include "arude/net/socket_io.hpp"
 #include "test/helpers/temp_directory.hpp"
+#include "test/net/local_listener.hpp"
 
 #include <asio/buffer.hpp>
 #include <asio/error.hpp>
@@ -191,7 +192,11 @@ SCENARIO("a socket_io carries bytes over a local socket", "[net][socket_io]")
   {
     const auto directory = test_helpers::temp_directory{"socket_io"};
     const auto path = directory.file("s.sock");
-    auto acceptor = asio::local::stream_protocol::acceptor{context, path.string()};
+    auto acceptor = asio::local::stream_protocol::acceptor{context};
+    if(const auto ec = test_helpers::listen_local(acceptor, path); ec)
+    {
+      SKIP("Local sockets cannot listen here: " << ec.message());
+    }
     auto accepted = asio::local::stream_protocol::socket{context};
     acceptor.async_accept(accepted, [](std::error_code) -> void {});
 
@@ -229,7 +234,13 @@ SCENARIO("a socket_io carries bytes over a local socket", "[net][socket_io]")
   {
     auto first = asio::local::stream_protocol::socket{context};
     auto second = asio::local::stream_protocol::socket{context};
-    asio::local::connect_pair(first, second);
+    // Windows has no socketpair() for local sockets.
+    auto ec = std::error_code{};
+    asio::local::connect_pair(first, second, ec);
+    if(ec)
+    {
+      SKIP("Local socket pairs are not supported here: " << ec.message());
+    }
     auto a = arude::net::socket_io{std::move(first)};
     auto b = arude::net::socket_io{arude::net::socket_io::socket_t{std::move(second)}, "custom"};
     asio::write(a, asio::buffer(std::string{"x"}));
