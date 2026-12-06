@@ -505,10 +505,9 @@ log_tap::log_tap()
     {
       // Only the transport's own: records logged before a session started, by
       // earlier tests, are replayed when one starts.
-      if(
-        record.channel == "arude.net" &&
-        record.level == arude::log_level::error &&
-        record.message.starts_with("threaded_io: "))
+      if(record.channel == "arude.net" &&
+         record.level == arude::log_level::error &&
+         record.message.starts_with("threaded_io: "))
       {
         const auto lock = std::scoped_lock{state->mutex};
         state->messages.emplace_back(record.message);
