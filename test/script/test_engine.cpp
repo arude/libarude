@@ -16,12 +16,12 @@
 #include "arude/script/gui_dispatcher.hpp"
 #include "arude/script/script_error.hpp"
 #include "test/helpers/log_recorder.hpp"
+#include "test/script/helpers/fake_dispatcher.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
 #include <chrono>
-#include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -32,69 +32,6 @@
 
 namespace
 {
-
-///
-/// A GUI dispatcher whose GUI thread is the thread that made it, and which
-/// keeps what is posted for the test to run.
-///
-class fake_dispatcher final : public arude::script::gui_dispatcher
-{
-public:
-  ///
-  /// \return How many tasks were posted and not yet run.
-  ///
-  [[nodiscard]] auto pending() const -> std::size_t;
-
-  ///
-  /// Runs everything posted, in order.
-  ///
-  auto run_pending() -> void;
-
-private:
-  ///
-  /// \copydoc arude::script::gui_dispatcher::do_post
-  ///
-  auto do_post(arude::script::gui_task_t task) -> void override;
-
-  ///
-  /// \copydoc arude::script::gui_dispatcher::do_is_gui_thread
-  ///
-  [[nodiscard]] auto do_is_gui_thread() const -> bool override;
-
-  std::thread::id gui_thread_ = std::this_thread::get_id();
-  std::vector<arude::script::gui_task_t> tasks_;
-};
-
-///
-///
-auto fake_dispatcher::pending() const -> std::size_t
-{
-  return tasks_.size();
-}
-
-///
-///
-auto fake_dispatcher::run_pending() -> void
-{
-  for(auto& task : std::exchange(tasks_, {}))
-  {
-    task();
-  }
-}
-
-///
-///
-auto fake_dispatcher::do_post(arude::script::gui_task_t task) -> void
-{
-  tasks_.push_back(std::move(task));
-}
-
-///
-///
-auto fake_dispatcher::do_is_gui_thread() const -> bool
-{
-  return std::this_thread::get_id() == gui_thread_;
-}
 
 ///
 /// \param error What a call should fail with.
@@ -235,7 +172,7 @@ SCENARIO("The GUI thread never waits for the core thread", "[script][engine]")
 {
   GIVEN("an engine whose GUI thread is this one")
   {
-    const auto dispatcher = std::make_shared<fake_dispatcher>();
+    const auto dispatcher = std::make_shared<test_helpers::fake_dispatcher>();
     auto options = arude::script::engine_options{};
     options.gui = dispatcher;
     auto lua = arude::script::engine::start(std::move(options));
