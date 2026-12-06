@@ -84,7 +84,53 @@ auto post_and_wait(arude::script::engine& lua, std::function<std::string(arude::
   return result.get();
 }
 
+///
+/// A bundle of signals, as a component's sigs() returns.
+///
+struct player_sigs final
+{
+  arude::sigslot::sig<void(std::string)> file_loaded;
+  arude::sigslot::sig<bool(int), arude::sigslot::all_of> close_requested;
+  arude::sigslot::sig<void(int)> seek_requested;
+};
+
 } // namespace
+
+SCENARIO("A whole bundle of signals is bound at once", "[script][bound_signals]")
+{
+  GIVEN("a bundle bound whole, one of its signals bound first with an option")
+  {
+    auto sigs = player_sigs{};
+    auto lua = arude::script::context::create();
+    arude::script::module(lua, "player")
+      .signal("seek_requested", sigs.seek_requested, arude::script::emittable)
+      .signals(sigs)
+      .doc("Return false to keep the player open.");
+
+    THEN("every member is a signal under its name, and the one bound first keeps its option")
+    {
+      lua.run(
+        "player.sigs.file_loaded:connect(function(path) loaded = path end);"
+        "player.sigs.close_requested:connect(function(code) return code ~= 1 end);"
+        "assert(not pcall(player.sigs.file_loaded.emit, player.sigs.file_loaded, 'x'));"
+        "player.sigs.seek_requested:emit(3)",
+        "bundle");
+      sigs.file_loaded("song.mp3");
+      REQUIRE(lua.evaluate("loaded") == "\"song.mp3\"");
+      REQUIRE_FALSE(sigs.close_requested(1));
+      REQUIRE(sigs.close_requested(2));
+    }
+
+    THEN("the documenting calls apply to the last member")
+    {
+      REQUIRE(
+        arude::script::generate_stubs(lua.bindings())
+          .contains(
+            "---Return false to keep the player open.\n---Callbacks are called as fun(arg1: integer): "
+            "boolean.\n---@type arude.signal\nplayer.sigs.close_requested = {}\n"));
+    }
+  }
+}
 
 SCENARIO("A signal emitted on the context's thread reaches the Lua callbacks at once", "[script][bound_signals]")
 {

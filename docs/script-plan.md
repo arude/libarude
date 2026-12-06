@@ -662,11 +662,10 @@ registry, and from there into the generated LuaLS stubs, the API reference,
 and later the RPC's `describe`. `.params()` exists because C++ signatures have
 no parameter names: without it a stub can only say `fun(arg1: string)`.
 
-**Binding a whole bundle (to verify).** `.signals(player.sigs())` could bind
-every member of a bundle under its field name, read through reflect-cpp, with
-default options. Signals that need options are then bound one by one. Whether
-reflect-cpp reflects an aggregate of non-copyable `sig` members has to be
-checked first.
+**Binding a whole bundle.** `.signals(player.sigs())` binds every member of
+a bundle under its field name, read through reflect-cpp, with default
+options. A signal that needs options is bound with `.signal()` first, and the
+bundle leaves it as it is.
 
 **Signals from scripts:**
 
@@ -1328,6 +1327,10 @@ or above 95% and lands with its README section.
   hooks no longer run. Read-only tables, which is everything the host and
   arude provide, cannot be hooked: hooks are script-on-script. Which addon
   owns a hook joins in phase 4, so unloading one can remove its hooks.
+- **Whole bundles bind.** reflect-cpp reflects an aggregate of non-copyable
+  `sig` members through `rfl::to_view`, which only takes their addresses, so
+  `.signals(bundle)` needs no list of names. A member already bound as a
+  signal is skipped rather than refused, which is how one gets options.
 - **Deprecated signals** warn when a script connects to one, as a function
   warns when called.
 - **Stubs** declare a signal as `---@type arude.signal`, with the shape of its
@@ -1352,5 +1355,3 @@ or above 95% and lands with its README section.
 ## 9. Open questions
 
 1. **Owner's RPC:** deferred to the later pull request.
-2. **Binding a whole signal bundle** through reflect-cpp (4.5): verify in
-   phase 3.

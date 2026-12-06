@@ -327,7 +327,8 @@ const auto stubs = arude::script::generate_stubs(core.bindings()); // For a .lua
   path the function may use before it is called.
 - **Signals.** `.signal(name, sig)` puts an `arude::sigslot::sig` in the
   module's `sigs`, where scripts connect callbacks to it:
-  `player.sigs.file_loaded:connect(function(path) ... end)`. The callbacks
+  `player.sigs.file_loaded:connect(function(path) ... end)`.
+  `.signals(player.sigs())` binds a whole bundle under its members' names. The callbacks
   run on the context's thread with copies of the arguments. A void signal
   emitted elsewhere posts them and returns, keeping only the latest pending
   emission with `coalesce`; with `wait`, or with a result, the sender waits

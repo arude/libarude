@@ -261,6 +261,18 @@ template<template<typename...> typename Template, typename... A>
 inline constexpr bool is_specialization<Template<A...>, Template> = true;
 
 ///
+/// Says whether a type is an arude::sigslot::sig.
+///
+template<typename T>
+inline constexpr bool is_sig = false;
+
+///
+/// \see is_sig
+///
+template<typename Signature, typename Collector, sigslot::thread_policy_c ThreadPolicy>
+inline constexpr bool is_sig<sigslot::sig<Signature, Collector, ThreadPolicy>> = true;
+
+///
 /// Says whether a type is a std::array.
 ///
 template<typename T>
@@ -1061,6 +1073,29 @@ public: // Methods
   template<typename R, typename... A, typename Collector, sigslot::thread_policy_c ThreadPolicy, typename... Options>
   auto signal(std::string_view name, sigslot::sig<R(A...), Collector, ThreadPolicy>& sig, const Options&... options)
     -> module_builder&;
+
+  ///
+  /// Binds every signal of a bundle, as signal() binds one with no options,
+  /// each under its member's name:
+  ///
+  /// \code{.cpp}
+  /// arude::script::module(core, "player")
+  ///   .signal("progress", player.sigs().progress, arude::script::coalesce)
+  ///   .signals(player.sigs());
+  /// \endcode
+  ///
+  /// A member already bound as a signal is left as it is, so a signal that
+  /// needs options is bound with signal() first. The documenting calls that
+  /// follow apply to the last member bound.
+  ///
+  /// \tparam Bundle An aggregate whose members are all sigslot::sig, as a
+  ///         sigs() bundle is; its members are read through reflect-cpp.
+  /// \param bundle The bundle.
+  /// \return This builder.
+  /// \throws exception_t As signal() does.
+  ///
+  template<typename Bundle>
+  auto signals(Bundle& bundle) -> module_builder&;
 
   ///
   /// Binds a query: a void request signal scripts answer, and the signal the
@@ -2881,6 +2916,27 @@ auto module_builder<Object>::signal(
     sigslot::scoped_connection{sig.connect(
       [link = std::move(link)](const std::decay_t<A>&... arguments) -> R
       { return link_t::emit(link, arguments...); })});
+  return *this;
+}
+
+///
+///
+template<typename Object>
+template<typename Bundle>
+auto module_builder<Object>::signals(Bundle& bundle) -> module_builder&
+{
+  rfl::to_view(bundle).apply(
+    [this](const auto& field) -> void
+    {
+      using member_t = std::remove_cvref_t<decltype(*field.value())>;
+      static_assert(detail::is_sig<member_t>, "arude::script: every member of a signal bundle must be a sigslot::sig");
+      const auto name = std::string_view{field.name()};
+      if(const auto* const bound = detail::registry_of(*state_).find(std::format("{}.sigs.{}", path_, name));
+         bound == nullptr || bound->kind != element_kind::signal)
+      {
+        signal(name, *field.value());
+      }
+    });
   return *this;
 }
 
