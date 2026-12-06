@@ -1344,6 +1344,43 @@ or above 95% and lands with its README section.
   callbacks in its description, since LuaLS has no generic class to carry it.
   The module's `sigs` is documented as "The signals of" the module.
 
+### What phase 4 settled
+
+- **Discovery** takes an addon's folder name as its id, and a manifest
+  naming another id is a problem rather than a rename. A broken copy in a
+  higher location still shadows a good one below it, so editing an addon
+  never silently falls back to the original.
+- **Resolution** orders addons free to load together by id, so the order is
+  the same on every machine. Names in `load_before`, `load_after` and
+  `optional_dependencies` that are not there are passed over. A cycle fails
+  every addon in it and names them all.
+- **Ownership is dynamic, files are lexical.** Whose code is running lives
+  in an owner box the ledger reads: callbacks, pre- and post-hooks, timers
+  and tasks run as the addon that registered them, while a wrapper stands
+  in for the function it wraps and so runs as its caller. Only Lua sets the
+  owner; C++ clears it whenever an outermost call returns, so a call the
+  time limit stops cannot leave it behind. What `require` and `load` reach
+  is lexical instead: each addon's environment holds its own. What the
+  host's own scripts register has no owner and lasts as long as the context.
+- **The addon manager works on a context,** not the engine, so it is tested
+  without a thread; an engine can own one later. A context has one at most,
+  and a second is `script_error::in_use`. Its `sigs().state_changed`
+  announces every change, `failure(id)` says why an addon failed, and the
+  `discovered` state is never announced, since `start()` resolves at once.
+- **Ticks are the manager's,** in C++, apart from the context's tasks and
+  timers, so `addon:tick_rate()` takes effect at once and addons due
+  together tick in load order. The host calls both `run_due()`s. Ten
+  failing ticks in a row fail the addon.
+- **Reloading and unloading take dependents along,** following hard
+  dependencies only. A reload reads the Lua files again but not the
+  manifest. Loading an addon loads what it depends on, but does not retry a
+  dependency that failed; loading a failed addon itself does retry it.
+- **Environments** read through the frozen globals, not the host scripts'
+  environment, so an addon never sees the host's script globals. A required
+  module is handed its name and `ns`. `arude.addons.get(id)` gives an
+  initialised addon's id, name, version and `exports`, the module's
+  `exports` field as it was after `init()`, unfrozen.
+
 ## 8. Risks
 
 - **LuaBridge3 has no final release.** API changes between release candidates

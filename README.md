@@ -215,7 +215,7 @@ SQLiteCpp and SQLite are compiled into libarude and no header includes either.
 `arude/script.hpp` runs Lua 5.5 scripts in a sandbox, for applications that
 want to be extended the way games are by addons. It is built unless the
 build declines it with `-DARUDE_NO_SCRIPT=ON`. The design, and what is still
-to come (addons, a debugger), is in
+to come (the rest of the addons, a debugger), is in
 [docs/script-plan.md](docs/script-plan.md).
 
 ```cpp
@@ -248,8 +248,8 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   the libraries and the globals, with `_G` as their read-only view. What a
   script writes stays in its own environment.
 - **Base library.** The module `arude`: `log`, `inspect`, `info`, `time`,
-  `traceback`, `enum`, `table`, `string`, `signals`, `tasks`, `timer` and
-  `hooks`. `print` writes to the log on the channel `lua`. `table`,
+  `traceback`, `enum`, `table`, `string`, `signals`, `tasks`, `timer`,
+  `hooks` and `addons`. `print` writes to the log on the channel `lua`. `table`,
   `string` and the framework services are written in Lua and compiled into
   libarude as strings by `cmake/embed_lua.cmake`, so nothing is installed
   beside an application.
@@ -269,6 +269,14 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   function's place and calls on through `super`. `hook:remove()` takes one
   away, and the function is put back with the last. What the host binds is
   read-only, and cannot be hooked.
+- **Addons.** `discover_addons()` finds addons, a folder each with an
+  `addon.toml`, in bundled, user and development locations, a higher one
+  replacing a lower. An `addon_manager` puts them in load order and loads
+  each in an environment of its own: its entry file returns a module whose
+  `init()`, `tick(dt)` and `shutdown()` it calls, ticks from its
+  `run_due(now)` at each addon's own rate, and reloads or unloads one with
+  what depends on it. What an addon connected, hooked, spawned or started is
+  released when it goes, whether or not its `shutdown()` saw to it.
 - **Threads.** An engine runs its context on one thread. `post()` queues work
   from any thread; `call()` waits for a result, for at most 1000 ms by
   default, and refuses on the GUI thread the host names through a
