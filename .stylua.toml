@@ -1,0 +1,9 @@
+# Formatting of the Lua files, the counterpart of .clang-format: run
+# `stylua src/script/lua` rather than formatting by hand. Not yet checked in
+# CI.
+column_width = 120
+line_endings = "Unix"
+indent_type = "Spaces"
+indent_width = 2
+quote_style = "AutoPreferDouble"
+call_parentheses = "Always"

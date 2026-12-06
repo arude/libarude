@@ -1,0 +1,62 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+#include "script/detail/subfolder_backend.hpp"
+
+#include "arude/script/script_error.hpp"
+#include "arude/script/vfs_backend.hpp"
+
+#include <expected>
+#include <format>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace arude::script::detail
+{
+
+///
+///
+subfolder_backend::subfolder_backend(std::shared_ptr<const vfs_backend> parent, std::string folder)
+  : parent_{std::move(parent)}
+  , folder_{std::move(folder)}
+{
+}
+
+///
+///
+auto subfolder_backend::do_read(const std::string_view relative) const -> std::expected<std::string, script_error>
+{
+  return parent_->read(in_parent(relative));
+}
+
+///
+///
+auto subfolder_backend::do_list(const std::string_view relative) const
+  -> std::expected<std::vector<vfs_entry>, script_error>
+{
+  return parent_->list(in_parent(relative));
+}
+
+///
+///
+auto subfolder_backend::do_is_writable() const -> bool
+{
+  return parent_->is_writable();
+}
+
+///
+///
+auto subfolder_backend::in_parent(const std::string_view relative) const -> std::string
+{
+  return relative.empty() ? folder_ : std::format("{}/{}", folder_, relative);
+}
+
+} // namespace arude::script::detail

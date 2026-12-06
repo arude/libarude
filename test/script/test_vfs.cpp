@@ -1,0 +1,380 @@
+///
+/// \file
+/// \copyright Copyright 2026 Adrian Rudin (arude).
+/// SPDX-License-Identifier: AGPL-3.0-or-later
+///
+/// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
+/// LICENSING.md for the alternative MIT license available by arrangement.
+///
+/// arude::script::vfs, arude::script::folder_backend, and require(), which
+/// loads modules from a context's addon: mount.
+///
+
+#include "arude/script/context.hpp"
+#include "arude/script/folder_backend.hpp"
+#include "arude/script/script_error.hpp"
+#include "arude/script/vfs.hpp"
+#include "arude/script/vfs_backend.hpp"
+#include "test/helpers/temp_directory.hpp"
+#include "test/helpers/write_text.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace
+{
+
+///
+/// Writes a file, making the folders it needs.
+/// \param path The file.
+/// \param text What it holds.
+///
+auto put(const std::filesystem::path& path, const std::string_view text) -> void
+{
+  std::filesystem::create_directories(path.parent_path());
+  test_helpers::write_text(path, text);
+}
+
+///
+/// \param files A file system.
+/// \param path A virtual path.
+/// \return The error reading it throws.
+///
+auto read_error(const arude::script::vfs& files, const std::string_view path) -> arude::script::script_error
+{
+  try
+  {
+    std::ignore = files.read(path);
+  }
+  catch(const arude::script::exception_t& ex)
+  {
+    return ex.data();
+  }
+  FAIL("reading did not throw");
+  return arude::script::script_error::runtime;
+}
+
+} // namespace
+
+SCENARIO("Virtual paths keep rules that make them valid on every platform", "[script][vfs]")
+{
+  THEN("a mount, ':/' and plain parts make a valid path")
+  {
+    REQUIRE(arude::script::vfs::is_valid_path("addon:/main.lua"));
+    REQUIRE(arude::script::vfs::is_valid_path("data:/saves/slot_1.toml"));
+    REQUIRE(arude::script::vfs::is_valid_path("music2:/a b/c.d.e"));
+    REQUIRE(arude::script::vfs::is_valid_path("addon:/conway.lua"));
+  }
+
+  THEN("anything else is refused")
+  {
+    for(const auto* const path :
+        {"",
+         "main.lua",
+         "addon:",
+         "addon:/",
+         "addon:main.lua",
+         "Addon:/x",
+         "2addon:/x",
+         "add-on:/x",
+         "addon://x",
+         "addon:/a//b",
+         "addon:/a/",
+         "addon:/./x",
+         "addon:/../x",
+         "addon:/a/../x",
+         "addon:/a\\b",
+         "addon:/a:b",
+         "addon:/what?",
+         "addon:/star*",
+         "addon:/pipe|",
+         "addon:/quote\"",
+         "addon:/less<",
+         "addon:/trailing.",
+         "addon:/trailing ",
+         "addon:/tab\tin",
+         "addon:/con",
+         "addon:/CON.txt",
+         "addon:/sub/nul.lua",
+         "addon:/Lpt9",
+         "addon:/com1.x.y"})
+    {
+      INFO(path);
+      REQUIRE_FALSE(arude::script::vfs::is_valid_path(path));
+    }
+  }
+
+  THEN("mount names are lower case letters, digits and _, starting with a letter")
+  {
+    REQUIRE(arude::script::vfs::is_valid_mount_name("addon"));
+    REQUIRE(arude::script::vfs::is_valid_mount_name("my_mount2"));
+    REQUIRE_FALSE(arude::script::vfs::is_valid_mount_name(""));
+    REQUIRE_FALSE(arude::script::vfs::is_valid_mount_name("_hidden"));
+    REQUIRE_FALSE(arude::script::vfs::is_valid_mount_name("Upper"));
+  }
+}
+
+SCENARIO("A vfs reads files through the backends mounted on it", "[script][vfs]")
+{
+  GIVEN("a folder mounted as addon")
+  {
+    const auto folder = test_helpers::temp_directory{"vfs_read"};
+    put(folder.path() / "defaults.toml", "volume = 3\n");
+    put(folder.path() / "sub" / "deep.txt", "deep");
+    std::filesystem::create_directories(folder.path() / "empty_dir");
+    auto files = arude::script::vfs{};
+    files.mount("addon", std::make_unique<arude::script::folder_backend>(folder.path()));
+
+    THEN("files are read by their virtual path")
+    {
+      REQUIRE(files.is_mounted("addon"));
+      REQUIRE(files.read("addon:/defaults.toml").value() == "volume = 3\n");
+      REQUIRE(files.read("addon:/sub/deep.txt").value() == "deep");
+    }
+
+    THEN("a missing file, or a folder, is not found")
+    {
+      REQUIRE(files.read("addon:/missing.txt").error() == arude::script::script_error::not_found);
+      REQUIRE(files.read("addon:/sub/missing/x.txt").error() == arude::script::script_error::not_found);
+      REQUIRE(files.read("addon:/empty_dir").error() == arude::script::script_error::not_found);
+    }
+
+    THEN("a folder backend is read-only, so its paths may be read and not written")
+    {
+      REQUIRE_FALSE(arude::script::folder_backend{folder.path()}.is_writable());
+      REQUIRE(files.allows("addon:/defaults.toml", arude::script::access::read));
+      REQUIRE(files.allows("addon:/not/there.txt", arude::script::access::read));
+      REQUIRE_FALSE(files.allows("addon:/defaults.toml", arude::script::access::write));
+      REQUIRE_FALSE(files.allows("data:/x.txt", arude::script::access::read));
+      REQUIRE_FALSE(files.allows("addon:/../escape", arude::script::access::read));
+    }
+
+    THEN("an invalid path, or one naming no mount, is the caller's mistake")
+    {
+      REQUIRE(read_error(files, "addon:/../escape") == arude::script::script_error::invalid_path);
+      REQUIRE(read_error(files, "data:/x") == arude::script::script_error::invalid_path);
+    }
+
+    THEN("a mount name that is invalid or taken, or a missing backend, is refused")
+    {
+      REQUIRE_THROWS_AS(
+        files.mount("Addon", std::make_unique<arude::script::folder_backend>(folder.path())),
+        arude::script::exception_t);
+      REQUIRE_THROWS_AS(
+        files.mount("addon", std::make_unique<arude::script::folder_backend>(folder.path())),
+        arude::script::exception_t);
+      REQUIRE_THROWS_AS(files.mount("other", nullptr), arude::script::exception_t);
+    }
+
+    WHEN("the mount is removed")
+    {
+      const auto removed = files.unmount("addon");
+
+      THEN("it is gone, and removing it again finds nothing")
+      {
+        REQUIRE(removed);
+        REQUIRE_FALSE(files.is_mounted("addon"));
+        REQUIRE_FALSE(files.unmount("addon"));
+      }
+    }
+  }
+
+  GIVEN("a folder backend whose folder does not exist")
+  {
+    const auto backend = arude::script::folder_backend{"/does/not/exist/anywhere"};
+
+    THEN("it finds no file, and remembers its root")
+    {
+      REQUIRE(backend.read("x.lua").error() == arude::script::script_error::not_found);
+      REQUIRE(backend.root() == std::filesystem::path{"/does/not/exist/anywhere"});
+    }
+  }
+}
+
+SCENARIO("A folder backend lists folders", "[script][vfs]")
+{
+  GIVEN("a folder with files and folders")
+  {
+    const auto folder = test_helpers::temp_directory{"vfs_list"};
+    put(folder.path() / "b.txt", "b");
+    put(folder.path() / "a" / "inner.txt", "inner");
+    const auto backend = arude::script::folder_backend{folder.path()};
+    using arude::script::vfs_entry;
+
+    THEN("its top and its folders list by name")
+    {
+      REQUIRE(
+        backend.list("").value() == std::vector<vfs_entry>{
+                                      vfs_entry{    .name = "a",  .directory = true},
+                                      vfs_entry{.name = "b.txt", .directory = false},
+      });
+      REQUIRE(
+        backend.list("a").value() == std::vector<vfs_entry>{
+                                       vfs_entry{.name = "inner.txt", .directory = false}
+      });
+    }
+
+    THEN("a file, or what is not there, is no folder to list")
+    {
+      REQUIRE(backend.list("b.txt").error() == arude::script::script_error::not_found);
+      REQUIRE(backend.list("missing").error() == arude::script::script_error::not_found);
+      REQUIRE(
+        arude::script::folder_backend{folder.path() / "missing"}.list("").error() ==
+        arude::script::script_error::not_found);
+    }
+  }
+}
+
+#if !(defined _WIN32)
+
+SCENARIO("A folder backend will not follow symbolic links or read what it may not", "[script][vfs]")
+{
+  GIVEN("a folder holding links and an unreadable file")
+  {
+    const auto folder = test_helpers::temp_directory{"vfs_links"};
+    const auto outside = test_helpers::temp_directory{"vfs_outside"};
+    put(outside.path() / "secret.txt", "secret");
+    put(folder.path() / "locked.txt", "locked");
+    std::filesystem::create_symlink(outside.path() / "secret.txt", folder.path() / "link.txt");
+    std::filesystem::create_directory_symlink(outside.path(), folder.path() / "linked_dir");
+    put(folder.path() / "bad:name.txt", "a name no virtual path can spell");
+    std::filesystem::permissions(folder.path() / "locked.txt", std::filesystem::perms::none);
+    const auto backend = arude::script::folder_backend{folder.path()};
+
+    THEN("a link, to a file or through a folder, finds no file")
+    {
+      REQUIRE(backend.read("link.txt").error() == arude::script::script_error::not_found);
+      REQUIRE(backend.read("linked_dir/secret.txt").error() == arude::script::script_error::not_found);
+    }
+
+    THEN("links, and names no path can spell, are left out of a listing; a linked folder cannot be listed")
+    {
+      REQUIRE(
+        backend.list("").value() == std::vector<arude::script::vfs_entry>{
+                                      {.name = "locked.txt", .directory = false}
+      });
+      REQUIRE(backend.list("linked_dir").error() == arude::script::script_error::not_found);
+    }
+
+    THEN("a file that cannot be opened is an I/O error")
+    {
+      // Root reads every file whatever its permissions, so this only means
+      // something for an ordinary user.
+      if(const auto probe = std::ifstream{folder.path() / "locked.txt"}; !probe)
+      {
+        REQUIRE(backend.read("locked.txt").error() == arude::script::script_error::io_error);
+      }
+    }
+
+    std::filesystem::permissions(folder.path() / "locked.txt", std::filesystem::perms::owner_all);
+  }
+
+  GIVEN("a module that cannot be read")
+  {
+    const auto folder = test_helpers::temp_directory{"require_locked"};
+    put(folder.path() / "locked.lua", "return 1");
+    std::filesystem::permissions(folder.path() / "locked.lua", std::filesystem::perms::none);
+    auto lua = arude::script::context::create();
+    lua.file_system().mount("addon", std::make_unique<arude::script::folder_backend>(folder.path()));
+
+    THEN("require says it could not be read, rather than that it is missing")
+    {
+      // As above, root could read it anyway.
+      if(const auto probe = std::ifstream{folder.path() / "locked.lua"}; !probe)
+      {
+        REQUIRE_NOTHROW(lua.run(
+          "local ok, err = pcall(require, 'locked') assert(not ok and err:find('could not be read'))", "locked"));
+      }
+    }
+
+    std::filesystem::permissions(folder.path() / "locked.lua", std::filesystem::perms::owner_all);
+  }
+}
+
+#endif // #if !(defined _WIN32)
+
+SCENARIO("require() loads modules from the addon: mount", "[script][vfs][require]")
+{
+  GIVEN("a context with modules in a folder mounted as addon")
+  {
+    const auto folder = test_helpers::temp_directory{"require"};
+    put(folder.path() / "counter.lua", "loads = (loads or 0) + 1 return {name = ..., value = 42}");
+    put(folder.path() / "util" / "text.lua", "return {shout = function(s) return s:upper() end}");
+    put(folder.path() / "pkg" / "init.lua", "return 'package'");
+    put(folder.path() / "empty.lua", "local x = 1");
+    put(folder.path() / "broken.lua", "this is not lua");
+    put(folder.path() / "fails.lua", "error('module failed')");
+    put(folder.path() / "loop_a.lua", "return require('loop_b')");
+    put(folder.path() / "loop_b.lua", "return require('loop_a')");
+    auto lua = arude::script::context::create();
+    lua.file_system().mount("addon", std::make_unique<arude::script::folder_backend>(folder.path()));
+
+    THEN("a module runs once, gets its name, and what it returns is kept")
+    {
+      REQUIRE_NOTHROW(lua.run(
+        "local a = require('counter') local b = require('counter');"
+        "assert(a == b and a.value == 42 and a.name == 'counter' and loads == 1)",
+        "once"));
+    }
+
+    THEN("dots are folders, a folder's init.lua is its module, and nothing returned is true")
+    {
+      REQUIRE_NOTHROW(lua.run(
+        "assert(require('util.text').shout('hi') == 'HI'); assert(require('pkg') == 'package');"
+        "assert(require('empty') == true)",
+        "paths"));
+    }
+
+    THEN("a missing module names the paths searched")
+    {
+      REQUIRE_NOTHROW(lua.run(
+        "local ok, err = pcall(require, 'nowhere');"
+        "assert(not ok and err:find('addon:/nowhere.lua', 1, true) and err:find('addon:/nowhere/init.lua', 1, true))",
+        "missing"));
+    }
+
+    THEN("a module that does not parse or fails is an error, and is not kept")
+    {
+      REQUIRE_NOTHROW(lua.run(
+        "local ok, err = pcall(require, 'broken') assert(not ok and err:find('addon:/broken.lua', 1, true));"
+        "ok, err = pcall(require, 'fails') assert(not ok and err:find('module failed'));"
+        "ok, err = pcall(require, 'fails') assert(not ok and err:find('module failed'))",
+        "failures"));
+    }
+
+    THEN("a module requiring itself through another is an error, not a stack overflow")
+    {
+      REQUIRE_NOTHROW(
+        lua.run("local ok, err = pcall(require, 'loop_a') assert(not ok and err:find('still being loaded'))", "cycle"));
+    }
+
+    THEN("names that are not module names are refused")
+    {
+      REQUIRE_NOTHROW(lua.run(
+        "assert(not pcall(require, '')); assert(not pcall(require, '.x')); assert(not pcall(require, 'x.'));"
+        "assert(not pcall(require, 'a..b')); assert(not pcall(require, '../escape'));"
+        "assert(not pcall(require, 'con')); assert(not pcall(require))",
+        "names"));
+    }
+  }
+
+  GIVEN("a context with nothing mounted as addon")
+  {
+    auto lua = arude::script::context::create();
+
+    THEN("require says it has nowhere to load from")
+    {
+      REQUIRE_NOTHROW(
+        lua.run("local ok, err = pcall(require, 'x') assert(not ok and err:find('addon: mount'))", "unmounted"));
+      REQUIRE(std::as_const(lua).file_system().is_mounted("addon") == false);
+    }
+  }
+}

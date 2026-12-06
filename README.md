@@ -210,6 +210,147 @@ while(query.step())
 
 SQLiteCpp and SQLite are compiled into libarude and no header includes either.
 
+## Scripting
+
+`arude/script.hpp` runs Lua 5.5 scripts in a sandbox, for applications that
+want to be extended the way games are by addons. It is built unless the
+build declines it with `-DARUDE_NO_SCRIPT=ON`. The design, and what is still
+to come (the rest of the addons, a debugger), is in
+[docs/script-plan.md](docs/script-plan.md).
+
+```cpp
+#include "arude/script.hpp"
+
+auto lua = arude::script::engine::start(); // The core Lua state, on a thread of its own.
+lua.post([](arude::script::context& core) -> void { core.run("greeting = 'hello'", "setup"); });
+const auto greeting = lua.call([](arude::script::context& core) -> std::string { return core.evaluate("greeting"); });
+// greeting == "\"hello\"", written the way arude.inspect writes values.
+```
+
+```lua
+arude.log.info("player", "Loaded %d files", count) -- Formatted only if info is logged.
+local copy = arude.table.deep_copy(settings)
+local parts = arude.string.split("a,b,c", ",")
+local ok, err = xpcall(risky, arude.traceback)
+local helpers = require("util.helpers")             -- From the addon: mount.
+```
+
+- **Sandbox.** Scripts get the base functions, coroutine, string, table,
+  math, utf8 and an `os` that only tells the time. There is no io, debug or
+  package; `load` accepts text, never bytecode; and `setmetatable` refuses
+  `__gc`, since Lua runs finalizers with its hooks off and no time limit could
+  stop one.
+- **Budgets.** A context counts the memory Lua holds against a limit, 64 MiB
+  by default, and stops a call that runs longer than its time limit, 1000 ms
+  by default, with "script ran too long". A script that catches that error
+  with `pcall` or in a coroutine is unwound regardless.
+- **Shared and private.** Everything scripts share is read-only: `arude`,
+  the libraries and the globals, with `_G` as their read-only view. What a
+  script writes stays in its own environment.
+- **Base library.** The module `arude`: `log`, `inspect`, `info`, `time`,
+  `traceback`, `enum`, `table`, `string`, `signals`, `tasks`, `timer`,
+  `hooks` and `addons`. `print` writes to the log on the channel `lua`. `table`,
+  `string` and the framework services are written in Lua and compiled into
+  libarude as strings by `cmake/embed_lua.cmake`, so nothing is installed
+  beside an application.
+- **Files.** Scripts reach files only through virtual paths, a mount name
+  and a path inside it: `addon:/icons/play.svg`. `arude::script::vfs` checks
+  them against rules that make a valid path valid on every platform, and
+  `folder_backend` serves a folder without following symbolic links.
+  `require` loads modules from the `addon:` mount.
+- **Tasks and timers.** `arude.tasks.spawn(fn)` runs a coroutine that can
+  `arude.tasks.wait(seconds)` without holding anything up, and
+  `arude.timer.after()` and `every()` call a function later. They run when
+  the host calls `context::run_due(now)`, which can sleep until `next_due()`
+  in between; `context_options::clock` gives tests a clock of their own.
+- **Hooks.** `arude.hooks.pre(t, "name", fn)` and `post()` run `fn` with a
+  script function's arguments before or after it, reporting rather than
+  raising its errors; `wrap(t, "name", function(super, ...) end)` takes the
+  function's place and calls on through `super`. `hook:remove()` takes one
+  away, and the function is put back with the last. What the host binds is
+  read-only, and cannot be hooked.
+- **Addons.** `discover_addons()` finds addons, a folder each with an
+  `addon.toml`, in bundled, user and development locations, a higher one
+  replacing a lower. An `addon_manager` puts them in load order and loads
+  each in an environment of its own: its entry file returns a module whose
+  `init()`, `tick(dt)` and `shutdown()` it calls, ticks from its
+  `run_due(now)` at each addon's own rate, and reloads or unloads one with
+  what depends on it. What an addon connected, hooked, spawned or started is
+  released when it goes, whether or not its `shutdown()` saw to it. The
+  globals its manifest lists as `saved_variables` are kept between runs, in
+  a folder `addon_manager_options` names.
+- **Threads.** An engine runs its context on one thread. `post()` queues work
+  from any thread; `call()` waits for a result, for at most 1000 ms by
+  default, and refuses on the GUI thread the host names through a
+  `gui_dispatcher`, which must never wait.
+- **Errors.** Everything throws `arude::script::exception_t`, whose `data()`
+  is a `script_error`: `syntax`, `runtime`, `memory`, `timeout`,
+  `invalid_path`, `not_found`, `io_error`, `would_block`, `stopped`,
+  `invalid_manifest` or `in_use`.
+  Runtime errors carry Lua's traceback. A failure the engine isolates, such
+  as a script callback raising an error or a posted task throwing, is logged
+  and announced through `engine.sigs().script_failed`.
+
+Lua is compiled into libarude, as C++, so that a Lua error unwinds the C++
+frames it crosses. Only `arude/script/bind.hpp` includes it.
+
+### Binding C++ into Lua
+
+`arude/script/bind.hpp` binds a host's own C++, through LuaBridge3, into
+modules scripts see as read-only tables. Each binding is recorded in the
+context's `registry`, which `generate_stubs()` turns into Lua Language Server
+stubs, so addon authors get completion and type checks:
+
+```cpp
+#include "arude/script/bind.hpp"
+
+arude::script::module(core, "player", player)
+  .function("seek", &mpv_player::seek).doc("Seeks to an absolute position.").params("seconds")
+  .property("volume", &mpv_player::volume, &mpv_player::set_volume).doc("0 to 100.")
+  .enumeration<loop_mode>("loop_mode")   // Names from magic_enum; checked when they come back.
+  .aggregate<track_info>("track_info")   // Copied as a table, fields from reflect-cpp.
+  .type<playlist_item>("playlist_item", [](auto& type) -> void {
+    type.property("title", &playlist_item::title).doc("Shown in the playlist.");
+  });
+const auto stubs = arude::script::generate_stubs(core.bindings()); // For a .lua file in the workspace.
+```
+
+- **Modules** are empty tables that find their members through metamethods,
+  so a script can neither overwrite a bound function nor `rawset` past it,
+  and `pairs()` lists members with their current values.
+- **Results.** A function returning `std::expected` gives Lua the value, or
+  `nil` and an error object `{code, message}`. A raw pointer cannot be
+  returned, since a script could keep it past the object's life; a type
+  Lua cannot hold is refused when it is bound.
+- **Exceptions** a bound function throws become Lua errors carrying their
+  `arude::exception_report()`.
+- **Work elsewhere.** A function returning an `arude::exec` sender gives Lua
+  an `arude.operation`, which a task waits for with
+  `arude.tasks.await(op)`: it returns the sender's values, or raises its
+  error. The work runs in a scope the context stops and joins as it goes.
+  Where the host announces an end on a signal instead,
+  `.async_function(name, trigger, completion, handler)` gives the same
+  `arude.operation`: the trigger starts the work, and the handler says which
+  emission of `completion` finishes it, and with what.
+- **Deprecation.** `.deprecated(level, "replacement")` marks an element in
+  the stubs, and its first use warns on the channel `lua`.
+- **Paths.** `.path_param(index, access)` checks an argument is a virtual
+  path the function may use before it is called.
+- **Signals.** `.signal(name, sig)` puts an `arude::sigslot::sig` in the
+  module's `sigs`, where scripts connect callbacks to it:
+  `player.sigs.file_loaded:connect(function(path) ... end)`.
+  `.signals(player.sigs())` binds a whole bundle under its members' names. The callbacks
+  run on the context's thread with copies of the arguments. A void signal
+  emitted elsewhere posts them and returns, keeping only the latest pending
+  emission with `coalesce`; with `wait`, or with a result, the sender waits
+  for at most a timeout, 1000 ms by default, and a result is folded from the
+  callbacks' answers with the signal's own collector. A waiting signal
+  emitted on the GUI thread does not wait, and calls no callbacks; the GUI
+  asks with `.query(name, request, answer)` instead, whose answer comes back
+  on a signal of its own, posted to the GUI thread. Scripts
+  make signals of their own with `arude.signals.new()`, and emit a host's
+  only where it is bound with `emittable`.
+
 ## Watching directory trees
 
 `arude/fs.hpp` provides `arude::fs::watch`, which reports every entry of the
@@ -225,7 +366,7 @@ const auto roots = std::array{
 auto media = arude::fs::watch<arude::exec::source_ref<arude::exec::context>>{
   roots, {}, arude::exec::source_ref{ctx}};
 
-const auto connection = arude::sigslot::scoped_connection{media.sigs().on_changes.connect(
+const auto connection = arude::sigslot::scoped_connection{media.sigs().changed.connect(
   [](const std::span<const arude::fs::change> changes) -> void { catalogue(changes); })};
 media.start();
 ```
@@ -265,7 +406,7 @@ media.start();
   everything there. `scan()` and `diff()` do the same without a watch. All of
   it, the watch included, is exported by the `arude` module.
 - **What else is left out.** Symbolic links are reported but never followed.
-  A directory that cannot be read is reported through `on_scan_error`, and
+  A directory that cannot be read is reported through `scan_failed`, and
   what was beneath it is kept as it was.
 
 ## Building
@@ -279,11 +420,14 @@ what the project is developed against. The first configure downloads
 [toml11](https://github.com/ToruNiina/toml11),
 [pugixml](https://github.com/zeux/pugixml),
 [JsonCpp](https://github.com/open-source-parsers/jsoncpp),
-[standalone Asio](https://github.com/chriskohlhoff/asio) and Catch2 through
-[CPM](https://github.com/cpm-cmake/CPM.cmake), so it needs network access; later
-ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp, toml11, pugixml and
-JsonCpp, and `-DARUDE_NO_NET=ON` skips Asio. SQLiteCpp is fetched only with
-`-DARUDE_ENABLE_SQLITE=ON`.
+[standalone Asio](https://github.com/chriskohlhoff/asio),
+[Lua](https://www.lua.org), [LuaBridge3](https://github.com/kunitoki/LuaBridge3)
+and Catch2 through [CPM](https://github.com/cpm-cmake/CPM.cmake), so it needs
+network access; later ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp,
+toml11, pugixml and JsonCpp, `-DARUDE_NO_NET=ON` skips Asio, and
+`-DARUDE_NO_SCRIPT=ON` skips Lua and LuaBridge3. Scripting needs the
+configuration support, so `ARUDE_NO_CONFIG` must come with `ARUDE_NO_SCRIPT`.
+SQLiteCpp is fetched only with `-DARUDE_ENABLE_SQLITE=ON`.
 
 Of those, only Catch2 is test-only. magic_enum, spdlog, reflect-cpp, toml11,
 pugixml and JsonCpp are MIT licensed, and the last four come with the
@@ -313,6 +457,19 @@ It is under the Boost Software License. Nothing in libarude uses it yet, so it
 is not linked into the library: it is the `libarude_net_asio` target, which
 carries its headers, `ASIO_STANDALONE`, `ASIO_NO_DEPRECATED` and the threading
 library.
+
+Lua 5.5.1 and LuaBridge3 are MIT licensed, and are what the scripting in
+`arude/script/` is built on. Lua is the `libarude_script_lua` static
+library, and `libarude_script_luabridge` adds LuaBridge3's headers to it.
+libarude links `libarude_script_luabridge` publicly, because
+`arude/script/bind.hpp` includes both; no other header of libarude does.
+Lua is compiled as C++, so that a Lua error unwinds
+the C++ frames it crosses instead of jumping over them. Its symbols are
+therefore C++ names: a C Lua elsewhere in the same process cannot clash with
+them, and no Lua module compiled as C can be loaded against them. Include
+`lua.h`, `lauxlib.h` and `lualib.h`, never `lua.hpp`, which declares them
+`extern "C"`. LuaBridge3 is pinned to a release candidate, as it has had no
+final release since 2022.
 
 spdlog formats through `std::format`, not through fmt. Nothing of fmt is
 compiled or included, and no fmt package is fetched; the bundled copy still
@@ -394,6 +551,7 @@ speed mid-run; results will be noisy.
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp, toml11, pugixml and JsonCpp downloads, and with them `arude/config.hpp` |
 | `ARUDE_NO_NET` | `OFF` | `ON` skips the standalone Asio download, its `libarude_net_asio` target and its test |
+| `ARUDE_NO_SCRIPT` | `OFF` | `ON` skips the Lua and LuaBridge3 downloads, their `libarude_script_lua` and `libarude_script_luabridge` targets, and with them `arude/script.hpp`. Required with `ARUDE_NO_CONFIG` |
 | `ARUDE_ENABLE_SQLITE` | `OFF` | `ON` fetches SQLiteCpp, compiles it and the SQLite it bundles into libarude, and makes `arude/sqlite.hpp` available |
 | `ARUDE_BUILD_CONFIG_EXAMPLES` | `OFF` | `ON` builds `examples/config`: a TOML file, XML in memory, and an https:// address. The last fetches Asio and needs OpenSSL 3 installed, and is left out without it |
 | `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |

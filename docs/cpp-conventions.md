@@ -206,8 +206,9 @@ inline auto counter::value() const -> std::size_t
 - Prefer a signal to a direct call where the sender has no business knowing who
   reacts. A direct call is fine inside one component; a signal is for crossing
   between components.
-- Name signals `on_*`, after what happened: `on_state_changed`,
-  `on_instance_created`. Keep the rest short and descriptive.
+- Name signals after what happened, with no `on_` prefix: `state_changed`,
+  `instance_created`. They live in a bundle reached through `sigs()`, so the
+  call site already says what they are: `widget.sigs().state_changed`.
 - Every connection is released when the object holding it is torn down, before
   anything its callback captured goes away. Keep connections in a member that
   disconnects on destruction rather than disconnecting by hand, so no callback
