@@ -1099,6 +1099,13 @@ value tree matching Lua's types. `watched<T>` arrives with this pull request.
   `load-commands`, `load-positioning`, `load-context-menu`. Where the build is
   your own (Android, Windows), configure libmpv with `-Dlua=disabled`. This
   costs yt-dlp URL playback, which can come back later as an addon.
+- **amps has a Qt Quick window of its own** (a prototype, December 2026):
+  `amps_gui` owns the `QGuiApplication` and the `QQmlApplicationEngine`,
+  needs Qt 6.8 or newer, and keeps Qt's headers out of everything else. So
+  libarudeqt (phase 6) attaches to an engine the host already runs, rather
+  than creating one, and takes Qt 6.8, the LTS release, as its floor too.
+  amps' CI builds without Qt (`AMPS_GUI=OFF`); libarudeqt's CI cannot, so
+  it has to install Qt.
 - **Android CI** would need Catch2's test discovery deferred, or run through
   an emulator. Configure-time discovery tries to execute the arm64 binaries on
   the build machine.
