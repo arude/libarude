@@ -178,7 +178,7 @@ template<typename R, typename C, typename... A>
 struct signature<R (C::*)(A...)> : signature<R(A...)>
 {
   ///
-  /// \copydoc signature<R(A...)>::class_t
+  /// The class whose member the function is.
   ///
   using class_t = C;
 };
@@ -190,7 +190,7 @@ template<typename R, typename C, typename... A>
 struct signature<R (C::*)(A...) const> : signature<R(A...)>
 {
   ///
-  /// \copydoc signature<R(A...)>::class_t
+  /// The class whose member the function is, const since the function is.
   ///
   using class_t = const C;
 };

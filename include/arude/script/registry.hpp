@@ -196,7 +196,9 @@ public: // Methods
   [[nodiscard]] auto find(std::string_view path) -> descriptor*;
 
   ///
-  /// \copydoc find(std::string_view)
+  /// Looks up an element, in a registry that cannot be changed.
+  /// \param path The element's path.
+  /// \return The element, or nullptr if none has that path.
   ///
   [[nodiscard]] auto find(std::string_view path) const -> const descriptor*;
 
