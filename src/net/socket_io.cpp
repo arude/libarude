@@ -17,6 +17,7 @@
 #include <asio/local/stream_protocol.hpp>
 #include <asio/socket_base.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <format>
@@ -65,6 +66,22 @@ auto with_no_delay(asio::ip::tcp::socket&& socket) -> asio::ip::tcp::socket
 
 #if (defined ASIO_HAS_LOCAL_SOCKETS)
 ///
+/// Returns a local endpoint's path, up to its first NUL.
+/// macOS gives an unnamed socket's address as a run of NULs rather than an
+/// empty path, and Asio keeps them. A Linux abstract name starts with a NUL,
+/// so it comes out empty too, and its socket is described as unnamed.
+///
+/// \param endpoint The endpoint.
+/// \return The path, empty for an unnamed socket.
+///
+auto path_of(const asio::local::stream_protocol::endpoint& endpoint) -> std::string
+{
+  auto path = endpoint.path();
+  path.erase(std::ranges::find(path, '\0'), path.end());
+  return path;
+}
+
+///
 /// Describes a local socket by its path.
 /// The connecting side's own end is usually unnamed, so the peer's name is
 /// tried first and the local one second.
@@ -75,10 +92,10 @@ auto with_no_delay(asio::ip::tcp::socket&& socket) -> asio::ip::tcp::socket
 auto describe(const asio::local::stream_protocol::socket& socket) -> std::string
 {
   auto ec = std::error_code{};
-  auto path = socket.remote_endpoint(ec).path();
+  auto path = path_of(socket.remote_endpoint(ec));
   if(ec || path.empty())
   {
-    path = socket.local_endpoint(ec).path();
+    path = path_of(socket.local_endpoint(ec));
   }
   return path.empty() ? std::string{"local (unnamed)"} : std::format("local {}", path);
 }
