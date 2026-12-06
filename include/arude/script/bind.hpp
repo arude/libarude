@@ -426,6 +426,23 @@ template<typename T>
 auto finish_operation(const operation_completer& completer, T&& value) -> void;
 
 ///
+/// Hands what a completion signal emitted to an async function's handler,
+/// and finishes the operation if it accepts it. The slot claims the operation
+/// by disconnecting itself, which exactly one call can do, so an operation is
+/// finished once however many threads emit. A handler that throws fails it.
+/// \tparam Handler The handler's type.
+/// \tparam V The signal's arguments.
+/// \param self The slot's connection.
+/// \param completer What finishes the operation.
+/// \param handler The handler.
+/// \param values What the signal emitted.
+///
+template<typename Handler, typename... V>
+auto complete_operation(
+  const sigslot::connection& self, const operation_completer& completer, const Handler& handler, const V&... values)
+  -> void;
+
+///
 /// Makes what Lua calls for an async function: it connects to the completion
 /// signal, calls the trigger, and returns the operation the handler finishes.
 /// \tparam F The trigger's type.
@@ -1804,6 +1821,49 @@ auto finish_operation(const operation_completer& completer, T&& value) -> void
 
 ///
 ///
+template<typename Handler, typename... V>
+auto complete_operation(
+  const sigslot::connection& self, const operation_completer& completer, const Handler& handler, const V&... values)
+  -> void
+{
+  auto claimed = false;
+  const auto claim = [&self, &claimed] -> bool
+  {
+    claimed = self.disconnect();
+    return claimed;
+  };
+  try
+  {
+    if constexpr(std::same_as<std::invoke_result_t<const Handler&, const V&...>, bool>)
+    {
+      if(std::invoke(handler, values...) && claim())
+      {
+        completer.succeed(push_values());
+      }
+    }
+    else if(auto outcome = std::invoke(handler, values...); outcome && claim())
+    {
+      finish_operation(completer, std::move(*outcome));
+    }
+  }
+  catch(...)
+  {
+    try
+    {
+      if(claimed || self.disconnect())
+      {
+        completer.fail(exception_report());
+      }
+    }
+    catch(...)
+    {
+      log_failure("The completion of an operation");
+    }
+  }
+}
+
+///
+///
 template<typename F, typename Handler, typename... A, typename Collector, typename ThreadPolicy, typename... B>
 auto make_async_wrapper(
   F trigger,
@@ -1823,46 +1883,10 @@ auto make_async_wrapper(
       auto operation = luabridge::LuaRef::fromStack(state, -1);
       lua_pop(state, 1);
       // Connected before the trigger runs, so a completion it emits at once
-      // is not missed. The slot runs on whichever thread emits, and claims the
-      // operation by disconnecting itself, which exactly one call can do.
+      // is not missed. The slot runs on whichever thread emits.
       const auto connection = completion->connect_extended(
         [completer, handler](const sigslot::connection& self, const std::decay_t<A>&... values) -> void
-        {
-          auto claimed = false;
-          const auto claim = [&self, &claimed] -> bool
-          {
-            claimed = self.disconnect();
-            return claimed;
-          };
-          try
-          {
-            if constexpr(std::same_as<std::invoke_result_t<const Handler&, const std::decay_t<A>&...>, bool>)
-            {
-              if(std::invoke(*handler, values...) && claim())
-              {
-                completer->succeed(push_values());
-              }
-            }
-            else if(auto outcome = std::invoke(*handler, values...); outcome && claim())
-            {
-              finish_operation(*completer, std::move(*outcome));
-            }
-          }
-          catch(...)
-          {
-            try
-            {
-              if(claimed || self.disconnect())
-              {
-                completer->fail(exception_report());
-              }
-            }
-            catch(...)
-            {
-              log_failure("The completion of an operation");
-            }
-          }
-        });
+        { complete_operation(self, *completer, *handler, values...); });
       keep_connection(*state, sigslot::scoped_connection{connection});
       try
       {
