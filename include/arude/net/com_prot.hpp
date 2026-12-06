@@ -73,7 +73,7 @@ enum class channel_policy : std::uint8_t
 ///
 struct channel_config final
 {
-  channel_policy policy = channel_policy::reliable;
+  channel_policy policy = channel_policy::reliable;     ///< What the channel keeps of what it is given.
   std::size_t max_queued_bytes = std::size_t{1} << 20U; ///< Bodies queued but not yet started.
   std::chrono::milliseconds default_ttl{0};             ///< Deadline for messages sent without one; zero for none.
 };
@@ -151,9 +151,9 @@ struct com_prot_config final
 ///
 struct received_message final
 {
-  channel_t channel = 0;
-  message_id_t id = 0;
-  std::vector<std::byte> body;
+  channel_t channel = 0;       ///< Channel it came on.
+  message_id_t id = 0;         ///< Its message id, which chose the handler.
+  std::vector<std::byte> body; ///< Its body.
 };
 
 ///

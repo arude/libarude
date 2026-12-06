@@ -127,9 +127,9 @@ enum class close_reason : std::uint8_t
 ///
 struct close_info final
 {
-  close_reason reason = close_reason::normal;
-  bool by_peer = false; ///< True if the peer sent the CLOSE.
-  std::string text;     ///< Free text for logs, from the CLOSE frame or the local cause.
+  close_reason reason = close_reason::normal; ///< Why it ended.
+  bool by_peer = false;                       ///< True if the peer sent the CLOSE.
+  std::string text;                           ///< Free text for logs, from the CLOSE frame or the local cause.
 };
 
 ///
@@ -161,9 +161,9 @@ enum class drop_reason : std::uint8_t
 ///
 struct dropped_message final
 {
-  channel_t channel = 0;
-  message_id_t id = 0;
-  drop_reason reason = drop_reason::expired;
+  channel_t channel = 0;                     ///< Channel it was sent on.
+  message_id_t id = 0;                       ///< Its message id.
+  drop_reason reason = drop_reason::expired; ///< Why it was dropped.
 };
 
 ///
