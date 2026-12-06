@@ -12,17 +12,16 @@
 --- sees. Scripts keep writing freely to their own environment.
 ---
 
--- The C++ side passes the loader for the other embedded files, and the set of
--- read-only tables: every read-only proxy and every bound module, as keys, so
--- the guarded rawset() below knows them. Its keys are weak, so a proxy nobody
--- holds can still be collected.
-local load_module, frozen = ...
+-- The C++ side passes the loader for the other embedded files; the set of
+-- read-only tables, with every read-only proxy and every bound module as keys,
+-- so the guarded rawset() below knows them; and the table holding arude's
+-- members, since arude is a module and refuses writes. The set's keys are weak,
+-- so a proxy nobody holds can still be collected.
+local load_module, frozen, arude_members = ...
 
 local globals = _G
 local raw_set = rawset
-
-arude.table = load_module("table", frozen)
-arude.string = load_module("string")
+local table_library = load_module("table", frozen)
 
 -- rawset() would otherwise write straight into a proxy and shadow the table
 -- behind it.
@@ -47,7 +46,7 @@ local function freeze(t)
   if proxy_of[t] then
     return proxy_of[t]
   end
-  local proxy = arude.table.readonly(t)
+  local proxy = table_library.readonly(t)
   proxy_of[t] = proxy
   for key, value in next, t do
     if type(value) == "table" then
@@ -57,13 +56,18 @@ local function freeze(t)
   return proxy
 end
 
+-- Modules are read-only from the start, so freeze(globals) below does not
+-- reach into arude; what is added to it here is frozen as it goes in.
+arude_members.table = freeze(table_library)
+arude_members.string = freeze(load_module("string"))
+
 -- The string library is also reachable as the __index of every string's
 -- metatable. Hiding that metatable leaves s:upper() working and the real table
 -- out of reach.
 getmetatable("").__metatable = false
 
--- Last, since it changes what this chunk sees too: the globals, every library
--- in them and arude become read-only, _G becomes their proxy, and the
+-- Last, since it changes what this chunk sees too: the globals and every
+-- library in them become read-only, _G becomes their proxy, and the
 -- environment reads through the proxy and hides its metatable.
 local frozen_globals = freeze(globals)
 local environment = getmetatable(_ENV)

@@ -8,10 +8,13 @@
 ///
 /// arude.traceback, the one function of the debug library scripts keep.
 ///
+#include "arude/script/bind.hpp"
 #include "script/lib/base_library.hpp"
 
 #include <lauxlib.h>
 #include <lua.h>
+
+#include <source_location>
 
 namespace arude::script::detail
 {
@@ -43,8 +46,13 @@ auto traceback(lua_State* const state) -> int
 ///
 auto register_traceback(lua_State& state) -> void
 {
-  lua_pushcfunction(&state, &traceback);
-  lua_setfield(&state, -2, "traceback");
+  open_module<void>(state, "arude", nullptr, std::source_location::current())
+    .function("traceback", &traceback)
+    .doc(
+      "debug.traceback for xpcall: the message with a stack traceback after it. A message that is neither a "
+      "string nor nil comes back unchanged.")
+    .params("message: any", "level: integer?")
+    .returns("any");
 }
 
 } // namespace arude::script::detail

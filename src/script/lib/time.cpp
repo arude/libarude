@@ -8,55 +8,35 @@
 ///
 /// arude.time: a monotonic clock for measuring, and the wall clock.
 ///
+#include "arude/script/bind.hpp"
 #include "script/lib/base_library.hpp"
 
 #include <lua.h>
 
 #include <chrono>
+#include <source_location>
 
 namespace arude::script::detail
 {
-namespace
-{
-
-///
-/// arude.time.now(): seconds on a clock that never goes back, from an
-/// arbitrary start. Only differences between two readings mean anything.
-/// \param state The calling state.
-/// \return 1: the seconds, with fractions.
-///
-auto now(lua_State* const state) -> int
-{
-  const auto since = std::chrono::steady_clock::now().time_since_epoch();
-  lua_pushnumber(state, std::chrono::duration<lua_Number>{since}.count());
-  return 1;
-}
-
-///
-/// arude.time.wall(): seconds since 1970-01-01 UTC on the wall clock, which
-/// can jump when the system clock is set.
-/// \param state The calling state.
-/// \return 1: the seconds, with fractions.
-///
-auto wall(lua_State* const state) -> int
-{
-  const auto since = std::chrono::system_clock::now().time_since_epoch();
-  lua_pushnumber(state, std::chrono::duration<lua_Number>{since}.count());
-  return 1;
-}
-
-} // namespace
 
 ///
 ///
 auto register_time(lua_State& state) -> void
 {
-  lua_createtable(&state, 0, 2);
-  lua_pushcfunction(&state, &now);
-  lua_setfield(&state, -2, "now");
-  lua_pushcfunction(&state, &wall);
-  lua_setfield(&state, -2, "wall");
-  lua_setfield(&state, -2, "time");
+  open_module<void>(state, "arude.time", nullptr, std::source_location::current())
+    .doc("Clocks: a monotonic one for measuring, and the wall clock.")
+    .function(
+      "now",
+      [] -> double
+      { return std::chrono::duration<double>{std::chrono::steady_clock::now().time_since_epoch()}.count(); })
+    .doc(
+      "Seconds on a clock that never goes back, from an arbitrary start. Only differences between two readings "
+      "mean anything.")
+    .function(
+      "wall",
+      [] -> double
+      { return std::chrono::duration<double>{std::chrono::system_clock::now().time_since_epoch()}.count(); })
+    .doc("Seconds since 1970-01-01 UTC on the wall clock, which can jump when the system clock is set.");
 }
 
 } // namespace arude::script::detail

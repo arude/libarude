@@ -39,7 +39,7 @@ SCENARIO("Everything scripts share is read-only", "[script][prelude]")
     THEN("their metatables, and the strings' one, are out of reach")
     {
       REQUIRE_NOTHROW(lua.run(
-        "assert(getmetatable(arude) == 'read-only'); assert(getmetatable('') == false);"
+        "assert(getmetatable(arude) == false); assert(getmetatable('') == false);"
         "assert(getmetatable(_ENV) == false); assert(not pcall(setmetatable, arude, {}));"
         "assert(('abc'):upper() == 'ABC')",
         "metatables"));

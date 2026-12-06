@@ -8,6 +8,7 @@
 ///
 /// arude.inspect, and the inspect() behind it.
 ///
+#include "arude/script/bind.hpp"
 #include "arude/script/detail/binding.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
@@ -18,6 +19,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <format>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -498,8 +500,13 @@ auto inspect_value(lua_State& state) -> int
 ///
 auto register_inspect(lua_State& state) -> void
 {
-  lua_pushcfunction(&state, &guarded<&inspect_value>);
-  lua_setfield(&state, -2, "inspect");
+  open_module<void>(state, "arude", nullptr, std::source_location::current())
+    .function("inspect", &guarded<&inspect_value>)
+    .doc(
+      "Writes any value as readable text: tables with sorted keys, cycles as <cycle>, and nesting deeper than "
+      "options.depth as {...}. options.block writes one entry per line.")
+    .params("value: any", "options: {block?: boolean, depth?: integer}?")
+    .returns("string");
 }
 
 ///

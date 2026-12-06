@@ -10,6 +10,8 @@
 ///
 #include "arude/log.hpp"
 #include "arude/enum.hpp"
+#include "arude/script/bind.hpp"
+#include "arude/script/detail/binding.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
 
@@ -19,6 +21,7 @@
 #include <cstddef>
 #include <format>
 #include <iterator>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -34,6 +37,10 @@ inline constexpr auto max_message_size = std::size_t{16} * 1024;
 
 // The channel print() writes to.
 inline constexpr auto print_channel = std::string_view{"lua"};
+
+// Where string.format is kept, as it was when the library was registered, so
+// a script replacing string.format changes nothing here.
+inline constexpr auto format_key = "arude.script.format";
 
 ///
 /// \param state The state, inside a function called from Lua.
@@ -65,8 +72,6 @@ auto finished(std::string message, lua_State& state) -> std::string
 ///
 /// arude.log.<level>(channel, message, ...): extra arguments mean
 /// string.format(message, ...), applied only if the level is logged at all.
-/// The function's one upvalue is string.format, taken when the library was
-/// registered, so a script replacing string.format changes nothing here.
 /// \param state The calling state.
 /// \param level The level to log at.
 /// \return 0; nothing is returned to Lua.
@@ -82,7 +87,7 @@ auto write(lua_State& state, const log_level level) -> int
   }
   if(lua_gettop(&state) > 2)
   {
-    lua_pushvalue(&state, lua_upvalueindex(1));
+    lua_getfield(&state, LUA_REGISTRYINDEX, format_key);
     lua_insert(&state, 2);
     lua_call(&state, lua_gettop(&state) - 2, 1);
   }
@@ -149,21 +154,6 @@ auto print(lua_State& state) -> int
   return 0;
 }
 
-///
-/// Adds one level's function to the table on top, below which is
-/// string.format.
-/// \tparam Level The level.
-/// \param state The state.
-/// \param name The function's name.
-///
-template<log_level Level>
-auto add_level(lua_State& state, const char* const name) -> void
-{
-  lua_pushvalue(&state, -2);
-  lua_pushcclosure(&state, &guarded<&write_at<Level>>, 1);
-  lua_setfield(&state, -2, name);
-}
-
 } // namespace
 
 ///
@@ -187,22 +177,38 @@ auto caller_location(lua_State& state) -> std::string
 ///
 auto register_log(lua_State& state) -> void
 {
-  lua_getglobal(&state, "string");
-  lua_getfield(&state, -1, "format");
-  lua_remove(&state, -2);
-  lua_createtable(&state, 0, 6);
-  add_level<log_level::debug>(state, "debug");
-  add_level<log_level::info>(state, "info");
-  add_level<log_level::warn>(state, "warn");
-  add_level<log_level::error>(state, "error");
-  add_level<log_level::critical>(state, "critical");
-  lua_pushcfunction(&state, &guarded<&enabled>);
-  lua_setfield(&state, -2, "enabled");
-  lua_setfield(&state, -3, "log");
-  lua_pop(&state, 1);
+  protect(
+    state,
+    [](lua_State& protected_state) -> void
+    {
+      lua_getglobal(&protected_state, "string");
+      lua_getfield(&protected_state, -1, "format");
+      lua_setfield(&protected_state, LUA_REGISTRYINDEX, format_key);
+      lua_pushcfunction(&protected_state, &guarded<&print>);
+      lua_setglobal(&protected_state, "print");
+    },
+    std::source_location::current());
 
-  lua_pushcfunction(&state, &guarded<&print>);
-  lua_setglobal(&state, "print");
+  auto log_module = open_module<void>(state, "arude.log", nullptr, std::source_location::current());
+  log_module.doc(
+    "Writes to the host's log. A message with arguments after it is string.format(message, ...), "
+    "formatted only if the level is logged, and is cut off at 16 KiB. Each record says which file "
+    "and line it came from.");
+  const auto add_level = [&log_module](const std::string_view name, const lua_CFunction function) -> void
+  {
+    log_module.function(name, function)
+      .doc(std::format("Logs at {}.", name))
+      .params("channel: string", "message: any", "...");
+  };
+  add_level("debug", &guarded<&write_at<log_level::debug>>);
+  add_level("info", &guarded<&write_at<log_level::info>>);
+  add_level("warn", &guarded<&write_at<log_level::warn>>);
+  add_level("error", &guarded<&write_at<log_level::error>>);
+  add_level("critical", &guarded<&write_at<log_level::critical>>);
+  log_module.function("enabled", &guarded<&enabled>)
+    .doc("Whether a record at a level would be logged, to skip work for one that would not.")
+    .params(R"(level: "debug"|"info"|"warn"|"error"|"critical")")
+    .returns("boolean");
 }
 
 } // namespace arude::script::detail

@@ -104,6 +104,15 @@ auto push_module(lua_State& state, std::string_view path) -> void;
 auto push_sealed_table(lua_State& state, std::string_view path) -> void;
 
 ///
+/// Pushes the table holding a module's plain members. Writing to it adds a
+/// member without the checks add_member() makes; for the prelude, which adds
+/// the parts of arude written in Lua.
+/// \param state The state.
+/// \param module Where the module is on the stack.
+///
+auto push_module_values(lua_State& state, int module) -> void;
+
+///
 /// Adds a member to a module, popping its value.
 /// \param state The state, with the value on top.
 /// \param module Where the module is on the stack.

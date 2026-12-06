@@ -8,11 +8,14 @@
 ///
 /// arude.info, what scripts are told about the application and the platform.
 ///
+#include "arude/script/bind.hpp"
 #include "arude/script/context_options.hpp"
 #include "script/lib/base_library.hpp"
 
 #include <lua.h>
 
+#include <source_location>
+#include <string>
 #include <string_view>
 
 namespace arude::script::detail
@@ -38,32 +41,24 @@ consteval auto platform() -> std::string_view
 #endif // #if (defined __ANDROID__)
 }
 
-///
-/// Sets a string field of the table on top.
-/// \param state The state.
-/// \param name The field.
-/// \param value The string.
-///
-auto set_string(lua_State& state, const char* const name, const std::string_view value) -> void
-{
-  lua_pushlstring(&state, value.data(), value.size());
-  lua_setfield(&state, -2, name);
-}
-
 } // namespace
 
 ///
 ///
 auto register_info(lua_State& state, const application_info& application) -> void
 {
-  lua_createtable(&state, 0, 5);
-  set_string(state, "name", application.name);
-  set_string(state, "version", application.version);
-  lua_pushinteger(&state, static_cast<lua_Integer>(application.api_level));
-  lua_setfield(&state, -2, "api_level");
-  set_string(state, "lua_version", LUA_RELEASE);
-  set_string(state, "platform", platform());
-  lua_setfield(&state, -2, "info");
+  open_module<void>(state, "arude.info", nullptr, std::source_location::current())
+    .doc("What scripts are told about the application and the platform.")
+    .value("name", application.name)
+    .doc("The application's name.")
+    .value("version", application.version)
+    .doc("The application's version, written however the application writes it.")
+    .value("api_level", application.api_level)
+    .doc("The level of the application's scripting API, which addons say they were written for.")
+    .value("lua_version", std::string{LUA_RELEASE})
+    .doc("The Lua release, such as \"Lua 5.5.1\".")
+    .value("platform", std::string{platform()})
+    .doc("linux, windows, macos, android, or unknown on any other platform.");
 }
 
 } // namespace arude::script::detail

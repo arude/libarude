@@ -9,10 +9,13 @@
 /// arude.enum: reverse lookup for enums, which reach Lua as tables of names
 /// to values.
 ///
+#include "arude/script/bind.hpp"
 #include "script/lib/base_library.hpp"
 
 #include <lauxlib.h>
 #include <lua.h>
+
+#include <source_location>
 
 namespace arude::script::detail
 {
@@ -72,10 +75,12 @@ auto name(lua_State* const state) -> int
 ///
 auto register_enum(lua_State& state) -> void
 {
-  lua_createtable(&state, 0, 1);
-  lua_pushcfunction(&state, &name);
-  lua_setfield(&state, -2, "name");
-  lua_setfield(&state, -2, "enum");
+  open_module<void>(state, "arude.enum", nullptr, std::source_location::current())
+    .doc("Helpers for bound enums, which are read-only tables of names to values.")
+    .function("name", &name)
+    .doc("The name a value has in an enum table, or nil if no entry has it.")
+    .params("enum_table: table", "value: any")
+    .returns("string?");
 }
 
 } // namespace arude::script::detail

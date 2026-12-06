@@ -582,6 +582,15 @@ auto push_sealed_table(lua_State& state, const std::string_view path) -> void
 
 ///
 ///
+auto push_module_values(lua_State& state, const int module) -> void
+{
+  push_record_of_module(state, module);
+  lua_rawgeti(&state, -1, record_values);
+  lua_remove(&state, -2);
+}
+
+///
+///
 auto add_member(lua_State& state, const int module, const std::string_view name, const bool check_name) -> void
 {
   push_record_of_module(state, module);

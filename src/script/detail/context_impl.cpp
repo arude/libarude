@@ -263,6 +263,14 @@ auto context::impl_t::open(const std::source_location loc) -> void
   lua_pushcfunction(state_.get(), &prepare_sandbox);
   lua_pushlightuserdata(state_.get(), this);
   call(1, 0, loc);
+
+  // Outside protected mode: each step of the registration protects itself,
+  // and a C++ exception thrown through lua_pcall() would lose its message.
+  detail::register_base_library(*state_, options_);
+
+  lua_pushcfunction(state_.get(), &run_prelude);
+  lua_pushlightuserdata(state_.get(), this);
+  call(1, 0, loc);
 }
 
 ///
@@ -470,17 +478,28 @@ auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
   lua_pushcclosure(state, &load_text_only, 2);
   lua_setglobal(state, "load");
 
-  detail::register_base_library(*state, self.options_);
+  return 0;
+}
+
+///
+///
+auto context::impl_t::run_prelude(lua_State* const state) -> int
+{
+  auto& self = *static_cast<impl_t*>(lua_touserdata(state, 1));
 
   // The prelude adds the parts written in Lua and then makes everything
-  // shared read-only; it is given the loader and the set of read-only tables.
+  // shared read-only. It is given the loader, the set of read-only tables,
+  // and the table holding arude's members, since arude itself refuses writes.
   self.push_environment();
   lua_pushcclosure(state, &load_module, 1);
   lua_pushvalue(state, -1);
   lua_pushstring(state, "prelude");
   lua_pushvalue(state, -3);
   detail::push_frozen_set(*state);
-  lua_call(state, 3, 0);
+  lua_getglobal(state, "arude");
+  detail::push_module_values(*state, -1);
+  lua_remove(state, -2);
+  lua_call(state, 4, 0);
   lua_pop(state, 1);
   return 0;
 }

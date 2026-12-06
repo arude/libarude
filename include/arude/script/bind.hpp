@@ -749,12 +749,12 @@ public: // Structors
   ///
   /// Ctor, for module(). Pushes nothing: each registration finds the module
   /// again.
-  /// \param core The context.
+  /// \param state The state of a context, which has opened the module.
   /// \param path The module's path.
   /// \param object The object member functions are bound to, or nullptr.
   /// \param loc The caller of module(), reported by an exception.
   ///
-  module_builder(context& core, std::string path, Object* object, std::source_location loc);
+  module_builder(lua_State& state, std::string path, Object* object, std::source_location loc);
 
 public: // Methods
   ///
@@ -930,7 +930,7 @@ private: // Methods
   [[nodiscard]] auto last() -> descriptor&;
 
 private: // Variables
-  context* core_;
+  lua_State* state_;
   std::string path_;
   Object* object_;
   std::source_location loc_;
@@ -970,6 +970,20 @@ module(context& core, std::string_view path, Object& object, std::source_locatio
 
 namespace detail
 {
+
+///
+/// Opens a module on a state: for module(), and for the base library, which
+/// is bound before its context exists.
+/// \tparam Object The class of the object, or void.
+/// \param state The state of a context.
+/// \param path The module's path.
+/// \param object The object, or nullptr.
+/// \param loc The caller, reported by an exception.
+/// \return The builder.
+///
+template<typename Object>
+[[nodiscard]] auto open_module(lua_State& state, std::string_view path, Object* object, std::source_location loc)
+  -> module_builder<Object>;
 
 ///
 ///
@@ -1381,8 +1395,8 @@ auto type_builder<T>::add(descriptor element) -> void
 ///
 template<typename Object>
 module_builder<Object>::module_builder(
-  context& core, std::string path, Object* const object, const std::source_location loc)
-  : core_{&core}
+  lua_State& state, std::string path, Object* const object, const std::source_location loc)
+  : state_{&state}
   , path_{std::move(path)}
   , object_{object}
   , loc_{loc}
@@ -1399,7 +1413,7 @@ auto module_builder<Object>::function(const std::string_view name, F&& function)
 {
   using function_t = detail::signature<std::remove_cvref_t<F>>::function_t;
   auto element = descriptor{.path = path_of(name), .kind = element_kind::function};
-  detail::describe_function(element, core_->bindings(), std::type_identity<function_t>{});
+  detail::describe_function(element, detail::registry_of(*state_), std::type_identity<function_t>{});
   add(std::move(element));
   with_module(
     [this, name, &function](lua_State& state, const int module) -> void
@@ -1436,7 +1450,7 @@ auto module_builder<Object>::property(const std::string_view name, Getter&& gett
     descriptor{
       .path = path_of(name),
       .kind = element_kind::property,
-      .type = detail::lua_type_name<value_t>(core_->bindings()),
+      .type = detail::lua_type_name<value_t>(detail::registry_of(*state_)),
     });
   with_module(
     [this, name, &getter](lua_State& state, const int module) -> void
@@ -1458,7 +1472,7 @@ auto module_builder<Object>::property(const std::string_view name, Getter&& gett
     descriptor{
       .path = path_of(name),
       .kind = element_kind::property,
-      .type = detail::lua_type_name<value_t>(core_->bindings()),
+      .type = detail::lua_type_name<value_t>(detail::registry_of(*state_)),
       .writable = true,
     });
   with_module(
@@ -1481,7 +1495,7 @@ auto module_builder<Object>::value(const std::string_view name, const T& value) 
     descriptor{
       .path = path_of(name),
       .kind = element_kind::value,
-      .type = detail::lua_type_name<T>(core_->bindings()),
+      .type = detail::lua_type_name<T>(detail::registry_of(*state_)),
       .literal = detail::lua_literal(value),
     });
   with_module(
@@ -1503,7 +1517,7 @@ template<typename E>
   requires std::is_enum_v<E>
 auto module_builder<Object>::enumeration(const std::string_view name) -> module_builder&
 {
-  auto& bindings = core_->bindings();
+  auto& bindings = detail::registry_of(*state_);
   const auto path = path_of(name);
   add(descriptor{.path = path, .kind = element_kind::enumeration, .cpp_type = std::string{type_name<E>()}});
   bindings.bind_type(std::string{type_name<E>()}, path, loc_);
@@ -1541,7 +1555,7 @@ auto module_builder<Object>::aggregate(const std::string_view name) -> module_bu
 {
   static_assert(converts_as_table<T>, "arude::script: an aggregate opts in with converts_as_table<T> first");
   static_assert(std::is_default_constructible_v<T>, "arude::script: an aggregate read back from Lua starts default");
-  auto& bindings = core_->bindings();
+  auto& bindings = detail::registry_of(*state_);
   const auto path = path_of(name);
   if(bindings.find(path) != nullptr)
   {
@@ -1575,7 +1589,7 @@ auto module_builder<Object>::type(const std::string_view name, std::invocable<ty
   -> module_builder&
 {
   static_assert(std::is_class_v<T>, "arude::script: only a class can be bound as a type");
-  auto& bindings = core_->bindings();
+  auto& bindings = detail::registry_of(*state_);
   const auto path = path_of(name);
   if(bindings.find(path) != nullptr)
   {
@@ -1584,7 +1598,7 @@ auto module_builder<Object>::type(const std::string_view name, std::invocable<ty
   bindings.bind_type(std::string{type_name<T>()}, path, loc_);
   add(descriptor{.path = path, .kind = element_kind::type, .cpp_type = std::string{type_name<T>()}});
   detail::protect(
-    core_->state(),
+    *state_,
     [&path, &define](lua_State& state) -> void
     {
       detail::push_type_table(state);
@@ -1665,7 +1679,7 @@ auto module_builder<Object>::path_param(const int index, const access mode) -> m
 template<typename Object>
 auto module_builder<Object>::add(descriptor element) -> descriptor&
 {
-  auto& added = core_->bindings().add(std::move(element), loc_);
+  auto& added = detail::registry_of(*state_).add(std::move(element), loc_);
   last_ = added.path;
   return added;
 }
@@ -1676,7 +1690,7 @@ template<typename Object>
 auto module_builder<Object>::with_module(auto&& body) -> void
 {
   detail::protect(
-    core_->state(),
+    *state_,
     [this, &body](lua_State& state) -> void
     {
       detail::push_module(state, path_);
@@ -1720,15 +1734,14 @@ auto module_builder<Object>::path_of(const std::string_view name) const -> std::
 template<typename Object>
 auto module_builder<Object>::last() -> descriptor&
 {
-  return *core_->bindings().find(last_);
+  return *detail::registry_of(*state_).find(last_);
 }
 
 ///
 ///
 inline auto module(context& core, const std::string_view path, const std::source_location loc) -> module_builder<>
 {
-  detail::protect(core.state(), [path](lua_State& state) -> void { detail::push_module(state, path); }, loc);
-  return module_builder<>{core, std::string{path}, nullptr, loc};
+  return detail::open_module<void>(core.state(), path, nullptr, loc);
 }
 
 ///
@@ -1737,8 +1750,22 @@ template<typename Object>
 auto module(context& core, const std::string_view path, Object& object, const std::source_location loc)
   -> module_builder<Object>
 {
-  detail::protect(core.state(), [path](lua_State& state) -> void { detail::push_module(state, path); }, loc);
-  return module_builder<Object>{core, std::string{path}, &object, loc};
+  return detail::open_module(core.state(), path, &object, loc);
 }
+
+namespace detail
+{
+
+///
+///
+template<typename Object>
+auto open_module(lua_State& state, const std::string_view path, Object* const object, const std::source_location loc)
+  -> module_builder<Object>
+{
+  protect(state, [path](lua_State& protected_state) -> void { push_module(protected_state, path); }, loc);
+  return module_builder<Object>{state, std::string{path}, object, loc};
+}
+
+} // namespace detail
 
 } // namespace arude::script

@@ -14,6 +14,7 @@
 #include "arude/log.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/registry.hpp"
 #include "arude/script/script_error.hpp"
 #include "src/script/detail/guarded.hpp"
 #include "test/helpers/log_recorder.hpp"
@@ -330,6 +331,42 @@ SCENARIO("arude.info, arude.time, arude.traceback and arude.enum", "[script][bas
     THEN("warn() is gone; arude.log.warn takes its place")
     {
       REQUIRE_NOTHROW(lua.run("assert(warn == nil)", "warn"));
+    }
+  }
+}
+
+SCENARIO("The base library is described in the registry", "[script][base]")
+{
+  GIVEN("a context")
+  {
+    auto options = arude::script::context_options{};
+    options.application = arude::script::application_info{.name = "amps", .version = "1.2.3", .api_level = 4};
+    const auto lua = arude::script::context::create(std::move(options));
+    const auto& bindings = lua.bindings();
+
+    THEN("the parts written in C++ are described as they were bound")
+    {
+      const auto* const arude_module = bindings.find("arude");
+      REQUIRE(arude_module != nullptr);
+      REQUIRE(arude_module->kind == arude::script::element_kind::module);
+      REQUIRE_FALSE(arude_module->doc.empty());
+
+      const auto* const info = bindings.find("arude.log.info");
+      REQUIRE(info != nullptr);
+      REQUIRE(info->kind == arude::script::element_kind::function);
+      REQUIRE(info->parameters.size() == 2);
+      REQUIRE(info->parameters[0].name == "channel");
+      REQUIRE(info->parameters[0].type == "string");
+      REQUIRE(info->variadic);
+
+      const auto* const now = bindings.find("arude.time.now");
+      REQUIRE(now != nullptr);
+      REQUIRE(now->results == std::vector<std::string>{"number"});
+
+      const auto* const name = bindings.find("arude.info.name");
+      REQUIRE(name != nullptr);
+      REQUIRE(name->kind == arude::script::element_kind::value);
+      REQUIRE(name->literal == R"("amps")");
     }
   }
 }

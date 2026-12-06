@@ -198,6 +198,12 @@ private: // Lua callbacks
   static auto prepare_sandbox(lua_State* state) -> int;
 
   ///
+  /// Runs the prelude, on a state with the base library; run in protected mode
+  /// by open(). Its one argument is the impl_t, as light userdata.
+  ///
+  static auto run_prelude(lua_State* state) -> int;
+
+  ///
   /// require(name) as scripts see it: loads a module from the addon: mount,
   /// name.lua or name/init.lua with the dots of the name as folders, runs it
   /// once in the scripts' environment, and keeps what it returns. Its upvalues

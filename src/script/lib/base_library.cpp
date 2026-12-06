@@ -8,9 +8,12 @@
 ///
 #include "script/lib/base_library.hpp"
 
+#include "arude/script/bind.hpp"
 #include "arude/script/context_options.hpp"
 
 #include <lua.h>
+
+#include <source_location>
 
 namespace arude::script::detail
 {
@@ -19,14 +22,16 @@ namespace arude::script::detail
 ///
 auto register_base_library(lua_State& state, const context_options& options) -> void
 {
-  lua_createtable(&state, 0, 8);
+  open_module<void>(state, "arude", nullptr, std::source_location::current())
+    .doc(
+      "The base library every script has: logging, inspecting values, clocks, and what the host says about "
+      "itself.");
   register_log(state);
   register_inspect(state);
   register_info(state, options.application);
   register_time(state);
   register_traceback(state);
   register_enum(state);
-  lua_setglobal(&state, "arude");
 }
 
 } // namespace arude::script::detail

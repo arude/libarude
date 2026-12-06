@@ -50,47 +50,49 @@ struct inspect_options final
 };
 
 ///
-/// Registers the whole base library, as the global arude, and print(). Run in
-/// protected mode, on a state whose sandbox is ready.
+/// Registers the whole base library, as the module arude, and print(). Run
+/// outside protected mode, on a state whose sandbox is ready: each step
+/// protects itself, so what fails is reported as the exception it is.
 /// \param state The state.
 /// \param options The context's options, which arude.info reports from.
+/// \throws exception_t If a step fails.
 ///
 auto register_base_library(lua_State& state, const context_options& options) -> void;
 
 ///
 /// Adds arude.log, and replaces print() with one that logs.
-/// \param state The state, with the arude table on top.
+/// \param state The state.
 ///
 auto register_log(lua_State& state) -> void;
 
 ///
 /// Adds arude.inspect.
-/// \param state The state, with the arude table on top.
+/// \param state The state.
 ///
 auto register_inspect(lua_State& state) -> void;
 
 ///
 /// Adds arude.info.
-/// \param state The state, with the arude table on top.
+/// \param state The state.
 /// \param application What the host says about itself.
 ///
 auto register_info(lua_State& state, const application_info& application) -> void;
 
 ///
 /// Adds arude.time.
-/// \param state The state, with the arude table on top.
+/// \param state The state.
 ///
 auto register_time(lua_State& state) -> void;
 
 ///
 /// Adds arude.traceback.
-/// \param state The state, with the arude table on top.
+/// \param state The state.
 ///
 auto register_traceback(lua_State& state) -> void;
 
 ///
 /// Adds arude.enum.
-/// \param state The state, with the arude table on top.
+/// \param state The state.
 ///
 auto register_enum(lua_State& state) -> void;
 
