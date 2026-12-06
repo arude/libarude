@@ -225,6 +225,18 @@ public: // Methods
   ///
   auto call(int arguments, int results, std::source_location loc) -> void;
 
+  ///
+  /// Gives an addon's environment a require and a load of its own: require
+  /// loads modules from the addon: mount of files, runs them in the
+  /// environment and hands them their name and ns; load gives a chunk the
+  /// environment unless given another. Call it in protected mode.
+  /// \param state The state.
+  /// \param environment The environment's index on the stack.
+  /// \param ns The index of the table the addon's files share.
+  /// \param files The addon's files.
+  ///
+  static auto equip_environment(lua_State& state, int environment, int ns, std::shared_ptr<vfs> files) -> void;
+
 private: // Constants
   ///
   /// How many connections keep() holds before it first drops ended ones.
@@ -290,9 +302,11 @@ private: // Lua callbacks
   ///
   /// require(name) as scripts see it: loads a module from the addon: mount,
   /// name.lua or name/init.lua with the dots of the name as folders, runs it
-  /// once in the scripts' environment, and keeps what it returns. Its upvalues
-  /// are the impl_t as light userdata, the table of loaded modules, and the
-  /// table of modules being loaded, which catches a module requiring itself.
+  /// once with its name and a second value, and keeps what it returns. Its
+  /// upvalues are the files to load from, in a box push_require() makes; the
+  /// table of loaded modules; the table of modules being loaded, which
+  /// catches a module requiring itself; the environment modules run in; and
+  /// the second value, an addon's ns or nil.
   ///
   static auto require_module(lua_State& state) -> int;
 
@@ -304,6 +318,15 @@ private: // Lua callbacks
   static auto load_text_only(lua_State* state) -> int;
 
 private: // Methods
+  ///
+  /// Pushes a require() loading from files, as require_module() describes.
+  /// \param state The state.
+  /// \param files The files.
+  /// \param environment The index of the environment modules run in.
+  /// \param second The index of the second value modules are given.
+  ///
+  static auto push_require(lua_State& state, std::shared_ptr<vfs> files, int environment, int second) -> void;
+
   ///
   /// Loads a chunk of text, with the scripts' environment as its _ENV, and
   /// leaves it on the stack as a function, or the error if it does not load.
