@@ -38,6 +38,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -870,6 +871,31 @@ auto create_bound_signal(
 
 ///
 ///
+auto call_isolated(lua_State& state, const std::string_view where, const std::function<void(lua_State&)>& body) -> bool
+{
+  auto& owner = context::impl_t::owner_of(state);
+  owner.enter();
+  auto failure = std::string{};
+  try
+  {
+    protect(
+      state, [&body](lua_State& protected_state) -> void { body(protected_state); }, std::source_location::current());
+  }
+  catch(...)
+  {
+    failure = exception_report();
+  }
+  const auto timed_out = owner.leave();
+  if(failure.empty())
+  {
+    return true;
+  }
+  owner.report_failure(where, timed_out ? std::string_view{"script ran too long"} : failure);
+  return false;
+}
+
+///
+///
 auto deliver_signal(
   lua_State& state,
   const int deliver,
@@ -878,45 +904,29 @@ auto deliver_signal(
   std::function<bool()>* const before,
   std::function<void(lua_State&)>* const after) -> void
 {
-  auto& owner = context::impl_t::owner_of(state);
-  owner.enter();
-  auto failure = std::string{};
-  try
-  {
-    protect(
-      state,
-      [&](lua_State& protected_state) -> void
+  std::ignore = call_isolated(
+    state,
+    std::format("The delivery of {}", path),
+    [&](lua_State& protected_state) -> void
+    {
+      lua_rawgeti(&protected_state, LUA_REGISTRYINDEX, deliver);
+      // Each function outlives the call, and the delivery never keeps the
+      // closure, so a light userdata is safe.
+      const auto push_step = [&protected_state](void* const function, const lua_CFunction call) -> void
       {
-        lua_rawgeti(&protected_state, LUA_REGISTRYINDEX, deliver);
-        // Each function outlives the call, and the delivery never keeps the
-        // closure, so a light userdata is safe.
-        const auto push_step = [&protected_state](void* const function, const lua_CFunction call) -> void
+        if(function == nullptr)
         {
-          if(function == nullptr)
-          {
-            lua_pushnil(&protected_state);
-            return;
-          }
-          lua_pushlightuserdata(&protected_state, function);
-          lua_pushcclosure(&protected_state, call, 1);
-        };
-        push_step(before, &guarded<&ask_before>);
-        push_step(after, &guarded<&hand_after>);
-        const auto arguments = push_arguments(protected_state);
-        lua_call(&protected_state, arguments + 2, 0);
-      },
-      std::source_location::current());
-  }
-  catch(...)
-  {
-    failure = exception_report();
-  }
-  const auto timed_out = owner.leave();
-  if(!failure.empty())
-  {
-    owner.report_failure(
-      std::format("The delivery of {}", path), timed_out ? std::string_view{"script ran too long"} : failure);
-  }
+          lua_pushnil(&protected_state);
+          return;
+        }
+        lua_pushlightuserdata(&protected_state, function);
+        lua_pushcclosure(&protected_state, call, 1);
+      };
+      push_step(before, &guarded<&ask_before>);
+      push_step(after, &guarded<&hand_after>);
+      const auto arguments = push_arguments(protected_state);
+      lua_call(&protected_state, arguments + 2, 0);
+    });
 }
 
 ///

@@ -13,8 +13,10 @@
 #include "arude/script/registry.hpp"
 #include "arude/script/vfs.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -185,6 +187,25 @@ public: // Methods
   /// \return How many pieces of work ran.
   ///
   auto run_pending() -> std::size_t;
+
+  ///
+  /// Runs the tasks and timers due at or before now, in the order they are
+  /// due: arude.tasks.wait() ending, arude.timer.after() and every(). Each
+  /// runs under the time limit of its own, and one that fails is reported, as
+  /// a failing callback is. One scheduled while this runs waits for the next
+  /// call, even if it is due already. Nothing calls this yet but the host,
+  /// which can sleep until next_due() in between.
+  /// \param now The time, on the clock context_options::clock gives.
+  /// \return How many ran.
+  ///
+  auto run_due(std::chrono::steady_clock::time_point now) -> std::size_t;
+
+  ///
+  /// Returns when the next task or timer is due.
+  /// \return The time, on the clock context_options::clock gives, or nothing
+  ///         if none is waiting on the clock.
+  ///
+  [[nodiscard]] auto next_due() -> std::optional<std::chrono::steady_clock::time_point>;
 
 private: // Structors
   ///

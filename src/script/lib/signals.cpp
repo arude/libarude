@@ -20,7 +20,6 @@
 #include <lua.h>
 
 #include <cstddef>
-#include <format>
 #include <source_location>
 #include <string_view>
 
@@ -30,19 +29,19 @@ namespace
 {
 
 ///
-/// report(signal_name, message): reports a callback that raised an error,
-/// through the context, which logs it.
+/// report(where, message): reports a failure the scripts isolated, such as a
+/// callback that raised an error, through the context, which logs it.
 /// \param state The calling state.
 /// \return 0.
 ///
 auto report_failure(lua_State& state) -> int
 {
-  auto name_size = std::size_t{0};
-  const auto* const name = luaL_checklstring(&state, 1, &name_size);
+  auto where_size = std::size_t{0};
+  const auto* const where = luaL_checklstring(&state, 1, &where_size);
   auto message_size = std::size_t{0};
   const auto* const message = luaL_tolstring(&state, 2, &message_size);
   context::impl_t::owner_of(state).report_failure(
-    std::format("A callback of {}", std::string_view{name, name_size}), std::string_view{message, message_size});
+    std::string_view{where, where_size}, std::string_view{message, message_size});
   return 0;
 }
 

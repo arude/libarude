@@ -10,7 +10,7 @@
 ---
 
 -- The C++ side passes the set of read-only tables, Lua's traceback for
--- xpcall, the function that reports a callback that failed, and the one that
+-- xpcall, the function that reports a failure, and the one that
 -- notes the use of a deprecated signal. It gets create() and deprecate() back,
 -- through the prelude, for the signals it binds.
 local frozen, traceback, report, note_deprecated = ...
@@ -133,7 +133,7 @@ local function deliver(state, before, after, ...)
       end
       local ok, result = xpcall(slot.callback, traceback, ...)
       if not ok then
-        report(state.name, result)
+        report("A callback of " .. state.name, result)
       elseif after then
         after(result)
       end

@@ -17,6 +17,9 @@
 
 #include <lua.h>
 
+#include <chrono>
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -103,6 +106,40 @@ auto register_enum(lua_State& state) -> void;
 /// \param state The state.
 ///
 auto register_signals(lua_State& state) -> void;
+
+///
+/// Hands the embedded tasks and timers the context's clock.
+/// \param state The state.
+///
+auto register_tasks(lua_State& state) -> void;
+
+///
+/// Reads the clock context_options::clock gives.
+/// \param state The state of a context.
+/// \return The time.
+///
+[[nodiscard]] auto clock_now(lua_State& state) -> std::chrono::steady_clock::time_point;
+
+///
+/// \param time A time on the context's clock.
+/// \return It in seconds, as scripts see times.
+///
+[[nodiscard]] auto to_seconds(std::chrono::steady_clock::time_point time) -> double;
+
+///
+/// Runs the tasks and timers due; see context::run_due().
+/// \param state The state of a context.
+/// \param now The time.
+/// \return How many ran.
+///
+auto run_due(lua_State& state, std::chrono::steady_clock::time_point now) -> std::size_t;
+
+///
+/// Says when the next task or timer is due; see context::next_due().
+/// \param state The state of a context.
+/// \return The time, or nothing.
+///
+[[nodiscard]] auto next_due(lua_State& state) -> std::optional<std::chrono::steady_clock::time_point>;
 
 ///
 /// Records the descriptors of a part of arude written in Lua, read from the

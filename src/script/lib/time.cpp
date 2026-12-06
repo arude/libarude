@@ -25,13 +25,10 @@ auto register_time(lua_State& state) -> void
 {
   open_module<void>(state, "arude.time", nullptr, std::source_location::current())
     .doc("Clocks: a monotonic one for measuring, and the wall clock.")
-    .function(
-      "now",
-      [] -> double
-      { return std::chrono::duration<double>{std::chrono::steady_clock::now().time_since_epoch()}.count(); })
+    .function("now", [](lua_State* const state) -> double { return to_seconds(clock_now(*state)); })
     .doc(
-      "Seconds on a clock that never goes back, from an arbitrary start. Only differences between two readings "
-      "mean anything.")
+      "Seconds on a clock that never goes back, from an arbitrary start: the one tasks and timers keep time by. "
+      "Only differences between two readings mean anything.")
     .function(
       "wall",
       [] -> double

@@ -1284,6 +1284,18 @@ or above 95% and lands with its README section.
   `signal_owner`. `script_failed` carries what failed and the error, and
   hears of a posted task that throws as well as of script failures. A slot
   that throws is logged and goes no further.
+- **Tasks and timers are written in Lua,** in `tasks.lua` and `timer.lua`,
+  on one scheduler: a heap ordered by due time, then by the order things
+  were scheduled. `run_due()` and `next_due()` are on the context rather than
+  a tick scheduler of the engine, since a context on its own has tasks too;
+  `next_due()` is not const, as it asks the Lua side. `run_due()` runs one
+  item per call into Lua, so one that runs over the time limit costs the
+  rest nothing, and what is scheduled during a run waits for the next.
+  `context_options::clock` is new, so tests drive time; `arude.time.now()`
+  reads the same clock. A task's coroutine only wakes for the scheduler's
+  token, so a script resuming it by hand changes nothing. The objects
+  `after()` and `every()` return are `arude.timer_handle`, since the module
+  already has the name `arude.timer`.
 - **Deprecated signals** warn when a script connects to one, as a function
   warns when called.
 - **Stubs** declare a signal as `---@type arude.signal`, with the shape of its

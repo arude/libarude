@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace arude::script
@@ -76,6 +77,13 @@ struct context_options final
   /// What scripts are told about the application.
   ///
   application_info application;
+
+  ///
+  /// The clock tasks, timers and arude.time.now() read; empty for
+  /// std::chrono::steady_clock. A test gives a clock of its own to drive
+  /// them, with context::run_due(). Called on the context's thread.
+  ///
+  std::function<std::chrono::steady_clock::time_point()> clock;
 };
 
 } // namespace arude::script

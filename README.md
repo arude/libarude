@@ -248,7 +248,7 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   the libraries and the globals, with `_G` as their read-only view. What a
   script writes stays in its own environment.
 - **Base library.** The module `arude`: `log`, `inspect`, `info`, `time`,
-  `traceback`, `enum`, `table` and `string`. `print` writes to the log on the
+  `traceback`, `enum`, `table`, `string`, `signals`, `tasks` and `timer`. `print` writes to the log on the
   channel `lua`. `table` and `string` are written in Lua and compiled into
   libarude as strings by `cmake/embed_lua.cmake`, so nothing is installed
   beside an application.
@@ -257,6 +257,11 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   them against rules that make a valid path valid on every platform, and
   `folder_backend` serves a folder without following symbolic links.
   `require` loads modules from the `addon:` mount.
+- **Tasks and timers.** `arude.tasks.spawn(fn)` runs a coroutine that can
+  `arude.tasks.wait(seconds)` without holding anything up, and
+  `arude.timer.after()` and `every()` call a function later. They run when
+  the host calls `context::run_due(now)`, which can sleep until `next_due()`
+  in between; `context_options::clock` gives tests a clock of their own.
 - **Threads.** An engine runs its context on one thread. `post()` queues work
   from any thread; `call()` waits for a result, for at most 1000 ms by
   default, and refuses on the GUI thread the host names through a

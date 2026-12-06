@@ -36,6 +36,7 @@ auto register_base_library(lua_State& state, const context_options& options) -> 
   register_traceback(state);
   register_enum(state);
   register_signals(state);
+  register_tasks(state);
 
   // The prelude adds the other embedded files, the parts written in Lua; their
   // descriptors come from the annotations in their source.

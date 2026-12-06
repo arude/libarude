@@ -259,6 +259,18 @@ auto log_failure(std::string_view what) -> void;
   std::source_location loc) -> int;
 
 ///
+/// Calls into Lua on the context's thread, under its time limit as run()
+/// runs a chunk, and in protected mode. Never throws: a failure, running over
+/// the time limit included, is reported through the context instead.
+/// \param state The state.
+/// \param where What is called, for the report, as "The delivery of
+///        player.sigs.closing".
+/// \param body The work, given the state.
+/// \return Whether it finished without failing.
+///
+auto call_isolated(lua_State& state, std::string_view where, const std::function<void(lua_State&)>& body) -> bool;
+
+///
 /// Calls the Lua callbacks of a bound signal, on the context's thread and
 /// under its time limit, as run() runs a chunk. Never throws: a failure of
 /// the delivery itself, such as running over the time limit, is reported

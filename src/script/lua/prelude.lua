@@ -18,8 +18,9 @@
 -- members, since arude is a module and refuses writes. The set's keys are weak,
 -- so a proxy nobody holds can still be collected. The internal table carries
 -- what C++ and this side hand each other out of scripts' reach: report, which
--- logs a callback that failed, and note_deprecated come in; create_signal and
--- deprecate_signal go out.
+-- reports a failure, note_deprecated and now, the context's clock, come in;
+-- create_signal, deprecate_signal and the scheduler of tasks and timers go
+-- out.
 local load_module, frozen, arude_members, internal = ...
 
 local globals = _G
@@ -68,6 +69,11 @@ local signals, create_signal, deprecate_signal =
 arude_members.signals = freeze(signals)
 internal.create_signal = create_signal
 internal.deprecate_signal = deprecate_signal
+local tasks, scheduler = load_module("tasks", frozen, arude_members.traceback, internal.report, internal.now)
+arude_members.tasks = freeze(tasks)
+arude_members.timer =
+  freeze(load_module("timer", frozen, arude_members.traceback, internal.report, internal.now, scheduler.schedule))
+internal.scheduler = scheduler
 
 -- The string library is also reachable as the __index of every string's
 -- metatable. Hiding that metatable leaves s:upper() working and the real table

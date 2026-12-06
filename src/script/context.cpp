@@ -13,11 +13,14 @@
 #include "arude/script/registry.hpp"
 #include "arude/script/vfs.hpp"
 #include "script/detail/context_impl.hpp"
+#include "script/lib/base_library.hpp"
 
 #include <lua.h>
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -118,6 +121,20 @@ auto context::evaluate(const std::string_view code, const std::source_location l
 auto context::run_pending() -> std::size_t
 {
   return impl().mailbox()->run_pending();
+}
+
+///
+///
+auto context::run_due(const std::chrono::steady_clock::time_point now) -> std::size_t
+{
+  return detail::run_due(impl().state(), now);
+}
+
+///
+///
+auto context::next_due() -> std::optional<std::chrono::steady_clock::time_point>
+{
+  return detail::next_due(impl().state());
 }
 
 ///

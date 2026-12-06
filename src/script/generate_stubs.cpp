@@ -62,7 +62,29 @@ inline constexpr auto stub_header = std::string_view{
   "local object = {}\n"
   "---Disconnects the callback. Disconnecting twice does nothing.\n"
   "function object:disconnect() end\n"
-  "end\n"};
+  "end\n"
+  "\n"
+  "do\n"
+  "---A task arude.tasks.spawn() started.\n"
+  "---@class arude.task\n"
+  "---@field status \"running\"|\"waiting\"|\"done\"|\"failed\"|\"cancelled\" Read-only.\n"
+  "local object = {}\n"
+  "---Stops the task where it is waiting; it does not run again.\n"
+  "function object:cancel() end\n"
+  "end\n"
+  "\n"
+  "do\n"
+  "---A timer arude.timer.after() or every() started.\n"
+  "---@class arude.timer_handle\n"
+  "---@field active boolean Whether its function is still to be called. Read-only.\n"
+  "local object = {}\n"
+  "---Stops the timer: its function is not called again.\n"
+  "function object:cancel() end\n"
+  "end\n"
+  "\n"
+  "---Work the host started, which a task waits for with arude.tasks.await().\n"
+  "---@class arude.operation\n"
+  "---@field done boolean Whether it has finished. Read-only.\n"};
 
 ///
 /// \param path A path.
