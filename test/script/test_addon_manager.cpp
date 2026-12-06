@@ -22,6 +22,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -514,6 +515,125 @@ SCENARIO("Addons loaded on demand wait to be asked for", "[script][addons]")
       REQUIRE(manager.failure("unknown").empty());
       REQUIRE_THROWS_AS(manager.start({}), arude::script::exception_t);
       REQUIRE_THROWS_AS(arude::script::addon_manager{host.lua()}, arude::script::exception_t);
+    }
+  }
+}
+
+namespace
+{
+
+// Counts its runs in saved variables, and leaves things in them at shutdown
+// that cannot be saved.
+inline constexpr auto keeper_main = std::string_view{
+  "local M = {}\n"
+  "function M.init()\n"
+  "  KeeperDB = KeeperDB or { runs = 0, names = {} }\n"
+  "  KeeperDB.runs = KeeperDB.runs + 1\n"
+  "  Counter = (Counter or 0) + 0.5\n"
+  "  host.note(string.format('runs %d counter %.1f names %d', KeeperDB.runs, Counter, #KeeperDB.names))\n"
+  "end\n"
+  "function M.shutdown()\n"
+  "  KeeperDB.names[#KeeperDB.names + 1] = 'run ' .. KeeperDB.runs\n"
+  "  KeeperDB.skipped = function() end\n"
+  "  KeeperDB.mixed = { 1, 2, x = 3 }\n"
+  "  KeeperDB.bytes = '\\255'\n"
+  "  local deep = {}\n"
+  "  KeeperDB.deep = deep\n"
+  "  for _ = 1, 20 do local next = {} deep.next = next deep = next end\n"
+  "end\n"
+  "return M\n"};
+
+// Includes string, a global the addon never sets, which must not be read
+// through its environment and saved.
+inline constexpr auto keeper_manifest =
+  std::string_view{R"(saved_variables = ["KeeperDB", "Counter", "Unset", "string"])"};
+
+///
+/// \param messages Messages.
+/// \param part What one of them should hold.
+/// \return Whether one does.
+///
+auto any_contains(const std::vector<std::string>& messages, const std::string_view part) -> bool
+{
+  return std::ranges::any_of(messages, [part](const std::string& message) -> bool { return message.contains(part); });
+}
+
+} // namespace
+
+SCENARIO("Saved variables are kept between runs, as data", "[script][addons]")
+{
+  GIVEN("an addon counting its runs in saved variables, and a folder to keep them in")
+  {
+    auto host = addon_host{"addons_saved"};
+    const auto folder = test_helpers::temp_directory{"addons_saved_variables"};
+    host.put_addon("keeper", keeper_main, keeper_manifest);
+    const auto options = arude::script::addon_manager_options{.saved_variables = folder.path() / "saved"};
+    auto manager = std::optional<arude::script::addon_manager>{std::in_place, host.lua(), options};
+    manager->start(host.discover());
+
+    THEN("they survive a reload, and a new manager reads them from the file")
+    {
+      REQUIRE(manager->reload("keeper"));
+      manager.reset();
+      REQUIRE(std::filesystem::exists(folder.path() / "saved" / "keeper.toml"));
+      manager.emplace(host.lua(), options);
+      manager->start(host.discover());
+      REQUIRE(
+        host.take_notes() == std::vector<std::string>{
+                               "runs 1 counter 0.5 names 0",
+                               "runs 2 counter 1.0 names 1",
+                               "runs 3 counter 1.5 names 2",
+                             });
+    }
+
+    THEN("what cannot be saved is left out, and logged")
+    {
+      manager->unload("keeper");
+      const auto failures = host.failures();
+      REQUIRE(any_contains(failures, "KeeperDB.skipped: a function cannot be saved"));
+      REQUIRE(any_contains(failures, "KeeperDB.mixed: a table with keys other than strings"));
+      REQUIRE(any_contains(failures, "KeeperDB.bytes: a string that is not UTF-8 cannot be saved"));
+      REQUIRE(any_contains(failures, "tables nested more than 16 deep cannot be saved"));
+      REQUIRE_FALSE(any_contains(failures, "Unset"));
+    }
+  }
+
+  GIVEN("an addon with saved variables, and no folder to keep them in")
+  {
+    auto host = addon_host{"addons_saved_in_memory"};
+    host.put_addon("keeper", keeper_main, keeper_manifest);
+    auto manager = std::optional<arude::script::addon_manager>{std::in_place, host.lua()};
+    manager->start(host.discover());
+
+    THEN("they survive a reload, but not the manager")
+    {
+      REQUIRE(manager->reload("keeper"));
+      manager.reset();
+      manager.emplace(host.lua());
+      manager->start(host.discover());
+      REQUIRE(
+        host.take_notes() == std::vector<std::string>{
+                               "runs 1 counter 0.5 names 0",
+                               "runs 2 counter 1.0 names 1",
+                               "runs 1 counter 0.5 names 0",
+                             });
+    }
+  }
+
+  GIVEN("a file of saved variables that does not parse")
+  {
+    auto host = addon_host{"addons_saved_broken"};
+    const auto folder = test_helpers::temp_directory{"addons_saved_broken_variables"};
+    host.put_addon("keeper", keeper_main, keeper_manifest);
+    test_helpers::write_text(folder.path() / "keeper.toml", "not = [toml");
+    auto manager =
+      arude::script::addon_manager{host.lua(), arude::script::addon_manager_options{.saved_variables = folder.path()}};
+    manager.start(host.discover());
+
+    THEN("the addon starts afresh, and the file is logged")
+    {
+      REQUIRE(host.take_notes() == std::vector<std::string>{"runs 1 counter 0.5 names 0"});
+      REQUIRE(any_contains(host.failures(), "Reading the saved variables of addon keeper"));
     }
   }
 }

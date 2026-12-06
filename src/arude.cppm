@@ -424,6 +424,7 @@ using ::arude::script::addon_problem;
 using ::arude::script::addon_trust_t;
 using ::arude::script::addon_keybinding;
 using ::arude::script::addon_manager;
+using ::arude::script::addon_manager_options;
 using ::arude::script::addon_manager_sigs;
 using ::arude::script::addon_manifest;
 using ::arude::script::addon_menu_entry;

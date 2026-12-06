@@ -276,7 +276,9 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   `init()`, `tick(dt)` and `shutdown()` it calls, ticks from its
   `run_due(now)` at each addon's own rate, and reloads or unloads one with
   what depends on it. What an addon connected, hooked, spawned or started is
-  released when it goes, whether or not its `shutdown()` saw to it.
+  released when it goes, whether or not its `shutdown()` saw to it. The
+  globals its manifest lists as `saved_variables` are kept between runs, in
+  a folder `addon_manager_options` names.
 - **Threads.** An engine runs its context on one thread. `post()` queues work
   from any thread; `call()` waits for a result, for at most 1000 ms by
   default, and refuses on the GUI thread the host names through a

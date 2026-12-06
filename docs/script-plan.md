@@ -1380,6 +1380,13 @@ or above 95% and lands with its README section.
   module is handed its name and `ns`. `arude.addons.get(id)` gives an
   initialised addon's id, name, version and `exports`, the module's
   `exports` field as it was after `init()`, unfrozen.
+- **Saved variables** go to `<id>.toml` in a folder the host names, a
+  single-part `arude::config` document with the values under `values`; the
+  manager also keeps them in memory, so without a folder they still survive
+  a reload. Only the environment's own fields are read. A sequence is saved
+  as an array and a table with string keys as an object; anything else, a
+  string that is not UTF-8, and tables nested 16 deep are left out and
+  logged. A file that does not parse is logged and the addon starts afresh.
 
 ## 8. Risks
 

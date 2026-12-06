@@ -149,6 +149,12 @@ local function shutdown(id)
   return call(id, "shutdown")
 end
 
+-- The addon's environment, where its saved variables are.
+local function environment(id)
+  local entry = loaded[id]
+  return entry and entry.environment
+end
+
 -- Forgets the addon, and releases what it registered.
 local function remove(id)
   loaded[id] = nil
@@ -174,5 +180,6 @@ return M,
     init = init,
     tick = tick,
     shutdown = shutdown,
+    environment = environment,
     remove = remove,
   }

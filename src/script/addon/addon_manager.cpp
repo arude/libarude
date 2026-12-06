@@ -19,12 +19,14 @@
 #include "arude/script/detail/binding.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
+#include "script/addon/saved_variables.hpp"
 #include "script/detail/context_impl.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
 
 #include <lauxlib.h>
 #include <lua.h>
+#include <rfl/Generic.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -62,6 +64,7 @@ struct addon_record final
   std::chrono::steady_clock::time_point last_tick;     ///< When it last ticked, or was initialised.
   std::chrono::steady_clock::time_point next_due;      ///< When it ticks next.
   std::size_t failures_in_row = 0;                     ///< Ticks failed since the last that did not.
+  std::optional<rfl::Generic::Object> saved;           ///< Its saved variables, once read.
 };
 
 ///
@@ -127,10 +130,11 @@ public: // Structors / Operators
   ///
   /// Ctor; registers the manager with the context.
   /// \param lua The context.
+  /// \param options Where saved variables are kept.
   /// \param loc The caller, reported by an exception.
   /// \throws exception_t script_error::in_use if it has a manager already.
   ///
-  impl_t(context& lua, std::source_location loc);
+  impl_t(context& lua, addon_manager_options options, std::source_location loc);
 
   ///
   /// Unloads every addon, and unregisters the manager.
@@ -245,6 +249,22 @@ private: // Methods
   auto shut_down(addon_record& record, addon_state state, std::string failure) -> void;
 
   ///
+  /// Reads an addon's saved variables from its file, if there is a folder
+  /// for them; a file that cannot be read is logged, and read as empty.
+  /// \param record The addon.
+  /// \return The values.
+  ///
+  [[nodiscard]] auto read_saved(const addon_record& record) -> rfl::Generic::Object;
+
+  ///
+  /// Reads an addon's saved variables out of its environment and keeps
+  /// them, in its file too if there is a folder for them. What cannot be
+  /// saved or written is logged.
+  /// \param record The addon.
+  ///
+  auto save(addon_record& record) -> void;
+
+  ///
   /// Shuts an addon that keeps failing down, and what depends on it, and
   /// marks them failed.
   /// \param record The addon.
@@ -280,6 +300,7 @@ private: // Methods
   [[nodiscard]] auto now() const -> std::chrono::steady_clock::time_point;
 
   context& lua_;
+  addon_manager_options options_;
   addon_manager_sigs sigs_;
   std::vector<addon_record> records_;
   bool started_ = false;
@@ -287,8 +308,9 @@ private: // Methods
 
 ///
 ///
-addon_manager::impl_t::impl_t(context& lua, const std::source_location loc)
+addon_manager::impl_t::impl_t(context& lua, addon_manager_options options, const std::source_location loc)
   : lua_{lua}
+  , options_{std::move(options)}
 {
   auto taken = false;
   detail::protect(
@@ -656,6 +678,10 @@ auto addon_manager::impl_t::load_one(addon_record& record) -> bool
   }
   auto files = std::make_shared<vfs>();
   files->mount("addon", record.addon.files);
+  if(!manifest.saved_variables.empty() && !record.saved)
+  {
+    record.saved = read_saved(record);
+  }
   record.tick_rate = default_tick_rate;
   record.failures_in_row = 0;
   auto has_tick = false;
@@ -668,6 +694,10 @@ auto addon_manager::impl_t::load_one(addon_record& record) -> bool
       push_text(state, to_string(manifest.version));
       lua_call(&state, 3, 2);
       context::impl_t::equip_environment(state, -2, -1, files);
+      if(record.saved)
+      {
+        detail::write_saved_variables(state, -2, *record.saved, manifest.saved_variables);
+      }
       lua_pop(&state, 2);
 
       push_addon_function(state, "run_entry");
@@ -737,6 +767,10 @@ auto addon_manager::impl_t::shut_down(addon_record& record, const addon_state st
   {
     core.report_failure(std::format("The shutdown of addon {}", id), problem);
   }
+  if(!record.addon.manifest.saved_variables.empty())
+  {
+    save(record);
+  }
   const auto release_problem = call_lua(
     [&id](lua_State& lua_state, std::string& /*problem*/) -> void
     {
@@ -749,6 +783,68 @@ auto addon_manager::impl_t::shut_down(addon_record& record, const addon_state st
     core.report_failure(std::format("Releasing what addon {} registered", id), release_problem);
   }
   change(record, state, std::move(failure));
+}
+
+///
+///
+auto addon_manager::impl_t::read_saved(const addon_record& record) -> rfl::Generic::Object
+{
+  if(options_.saved_variables.empty())
+  {
+    return {};
+  }
+  try
+  {
+    return detail::load_saved_variables(options_.saved_variables / std::format("{}.toml", record.addon.manifest.id));
+  }
+  catch(...)
+  {
+    context::impl_t::owner_of(lua_.state())
+      .report_failure(
+        std::format("Reading the saved variables of addon {}", record.addon.manifest.id), exception_report());
+    return {};
+  }
+}
+
+///
+///
+auto addon_manager::impl_t::save(addon_record& record) -> void
+{
+  const auto& manifest = record.addon.manifest;
+  auto& core = context::impl_t::owner_of(lua_.state());
+  const auto where = std::format("Saving the saved variables of addon {}", manifest.id);
+  auto saved = detail::saved_values{};
+  const auto failure = call_lua(
+    [&manifest, &saved](lua_State& state, std::string& /*problem*/) -> void
+    {
+      push_addon_function(state, "environment");
+      push_text(state, manifest.id);
+      lua_call(&state, 1, 1);
+      saved = detail::read_saved_variables(state, -1, manifest.saved_variables);
+      lua_pop(&state, 1);
+    });
+  if(!failure.empty())
+  {
+    core.report_failure(where, failure);
+    return;
+  }
+  for(const auto& problem : saved.problems)
+  {
+    core.report_failure(where, problem);
+  }
+  record.saved = std::move(saved.values);
+  if(options_.saved_variables.empty())
+  {
+    return;
+  }
+  try
+  {
+    detail::store_saved_variables(options_.saved_variables / std::format("{}.toml", manifest.id), *record.saved);
+  }
+  catch(...)
+  {
+    core.report_failure(where, exception_report());
+  }
 }
 
 ///
@@ -832,8 +928,8 @@ auto addon_manager::impl_t::now() const -> std::chrono::steady_clock::time_point
 
 ///
 ///
-addon_manager::addon_manager(context& lua, const std::source_location loc)
-  : pimpl_owner{std::make_unique<impl_t>(lua, loc)}
+addon_manager::addon_manager(context& lua, addon_manager_options options, const std::source_location loc)
+  : pimpl_owner{std::make_unique<impl_t>(lua, std::move(options), loc)}
 {
 }
 

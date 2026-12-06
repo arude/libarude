@@ -7,8 +7,8 @@
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
 /// Running addons: addon_manager, which loads, ticks and unloads them,
-/// addon_state, where each is in its life, and addon_manager_sigs, what the
-/// manager announces.
+/// addon_manager_options, how it keeps what they store, addon_state, where
+/// each is in its life, and addon_manager_sigs, what the manager announces.
 ///
 #pragma once
 
@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <source_location>
 #include <string>
@@ -49,6 +50,18 @@ enum class addon_state : std::uint8_t
 };
 
 ///
+/// How an addon_manager keeps what addons store.
+///
+struct addon_manager_options final
+{
+  ///
+  /// The folder each addon's saved variables are kept in, as <id>.toml.
+  /// Empty keeps them only while the manager lives, across reloads.
+  ///
+  std::filesystem::path saved_variables;
+};
+
+///
 /// What an addon_manager announces, through addon_manager::sigs(). Each is
 /// emitted on the context's thread, from within the manager's own calls; a
 /// slot must not call the manager back.
@@ -76,6 +89,11 @@ struct addon_manager_sigs final
 /// Its entry file runs with its id and ns, and returns its module. What the
 /// addon registers while its code runs, connections, hooks, tasks and timers,
 /// is released when it is unloaded, whether or not its shutdown() saw to it.
+///
+/// The globals its manifest lists as saved_variables are set before its
+/// entry file runs, and read back after shutdown() returns, as data: what
+/// cannot be saved, such as a function, is left out and logged. They are
+/// not saved for an addon whose init() did not finish.
 ///
 /// Addons tick from run_due(), each at its own rate. One whose tick fails
 /// tick_failure_limit times in a row is shut down and marked failed.
@@ -108,11 +126,13 @@ public: // Structors / Operators
   ///
   /// Makes a manager with no addons.
   /// \param lua The context to load addons into.
+  /// \param options Where saved variables are kept.
   /// \param loc The caller, reported by an exception.
   /// \throws exception_t script_error::in_use if the context has a manager
   ///         already.
   ///
-  explicit addon_manager(context& lua, std::source_location loc = std::source_location::current());
+  explicit addon_manager(
+    context& lua, addon_manager_options options = {}, std::source_location loc = std::source_location::current());
 
   ///
   /// Unloads every addon, in reverse load order.
