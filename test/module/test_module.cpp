@@ -877,3 +877,39 @@ SCENARIO("the module exports the SQLite wrapper", "[module][sqlite]")
 }
 
 #endif // #if (defined ARUDE_ENABLE_SQLITE)
+
+// Guarded the way src/arude.cppm guards the scripting's exports.
+#if !(defined ARUDE_NO_SCRIPT)
+
+SCENARIO("the module exports the scripting", "[module][script]")
+{
+  GIVEN("a context and an engine, made through the module")
+  {
+    auto lua = arude::script::context::create();
+    auto engine = arude::script::engine::start();
+
+    THEN("chunks run, and results come back written as arude.inspect writes them")
+    {
+      REQUIRE(lua.evaluate("1 + 1") == "2");
+      REQUIRE(
+        engine.call([](arude::script::context& core) -> std::string { return core.evaluate("'core'"); }) == "\"core\"");
+      REQUIRE(arude::script::vfs::is_valid_path("addon:/main.lua"));
+    }
+
+    THEN("an error carries its kind, which formats as its name")
+    {
+      try
+      {
+        lua.run("error('broken')", "module");
+        FAIL("run() did not throw");
+      }
+      catch(const arude::script::exception_t& ex)
+      {
+        REQUIRE(ex.data() == arude::script::script_error::runtime);
+        REQUIRE(std::format("{}", ex.data()) == "runtime");
+      }
+    }
+  }
+}
+
+#endif // #if !(defined ARUDE_NO_SCRIPT)
