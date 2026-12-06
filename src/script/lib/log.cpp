@@ -42,12 +42,8 @@ inline constexpr auto print_channel = std::string_view{"lua"};
 ///
 auto source_of(lua_State& state) -> std::string
 {
-  auto debug = lua_Debug{};
-  if(lua_getstack(&state, 1, &debug) == 0 || lua_getinfo(&state, "Sl", &debug) == 0 || debug.currentline <= 0)
-  {
-    return {};
-  }
-  return std::format(" ({}:{})", std::data(debug.short_src), debug.currentline);
+  const auto where = caller_location(state);
+  return where.empty() ? where : std::format(" ({})", where);
 }
 
 ///
@@ -169,6 +165,23 @@ auto add_level(lua_State& state, const char* const name) -> void
 }
 
 } // namespace
+
+///
+///
+auto caller_location(lua_State& state) -> std::string
+{
+  // The first frame up that is Lua code: a C function in between, such as
+  // pcall() or a module's __index, has no line.
+  auto debug = lua_Debug{};
+  for(auto level = 1; lua_getstack(&state, level, &debug) != 0; ++level)
+  {
+    if(lua_getinfo(&state, "Sl", &debug) != 0 && debug.currentline > 0)
+    {
+      return std::format("{}:{}", std::data(debug.short_src), debug.currentline);
+    }
+  }
+  return {};
+}
 
 ///
 ///

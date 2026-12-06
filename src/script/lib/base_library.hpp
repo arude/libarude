@@ -95,6 +95,13 @@ auto register_traceback(lua_State& state) -> void;
 auto register_enum(lua_State& state) -> void;
 
 ///
+/// Says where the Lua code is that called the running C function, directly
+/// or through other C functions.
+/// \param state The state, inside a C function.
+/// \return "file:line", or nothing if no Lua code is on the stack.
+auto caller_location(lua_State& state) -> std::string;
+
+///
 /// Writes a value as readable text, as arude.inspect() does. Tables are
 /// written with their array part first and their other keys sorted, a table
 /// already being written further up as <cycle>, and anything that is neither

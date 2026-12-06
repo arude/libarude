@@ -215,11 +215,11 @@ SCENARIO("arude.log writes records on the channel a script names", "[script][bas
   {
     const auto records = logged("pcall(arude.log.info, 'chan', 'from C')");
 
-    THEN("there is no Lua line to name, so none is added")
+    THEN("the Lua line that called pcall is named")
     {
       const auto chan = records->on("chan");
       REQUIRE(chan.size() == 1);
-      REQUIRE(chan.at(0).message == "from C");
+      REQUIRE(chan.at(0).message == "from C (test:1)");
     }
   }
 
