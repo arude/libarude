@@ -21,8 +21,8 @@
 -- reports a failure, note_deprecated, now, the context's clock, owner_box,
 -- the ledger's record of whose code is running, and vfs, the functions over
 -- the context's files, come in; create_signal, deprecate_signal, the
--- scheduler of tasks and timers, the ledger, and addons, which the addon
--- manager drives, go out.
+-- scheduler of tasks and timers, the ledger, and addons and commands, which
+-- the addon manager drives, go out.
 local load_module, frozen, arude_members, internal = ...
 
 local globals = _G
@@ -104,6 +104,10 @@ environment.__metatable = false
 
 -- Addons' environments read through the frozen globals too, so arude.addons
 -- comes after them. arude reads its members as they are, so it still sees it.
-local addons, addon_functions = load_module("addons", frozen, ledger, frozen_globals, internal, vfs_over)
+local commands, command_functions = load_module("commands", ledger)
+arude_members.commands = freeze(commands)
+internal.commands = command_functions
+local addons, addon_functions =
+  load_module("addons", frozen, ledger, frozen_globals, internal, vfs_over, command_functions)
 arude_members.addons = freeze(addons)
 internal.addons = addon_functions

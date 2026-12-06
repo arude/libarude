@@ -213,6 +213,16 @@ public: // Methods
   auto stop() -> void;
 
   ///
+  /// See addon_manager::invoke().
+  ///
+  auto invoke(std::string_view command, std::source_location loc) -> bool;
+
+  ///
+  /// See addon_manager::contributions().
+  ///
+  [[nodiscard]] auto contributions() const -> std::vector<addon_contributions>;
+
+  ///
   /// See addon_manager::run_due().
   ///
   auto run_due(std::chrono::steady_clock::time_point now) -> std::size_t;
@@ -621,6 +631,70 @@ auto addon_manager::impl_t::run_due(const std::chrono::steady_clock::time_point 
 
 ///
 ///
+auto addon_manager::impl_t::invoke(const std::string_view command, const std::source_location loc) -> bool
+{
+  const auto declares = [command](const addon_record& candidate) -> bool
+  { return std::ranges::contains(candidate.addon.manifest.commands, command, &addon_command::id); };
+  const auto found = std::ranges::find_if(records_, declares);
+  if(found == records_.end())
+  {
+    throw exception_t{std::format("no addon declares command '{}'", command), script_error::not_found, loc};
+  }
+  auto& record = *found;
+  if(record.state == addon_state::resolved && !load(record))
+  {
+    return false;
+  }
+  if(record.state != addon_state::initialised)
+  {
+    return false;
+  }
+  const auto failure = call_lua(
+    [command](lua_State& state, std::string& problem) -> void
+    {
+      detail::push_internal_table(state);
+      lua_getfield(&state, -1, "commands");
+      lua_getfield(&state, -1, "run");
+      push_text(state, command);
+      lua_call(&state, 1, 2);
+      problem = failure_at(state, -2);
+      lua_pop(&state, 4);
+    });
+  if(!failure.empty())
+  {
+    context::impl_t::owner_of(lua_.state()).report_failure(std::format("Command {}", command), failure);
+    return false;
+  }
+  return true;
+}
+
+///
+///
+auto addon_manager::impl_t::contributions() const -> std::vector<addon_contributions>
+{
+  auto offered = std::vector<addon_contributions>{};
+  for(const auto& record : records_)
+  {
+    if(record.state != addon_state::resolved && record.state != addon_state::initialised)
+    {
+      continue;
+    }
+    const auto& manifest = record.addon.manifest;
+    offered.push_back(
+      addon_contributions{
+        .addon = manifest.id,
+        .commands = manifest.commands,
+        .menus = manifest.menus,
+        .keybindings = manifest.keybindings,
+        .settings = manifest.settings,
+        .panels = manifest.panels,
+      });
+  }
+  return offered;
+}
+
+///
+///
 auto addon_manager::impl_t::next_due() const -> std::optional<std::chrono::steady_clock::time_point>
 {
   auto due = std::optional<std::chrono::steady_clock::time_point>{};
@@ -715,7 +789,14 @@ auto addon_manager::impl_t::load_one(addon_record& record) -> bool
       push_text(state, manifest.name);
       push_text(state, to_string(manifest.version));
       detail::push_vfs_functions(state, files);
-      lua_call(&state, 4, 2);
+      lua_createtable(&state, static_cast<int>(manifest.commands.size()), 0);
+      auto key = lua_Integer{0};
+      for(const auto& command : manifest.commands)
+      {
+        push_text(state, command.id);
+        lua_rawseti(&state, -2, ++key);
+      }
+      lua_call(&state, 5, 2);
       context::impl_t::equip_environment(state, -2, -1, files);
       if(record.saved)
       {
@@ -1075,6 +1156,13 @@ auto addon_manager::permissions(const std::string_view id) const -> std::vector<
 
 ///
 ///
+auto addon_manager::contributions() const -> std::vector<addon_contributions>
+{
+  return impl().contributions();
+}
+
+///
+///
 auto addon_manager::start(std::vector<discovered_addon> addons, const std::source_location loc) -> void
 {
   impl().start(std::move(addons), loc);
@@ -1106,6 +1194,13 @@ auto addon_manager::reload(const std::string_view id, const std::source_location
 auto addon_manager::stop() -> void
 {
   impl().stop();
+}
+
+///
+///
+auto addon_manager::invoke(const std::string_view command, const std::source_location loc) -> bool
+{
+  return impl().invoke(command, loc);
 }
 
 ///

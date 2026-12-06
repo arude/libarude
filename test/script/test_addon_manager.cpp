@@ -788,3 +788,130 @@ SCENARIO("Each addon reaches its own files, and the mounts it is granted", "[scr
     }
   }
 }
+
+namespace
+{
+
+// Declares three commands and implements two, one of which fails; notes what
+// happens when it tries to implement what it may not.
+inline constexpr auto delta_main = std::string_view{R"(
+local commands = arude.commands
+commands.implement("delta.greet", function() host.note("delta greets") end)
+commands.implement("delta.fail", function() error("delta fails") end)
+for _, attempt in ipairs({
+  function() commands.implement("delta.greet", print) end,
+  function() commands.implement("delta.undeclared", print) end,
+  function() commands.implement("epsilon.wake", print) end,
+  function() commands.implement(42, print) end,
+  function() commands.implement("delta.missing", 42) end,
+}) do
+  local _, err = pcall(attempt)
+  host.note((err:gsub("^.-:%d+: ", "")))
+end
+)"};
+
+inline constexpr auto delta_manifest = std::string_view{R"(
+[[addon.commands]]
+id = "delta.greet"
+title = "Greet"
+
+[[addon.commands]]
+id = "delta.fail"
+title = "Fail"
+
+[[addon.commands]]
+id = "delta.missing"
+title = "Missing"
+
+[[addon.menus]]
+slot = "main_menu"
+command = "delta.greet"
+
+[[addon.keybindings]]
+command = "delta.greet"
+key = "Ctrl+G"
+)"};
+
+inline constexpr auto epsilon_manifest = std::string_view{R"(
+load_on_demand = true
+
+[[addon.commands]]
+id = "epsilon.wake"
+title = "Wake"
+)"};
+
+} // namespace
+
+SCENARIO("Addons implement the commands they declare, and the host runs them", "[script][addons]")
+{
+  GIVEN("delta, with three commands, and epsilon, loaded on demand, with one")
+  {
+    auto host = addon_host{"addons_commands"};
+    host.put_addon("delta", delta_main, delta_manifest);
+    host.put_addon(
+      "epsilon",
+      "arude.commands.implement('epsilon.wake', function() host.note('epsilon wakes') end)",
+      epsilon_manifest);
+    auto manager = arude::script::addon_manager{host.lua()};
+    manager.start(host.discover());
+
+    THEN("an addon implements only its own commands, once each")
+    {
+      REQUIRE(
+        host.take_notes() == std::vector<std::string>{
+                               "command 'delta.greet' is implemented already",
+                               "command 'delta.undeclared' is not one addon delta declares",
+                               "command 'epsilon.wake' is not one addon delta declares",
+                               "arude.commands.implement takes a command's id as a string, not number",
+                               "arude.commands.implement takes a function, not number",
+                             });
+      REQUIRE_FALSE(host.lua().evaluate("pcall(arude.commands.implement, 'delta.greet', print)").starts_with("true"));
+    }
+
+    THEN("both offer their contributions, epsilon before it is loaded")
+    {
+      const auto offered = manager.contributions();
+      REQUIRE(offered.size() == 2);
+      REQUIRE(offered[0].addon == "delta");
+      REQUIRE(offered[0].commands.size() == 3);
+      REQUIRE(offered[0].menus.front().command == "delta.greet");
+      REQUIRE(offered[0].keybindings.front().key == "Ctrl+G");
+      REQUIRE(offered[1].addon == "epsilon");
+      REQUIRE(manager.state("epsilon") == arude::script::addon_state::resolved);
+    }
+
+    THEN("a command runs as its addon, and one that fails or is not implemented reports false")
+    {
+      std::ignore = host.take_notes();
+      REQUIRE(manager.invoke("delta.greet"));
+      REQUIRE(host.take_notes() == std::vector<std::string>{"delta greets"});
+      REQUIRE_FALSE(manager.invoke("delta.fail"));
+      REQUIRE_FALSE(manager.invoke("delta.missing"));
+      const auto failures = host.failures();
+      REQUIRE(failures.size() == 2);
+      REQUIRE(failures[0].contains("Command delta.fail failed"));
+      REQUIRE(failures[0].contains("delta fails"));
+      REQUIRE(failures[1].contains("'delta.missing' is not implemented"));
+      REQUIRE_THROWS_AS(manager.invoke("nobody.anything"), arude::script::exception_t);
+    }
+
+    THEN("a command of an addon loaded on demand loads it")
+    {
+      std::ignore = host.take_notes();
+      REQUIRE(manager.invoke("epsilon.wake"));
+      REQUIRE(manager.state("epsilon") == arude::script::addon_state::initialised);
+      REQUIRE(host.take_notes() == std::vector<std::string>{"epsilon wakes"});
+    }
+
+    THEN("an unloaded addon offers nothing and runs nothing, and reloaded implements its commands afresh")
+    {
+      manager.unload("delta");
+      REQUIRE_FALSE(manager.invoke("delta.greet"));
+      REQUIRE(manager.contributions().size() == 1);
+      REQUIRE(manager.load("delta"));
+      std::ignore = host.take_notes();
+      REQUIRE(manager.invoke("delta.greet"));
+      REQUIRE(host.take_notes() == std::vector<std::string>{"delta greets"});
+    }
+  }
+}

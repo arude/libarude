@@ -416,6 +416,7 @@ export namespace arude::script
 
 using ::arude::script::access;
 using ::arude::script::addon_command;
+using ::arude::script::addon_contributions;
 using ::arude::script::addon_discovery;
 using ::arude::script::addon_failure;
 using ::arude::script::addon_location;

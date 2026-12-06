@@ -249,10 +249,10 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   script writes stays in its own environment.
 - **Base library.** The module `arude`: `log`, `inspect`, `info`, `time`,
   `traceback`, `enum`, `table`, `string`, `signals`, `tasks`, `timer`,
-  `hooks`, `addons` and `vfs`. `print` writes to the log on the channel
-  `lua`. `table`, `string` and the framework services are written in Lua and
-  compiled into libarude as strings by `cmake/embed_lua.cmake`, so nothing is
-  installed beside an application.
+  `hooks`, `addons`, `commands` and `vfs`. `print` writes to the log on the
+  channel `lua`. `table`, `string` and the framework services are written in
+  Lua and compiled into libarude as strings by `cmake/embed_lua.cmake`, so
+  nothing is installed beside an application.
 - **Files.** Scripts reach files only through virtual paths, a mount name
   and a path inside it: `addon:/icons/play.svg`. `arude::script::vfs` checks
   them against rules that make a valid path valid on every platform, and
@@ -282,7 +282,11 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   what depends on it. What an addon connected, hooked, spawned or started is
   released when it goes, whether or not its `shutdown()` saw to it. The
   globals its manifest lists as `saved_variables` are kept between runs, in
-  a folder `addon_manager_options` names.
+  a folder `addon_manager_options` names. `contributions()` lists the
+  commands, menus, keys, settings and panels addons declare, and
+  `invoke(command)` runs a command an addon implemented with
+  `arude.commands.implement()`, loading the addon first if it waits to be
+  asked for.
 - **Threads.** An engine runs its context on one thread. `post()` queues work
   from any thread; `call()` waits for a result, for at most 1000 ms by
   default, and refuses on the GUI thread the host names through a

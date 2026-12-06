@@ -9,12 +9,14 @@
 /// Running addons: addon_manager, which loads, ticks and unloads them,
 /// addon_manager_options, where they keep what they store and what they may
 /// do, addon_grant_t, the hook granting permissions, addon_state, where each
-/// is in its life, and addon_manager_sigs, what the manager announces.
+/// is in its life, addon_contributions, what each offers the application,
+/// and addon_manager_sigs, what the manager announces.
 ///
 #pragma once
 
 #include "arude/pimpl_owner.hpp"
 #include "arude/script/addon/addon_locations.hpp"
+#include "arude/script/addon/addon_manifest.hpp"
 #include "arude/sigslot/sig.hpp"
 
 #include <chrono>
@@ -103,6 +105,19 @@ struct addon_manager_options final
   /// empty grants none. A trusted addon has every permission it asks for.
   ///
   addon_grant_t grant;
+};
+
+///
+/// What one addon offers the application, as its manifest declares it.
+///
+struct addon_contributions final
+{
+  std::string addon;                         ///< Its id.
+  std::vector<addon_command> commands;       ///< Run through addon_manager::invoke().
+  std::vector<addon_menu_entry> menus;       ///< Menu and control-bar entries.
+  std::vector<addon_keybinding> keybindings; ///< Keys bound to commands.
+  std::vector<addon_setting> settings;       ///< Its settings.
+  std::vector<addon_panel> panels;           ///< QML it places.
 };
 
 ///
@@ -250,6 +265,15 @@ public: // Accessors
   ///
   [[nodiscard]] auto permissions(std::string_view id) const -> std::vector<std::string>;
 
+  ///
+  /// Returns what the addons offer the application: those of each addon that
+  /// is resolved or initialised, in load order. An addon loaded on demand
+  /// offers them before it is loaded, so its menus and keys are there to
+  /// load it. Read again when sigs().state_changed says an addon changed.
+  /// \return The contributions.
+  ///
+  [[nodiscard]] auto contributions() const -> std::vector<addon_contributions>;
+
 public: // Methods
   ///
   /// Takes addons as discover_addons() found them, puts them in load order,
@@ -300,6 +324,21 @@ public: // Methods
   /// Unloads every addon, in reverse load order.
   ///
   auto stop() -> void;
+
+  ///
+  /// Runs a command, as the addon declaring it, which implements it with
+  /// arude.commands.implement(). An addon that is resolved and not loaded,
+  /// as one loaded on demand is, is loaded first. What the command raises is
+  /// reported, as the context reports failures it isolates.
+  /// \param command The command's id.
+  /// \param loc The caller, reported by an exception.
+  /// \return Whether it ran and returned; false if its addon is not
+  ///         initialised, failed to load, has not implemented it, or it
+  ///         raised an error.
+  /// \throws exception_t script_error::not_found if no addon of the
+  ///         manager declares the command.
+  ///
+  auto invoke(std::string_view command, std::source_location loc = std::source_location::current()) -> bool;
 
   ///
   /// Runs the tick of every addon that is due at or before now, in load order

@@ -12,10 +12,11 @@
 -- The C++ side passes, through the prelude, the set of read-only tables, the
 -- ledger, the read-only globals every addon's environment falls back to, the
 -- internal table, where the addon manager puts addon_tick_rate while it
--- exists, and the function making an arude.vfs over other files. The manager
--- gets the second result: the functions it loads, initialises, ticks and
--- removes addons with.
-local frozen, ledger, globals, internal, vfs_over = ...
+-- exists, the function making an arude.vfs over other files, and the
+-- functions of arude.commands that declare and forget an addon's commands.
+-- The manager gets the second result: the functions it loads, initialises,
+-- ticks and removes addons with.
+local frozen, ledger, globals, internal, vfs_over, command_functions = ...
 
 -- Taken now: this chunk's environment is the host scripts', which they can
 -- write to.
@@ -94,9 +95,10 @@ end
 
 -- Makes an addon's environment, reading through to the globals, and its ns
 -- and handle. Its arude.vfs reaches the files the functions given work on,
--- and _G is the environment, so the shared arude is out of reach. C++ adds
--- require and load, which need its files too.
-local function create(id, name, version, vfs_functions)
+-- and _G is the environment, so the shared arude is out of reach. The
+-- commands it declares become its own to implement. C++ adds require and
+-- load, which need its files too.
+local function create(id, name, version, vfs_functions, commands)
   local handle = setmetatable({}, handle_meta)
   handle_state[handle] = { id = id, name = name, version = version }
   frozen[handle] = true
@@ -105,6 +107,7 @@ local function create(id, name, version, vfs_functions)
     { __index = globals, __metatable = false }
   )
   environment._G = environment
+  command_functions.declare(id, commands)
   local ns = {}
   loaded[id] = { environment = environment, ns = ns, handle = handle }
   return environment, ns
@@ -189,6 +192,7 @@ end
 local function remove(id)
   loaded[id] = nil
   ledger.release(id)
+  command_functions.forget(id)
 end
 
 ---Returns another addon, if it is loaded and initialised. To be sure it is
