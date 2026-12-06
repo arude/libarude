@@ -12,6 +12,7 @@
 ///
 #pragma once
 
+#include "arude/exec/joining_scope.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
 #include "arude/script/detail/mailbox.hpp"
@@ -148,6 +149,13 @@ public: // Methods
   /// \param connection The connection.
   ///
   auto keep(sigslot::scoped_connection connection) -> void;
+
+  ///
+  /// Returns the scope the work bound functions start runs in, which is
+  /// stopped and joined before the state is closed.
+  /// \return The scope.
+  ///
+  [[nodiscard]] auto operations() -> exec::joining_scope&;
 
   ///
   /// Creates the state and prepares its sandbox, in protected mode so that
@@ -291,6 +299,7 @@ private: // Variables
   detail::mailbox_sptr_t mailbox_;
   failure_handler_t failure_handler_;
   std::vector<sigslot::scoped_connection> connections_;
+  exec::joining_scope operations_;
 
   // Last, so that it is destroyed first: closing the state runs finalizers,
   // which the hook and the allocator count against the members above.

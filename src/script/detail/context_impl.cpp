@@ -8,6 +8,7 @@
 ///
 #include "script/detail/context_impl.hpp"
 
+#include "arude/exec/joining_scope.hpp"
 #include "arude/log.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
@@ -201,6 +202,10 @@ context::impl_t::~impl_t() noexcept
   // Then the bound signals, whose slots would otherwise deliver to the state
   // on the context's own thread.
   connections_.clear();
+  // And the work bound functions started, whose completions the closed
+  // mailbox now drops.
+  operations_.request_stop();
+  operations_.join();
 }
 
 ///
@@ -316,6 +321,13 @@ auto context::impl_t::failure_handler(failure_handler_t handler) -> void
 auto context::impl_t::keep(sigslot::scoped_connection connection) -> void
 {
   connections_.push_back(std::move(connection));
+}
+
+///
+///
+auto context::impl_t::operations() -> exec::joining_scope&
+{
+  return operations_;
 }
 
 ///

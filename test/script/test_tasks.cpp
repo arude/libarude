@@ -10,18 +10,25 @@
 /// clock. Checks inside Lua are made with assert().
 ///
 
+#include "arude/exec/context.hpp"
 #include "arude/log.hpp"
+#include "arude/script/bind.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
 #include "arude/script/generate_stubs.hpp"
 #include "test/helpers/log_recorder.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <stdexec/execution.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <exception>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 
 namespace
@@ -299,6 +306,107 @@ SCENARIO("The stubs declare tasks and timers", "[script][tasks]")
       REQUIRE(stubs.contains("function arude.tasks.wait(seconds) end\n"));
       REQUIRE(stubs.contains("---@return arude.timer_handle\nfunction arude.timer.every(seconds, fn) end\n"));
       REQUIRE(stubs.contains("---@class arude.operation\n"));
+    }
+  }
+}
+
+SCENARIO("A task awaits work a bound function started", "[script][tasks]")
+{
+  GIVEN("a context with functions returning senders")
+  {
+    auto pool = arude::exec::context{1};
+    auto lua = arude::script::context::create();
+    arude::script::module(lua, "work")
+      .function("answer", [] -> auto { return stdexec::just(42, std::string{"yes"}); })
+      .doc("Answers, later.")
+      .function(
+        "broken", [] -> auto { return stdexec::just_error(std::make_exception_ptr(std::runtime_error{"broken"})); })
+      .function("stopped", [] -> auto { return stdexec::just_stopped(); })
+      .function(
+        "doubled",
+        [&pool](const int value) -> auto
+        { return stdexec::schedule(pool.scheduler()) | stdexec::then([value] -> int { return value * 2; }); });
+
+    THEN("await returns the values once the completion has reached the context's thread")
+    {
+      lua.run("arude.tasks.spawn(function() a, b = arude.tasks.await(work.answer()) end)", "await");
+      REQUIRE(lua.evaluate("a") == "nil");
+      REQUIRE(lua.run_pending() == 1);
+      REQUIRE(lua.evaluate("a") == "42");
+      REQUIRE(lua.evaluate("b") == "\"yes\"");
+    }
+
+    THEN("an operation that failed or was stopped raises its error in the task, which pcall catches")
+    {
+      lua.run(
+        "arude.tasks.spawn(function() ok1, err1 = pcall(arude.tasks.await, work.broken()) end);"
+        "arude.tasks.spawn(function() ok2, err2 = pcall(arude.tasks.await, work.stopped()) end)",
+        "failures");
+      REQUIRE(lua.run_pending() == 2);
+      REQUIRE_NOTHROW(lua.run(
+        "assert(not ok1 and err1:find('broken')) assert(not ok2 and err2 == 'the operation was stopped')", "check"));
+    }
+
+    THEN("an operation that has finished already returns at once")
+    {
+      lua.run("op = work.answer()", "start");
+      std::ignore = lua.run_pending();
+      REQUIRE_NOTHROW(lua.run(
+        "assert(op.done) arude.tasks.spawn(function() late = arude.tasks.await(op) end) assert(late == 42)", "late"));
+    }
+
+    THEN("work on another thread completes on the context's")
+    {
+      lua.run("arude.tasks.spawn(function() result = arude.tasks.await(work.doubled(21)) end)", "pool");
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+      while(lua.evaluate("result") == "nil" && std::chrono::steady_clock::now() < deadline)
+      {
+        std::ignore = lua.run_pending();
+        std::this_thread::yield();
+      }
+      REQUIRE(lua.evaluate("result") == "42");
+    }
+
+    THEN("the stubs say the functions return operations")
+    {
+      REQUIRE(
+        arude::script::generate_stubs(lua.bindings())
+          .contains("---Answers, later.\n---@return arude.operation\nfunction work.answer() end\n"));
+    }
+  }
+}
+
+SCENARIO("A context going away waits for the work its functions started", "[script][tasks]")
+{
+  GIVEN("work running on another thread when the context goes")
+  {
+    auto pool = arude::exec::context{1};
+    auto started = std::atomic<bool>{false};
+    auto finished = std::atomic<bool>{false};
+    const auto slow_work = [&started, &finished] -> void
+    {
+      started = true;
+      std::this_thread::sleep_for(std::chrono::milliseconds{50});
+      finished = true;
+    };
+    {
+      auto lua = arude::script::context::create();
+      arude::script::module(lua, "work")
+        .function(
+          "slow",
+          [&pool, slow_work] -> auto { return stdexec::schedule(pool.scheduler()) | stdexec::then(slow_work); });
+      lua.run("op = work.slow()", "slow");
+      // Work that has not started when the context goes is stopped, and never
+      // runs; this checks the context waits for what is running.
+      while(!started)
+      {
+        std::this_thread::yield();
+      }
+    }
+
+    THEN("the context waited for it to finish, and dropped its completion")
+    {
+      REQUIRE(finished);
     }
   }
 }

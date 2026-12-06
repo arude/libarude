@@ -20,6 +20,7 @@
 
 #include "arude/detail/move_only_function.hpp"
 #include "arude/enum.hpp"
+#include "arude/exception_report.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/detail/binding.hpp"
 #include "arude/script/gui_dispatcher.hpp"
@@ -53,12 +54,14 @@
   #pragma GCC diagnostic pop
 #endif // #if (defined __clang__) || (defined __GNUC__)
 #include <rfl/to_view.hpp>
+#include <stdexec/execution.hpp>
 
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <exception>
 #include <expected>
 #include <format>
 #include <functional>
@@ -70,6 +73,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
@@ -354,6 +358,40 @@ auto to_lua_result(R&& result) -> lua_result_t<R>;
 ///
 template<typename F, typename R, typename... A>
 auto make_wrapper(F function, std::type_identity<R(A...)> /*signature*/);
+
+///
+/// The wrapper make_wrapper() makes for a function that returns values,
+/// rather than work to await.
+/// \tparam F The callable's type.
+/// \tparam R What it returns.
+/// \tparam A Its parameters.
+/// \param function The callable.
+/// \return The wrapper.
+///
+template<typename F, typename R, typename... A>
+auto make_plain_wrapper(F function, std::type_identity<R(A...)> /*signature*/);
+
+///
+/// Says what an operation failed with, as text.
+/// \tparam E The error's type: a std::exception_ptr, a std::error_code, or
+///         text; anything else is described generically.
+/// \param error The error.
+/// \return The text.
+///
+template<typename E>
+auto describe_error(const E& error) -> std::string;
+
+///
+/// Starts work a bound function returned as a sender, in the context's scope
+/// of operations, and hands Lua an arude.operation that completes with the
+/// sender's values, or its error, on the context's thread.
+/// \tparam S The sender's type.
+/// \param state The calling state.
+/// \param sender The work.
+/// \return The operation.
+///
+template<typename S>
+auto start_operation(lua_State& state, S sender) -> luabridge::LuaRef;
 
 ///
 /// Writes a C++ type as Lua Language Server annotations spell it.
@@ -1429,6 +1467,31 @@ auto make_wrapper(F function, std::type_identity<R(A...)> /*signature*/)
   static_assert(
     !std::is_pointer_v<std::remove_cvref_t<R>> || is_text<std::remove_cvref_t<R>>,
     "arude::script: a bound function cannot return a raw pointer, which a script could keep past the object's life");
+  if constexpr(stdexec::sender<std::remove_cvref_t<R>>)
+  {
+    return [function = std::move(function)](A... arguments, lua_State* const state) -> luabridge::LuaRef
+    {
+      try
+      {
+        return start_operation(*state, std::invoke(function, std::forward<A>(arguments)...));
+      }
+      catch(...)
+      {
+        rethrow_for_lua();
+      }
+    };
+  }
+  else
+  {
+    return make_plain_wrapper(std::move(function), std::type_identity<R(A...)>{});
+  }
+}
+
+///
+///
+template<typename F, typename R, typename... A>
+auto make_plain_wrapper(F function, std::type_identity<R(A...)> /*signature*/)
+{
   return [function = std::move(function)](A... arguments) -> lua_result_t<R>
   {
     try
@@ -1447,6 +1510,110 @@ auto make_wrapper(F function, std::type_identity<R(A...)> /*signature*/)
       rethrow_for_lua();
     }
   };
+}
+
+///
+///
+template<typename E>
+auto describe_error(const E& error) -> std::string
+{
+  if constexpr(std::same_as<E, std::exception_ptr>)
+  {
+    try
+    {
+      std::rethrow_exception(error);
+    }
+    catch(...)
+    {
+      return exception_report();
+    }
+  }
+  else if constexpr(std::same_as<E, std::error_code>)
+  {
+    return error.message();
+  }
+  else if constexpr(std::convertible_to<const E&, std::string_view>)
+  {
+    return std::string{std::string_view{error}};
+  }
+  else
+  {
+    return "the operation failed";
+  }
+}
+
+///
+///
+template<typename S>
+auto start_operation(lua_State& state, S sender) -> luabridge::LuaRef
+{
+  const auto completer = std::make_shared<const operation_completer>(state, create_operation(state));
+  auto operation = luabridge::LuaRef::fromStack(&state, -1);
+  lua_pop(&state, 1);
+  // Each completion posts the outcome to the context's thread. They are
+  // noexcept, as spawn() requires; a completion that cannot even be posted is
+  // logged, and the operation never finishes.
+  stdexec::spawn(
+    std::move(sender) |
+      stdexec::then(
+        [completer](auto&&... values) noexcept -> void
+        {
+          try
+          {
+            completer->succeed(
+              [results = std::tuple<std::decay_t<decltype(values)>...>{std::forward<decltype(values)>(values)...}](
+                lua_State& target) -> int
+              {
+                std::apply(
+                  [&target](const auto&... result) -> void
+                  {
+                    (
+                      [&target](const auto& value) -> void
+                      {
+                        if(const auto pushed =
+                             luabridge::Stack<std::remove_cvref_t<decltype(value)>>::push(&target, value);
+                           !pushed)
+                        {
+                          throw exception_t{pushed.message(), script_error::runtime};
+                        }
+                      }(result),
+                      ...);
+                  },
+                  results);
+                return static_cast<int>(sizeof...(values));
+              });
+          }
+          catch(...)
+          {
+            log_failure("The completion of an operation");
+          }
+        }) |
+      stdexec::upon_error(
+        [completer](const auto& error) noexcept -> void
+        {
+          try
+          {
+            completer->fail(describe_error(error));
+          }
+          catch(...)
+          {
+            log_failure("The completion of an operation");
+          }
+        }) |
+      stdexec::upon_stopped(
+        [completer] noexcept -> void
+        {
+          try
+          {
+            completer->fail("the operation was stopped");
+          }
+          catch(...)
+          {
+            log_failure("The completion of an operation");
+          }
+        }),
+    operation_scope(state).token());
+  return operation;
 }
 
 ///
@@ -1545,6 +1712,10 @@ auto lua_result_names(const registry& bindings) -> std::vector<std::string>
       value = lua_type_name<value_t>(bindings).append("?");
     }
     return {value, std::is_same_v<error_t, error_object> ? std::string{"arude.error?"} : std::string{"string?"}};
+  }
+  else if constexpr(stdexec::sender<plain_t>)
+  {
+    return {"arude.operation"};
   }
   else if constexpr(is_specialization<plain_t, std::tuple>)
   {

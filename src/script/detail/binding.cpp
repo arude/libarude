@@ -9,6 +9,7 @@
 #include "arude/script/detail/binding.hpp"
 
 #include "arude/exception_report.hpp"
+#include "arude/exec/joining_scope.hpp"
 #include "arude/log.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/detail/mailbox.hpp"
@@ -1046,6 +1047,81 @@ wait_finisher::~wait_finisher()
   {
     wait_->finish();
   }
+}
+
+///
+///
+auto operation_scope(lua_State& state) -> exec::joining_scope&
+{
+  return context::impl_t::owner_of(state).operations();
+}
+
+///
+///
+auto create_operation(lua_State& state) -> int
+{
+  push_internal_table(state);
+  lua_getfield(&state, -1, "scheduler");
+  lua_getfield(&state, -1, "create_operation");
+  lua_call(&state, 0, 2);
+  const auto complete = luaL_ref(&state, LUA_REGISTRYINDEX);
+  lua_replace(&state, -3);
+  lua_pop(&state, 1);
+  return complete;
+}
+
+///
+///
+operation_completer::operation_completer(lua_State& state, const int complete)
+  : mailbox_{mailbox_of(state)}
+  , complete_{complete}
+{
+}
+
+///
+///
+auto operation_completer::succeed(push_results_t push) const -> void
+{
+  post(true, std::move(push));
+}
+
+///
+///
+auto operation_completer::fail(std::string message) const -> void
+{
+  post(
+    false,
+    [message = std::move(message)](lua_State& state) -> int
+    {
+      lua_pushlstring(&state, message.data(), message.size());
+      return 1;
+    });
+}
+
+///
+///
+auto operation_completer::post(const bool ok, push_results_t push) const -> void
+{
+  const auto box = mailbox_.lock();
+  if(!box)
+  {
+    return;
+  }
+  std::ignore = box->post(
+    [complete = complete_, ok, push = std::move(push)](lua_State& state) mutable -> void
+    {
+      std::ignore = call_isolated(
+        state,
+        "The completion of an operation",
+        [complete, ok, &push](lua_State& protected_state) -> void
+        {
+          lua_rawgeti(&protected_state, LUA_REGISTRYINDEX, complete);
+          lua_pushboolean(&protected_state, ok ? 1 : 0);
+          const auto results = push(protected_state);
+          lua_call(&protected_state, results + 1, 0);
+        });
+      luaL_unref(&state, LUA_REGISTRYINDEX, complete);
+    });
 }
 
 } // namespace arude::script::detail

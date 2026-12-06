@@ -1296,6 +1296,14 @@ or above 95% and lands with its README section.
   token, so a script resuming it by hand changes nothing. The objects
   `after()` and `every()` return are `arude.timer_handle`, since the module
   already has the name `arude.timer`.
+- **Awaiting senders.** A module function returning a sender gives Lua an
+  `arude.operation`, whose completion is posted through the mailbox, so a
+  task resumes on the context's thread. The work runs in a `joining_scope`
+  the context stops and joins after the mailbox closes and before the state
+  does: work not yet started never runs, and the context waits for what is
+  running. An operation that failed raises its error in the awaiting task,
+  as text; one that was stopped raises "the operation was stopped". A member
+  function of a bound type cannot return a sender yet.
 - **Deprecated signals** warn when a script connects to one, as a function
   warns when called.
 - **Stubs** declare a signal as `---@type arude.signal`, with the shape of its

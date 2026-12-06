@@ -12,6 +12,8 @@
 ///
 #pragma once
 
+#include "arude/detail/move_only_function.hpp"
+#include "arude/exec/joining_scope.hpp"
 #include "arude/script/detail/mailbox.hpp"
 #include "arude/script/registry.hpp"
 #include "arude/script/vfs.hpp"
@@ -318,6 +320,67 @@ auto report_failure(lua_State& state, std::string_view where, std::string_view m
 /// \param connection The connection.
 ///
 auto keep_connection(lua_State& state, sigslot::scoped_connection connection) -> void;
+
+///
+/// Returns the scope the work bound functions start runs in.
+/// \param state The state of a context.
+/// \return The scope, which the context stops and joins as it goes.
+///
+[[nodiscard]] auto operation_scope(lua_State& state) -> exec::joining_scope&;
+
+///
+/// Creates an arude.operation, leaving it on the stack. Must be called from a
+/// C function Lua called, which a Lua error may leave.
+/// \param state The state.
+/// \return The registry reference to the function that completes it.
+///
+[[nodiscard]] auto create_operation(lua_State& state) -> int;
+
+///
+/// Pushes what an operation completed with, and returns how many values.
+///
+using push_results_t = arude::detail::move_only_function_t<int(lua_State&)>;
+
+///
+/// Completes an arude.operation from any thread: the completion is posted to
+/// the context's thread, where the tasks awaiting it carry on. Dropped once
+/// the context has gone.
+///
+class operation_completer final
+{
+public: // Structors
+  ///
+  /// Ctor.
+  /// \param state The state the operation is in.
+  /// \param complete The registry reference create_operation() returned.
+  ///
+  operation_completer(lua_State& state, int complete);
+
+public: // Methods
+  ///
+  /// Completes the operation with results.
+  /// \param push Pushes them, on the context's thread.
+  ///
+  auto succeed(push_results_t push) const -> void;
+
+  ///
+  /// Completes the operation with an error, which awaiting raises.
+  /// \param message The error.
+  ///
+  auto fail(std::string message) const -> void;
+
+private: // Methods
+  ///
+  /// Posts the completion.
+  /// \param ok Whether the operation succeeded.
+  /// \param push Pushes its results, or its error.
+  ///
+  auto post(bool ok, push_results_t push) const -> void;
+
+private: // Variables
+  std::weak_ptr<mailbox> mailbox_;
+  int complete_;
+};
 
 ///
 /// Where an emission of a bound signal is delivered.

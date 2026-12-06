@@ -306,6 +306,10 @@ const auto stubs = arude::script::generate_stubs(core.bindings()); // For a .lua
   Lua cannot hold is refused when it is bound.
 - **Exceptions** a bound function throws become Lua errors carrying their
   `arude::exception_report()`.
+- **Work elsewhere.** A function returning an `arude::exec` sender gives Lua
+  an `arude.operation`, which a task waits for with
+  `arude.tasks.await(op)`: it returns the sender's values, or raises its
+  error. The work runs in a scope the context stops and joins as it goes.
 - **Deprecation.** `.deprecated(level, "replacement")` marks an element in
   the stubs, and its first use warns on the channel `lua`.
 - **Paths.** `.path_param(index, access)` checks an argument is a virtual
