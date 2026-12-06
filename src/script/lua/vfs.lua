@@ -25,7 +25,8 @@ local M = {}
 
 -- Each of these raises its error in the caller of the function of M that
 -- called it, so none of M's functions may call one as a tail call, which
--- would take the function's own level away.
+-- would take the function's own level away. A function of M returns its
+-- result alone, or nil and the problem.
 
 local function check_path(name, path)
   if type(path) ~= "string" then
@@ -56,7 +57,10 @@ end
 function M.read(path)
   check_path("read", path)
   local bytes, problem = settle(functions.read(path))
-  return bytes, problem
+  if problem then
+    return nil, problem
+  end
+  return bytes
 end
 
 ---Writes a file, replacing what it held, and makes the folders it is in. A
@@ -69,7 +73,10 @@ function M.write(path, data)
   check_path("write", path)
   check_data("write", data)
   local ok, problem = settle(functions.write(path, data))
-  return ok, problem
+  if problem then
+    return nil, problem
+  end
+  return ok
 end
 
 ---Adds to the end of a file, making it and its folders if need be.
@@ -81,7 +88,10 @@ function M.append(path, data)
   check_path("append", path)
   check_data("append", data)
   local ok, problem = settle(functions.append(path, data))
-  return ok, problem
+  if problem then
+    return nil, problem
+  end
+  return ok
 end
 
 ---Lists a folder, ordered by name. A mount's name with ":/" alone lists its
@@ -92,7 +102,10 @@ end
 function M.list(path)
   check_path("list", path)
   local entries, problem = settle(functions.list(path))
-  return entries, problem
+  if problem then
+    return nil, problem
+  end
+  return entries
 end
 
 ---Says what is at a path. A mount's name with ":/" alone is its top.
@@ -102,7 +115,10 @@ end
 function M.info(path)
   check_path("info", path)
   local info, problem = settle(functions.info(path))
-  return info, problem
+  if problem then
+    return nil, problem
+  end
+  return info
 end
 
 ---Says whether anything is at a path that the script may reach.
@@ -121,7 +137,10 @@ end
 function M.remove(path)
   check_path("remove", path)
   local ok, problem = settle(functions.remove(path))
-  return ok, problem
+  if problem then
+    return nil, problem
+  end
+  return ok
 end
 
 return M
