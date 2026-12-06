@@ -29,7 +29,8 @@ namespace arude::script
 /// A debugger client's session with an engine, in the Debug Adapter
 /// Protocol that VS Code speaks: breakpoints, with conditions, hit counts
 /// and logpoints; stepping; the call stack, with each frame's locals,
-/// upvalues and globals; bound objects shown through their getters;
+/// upvalues and globals, and the base library and modules every script
+/// shares; bound objects shown through their getters;
 /// expressions evaluated in a frame, and variables assigned, a bound
 /// object's through its setter; and stopping where an error is raised that
 /// the script does not catch itself.

@@ -658,6 +658,17 @@ auto debug_pause::scopes(const int frame) -> std::vector<debug_scope>
     const auto location = locate_chunk(std::string_view{info.source, info.srclen});
     const auto* const name = location && !location->owner.empty() ? "Addon" : "Globals";
     result.push_back(debug_scope{.name = name, .reference = add_container(container_kind::value, 0)});
+    // What the environment reads through to, the base library and the host's
+    // modules, which every script shares; a module such as player is there.
+    if(lua_getmetatable(&state, -1) != 0)
+    {
+      lua_pushliteral(&state, "__index");
+      if(lua_rawget(&state, -2) == LUA_TTABLE)
+      {
+        result.push_back(debug_scope{.name = "Shared", .reference = add_container(container_kind::value, 0)});
+      }
+      lua_pop(&state, 2);
+    }
     lua_pop(&state, 1);
   }
   return result;

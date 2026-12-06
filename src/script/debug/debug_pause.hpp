@@ -62,11 +62,12 @@ struct debug_frame final
 };
 
 ///
-/// One scope of a frame: its locals, its upvalues, or its globals.
+/// One scope of a frame: its locals, its upvalues, its globals, or what they
+/// read through to.
 ///
 struct debug_scope final
 {
-  std::string name;  ///< "Locals", "Upvalues", or "Globals" or "Addon".
+  std::string name;  ///< "Locals", "Upvalues", "Globals" or "Addon", or "Shared".
   int reference = 0; ///< What variables() lists it with.
 };
 
@@ -141,6 +142,9 @@ public: // Methods
   [[nodiscard]] auto frames() -> std::vector<debug_frame>;
 
   ///
+  /// Lists a frame's scopes: its locals; its function's upvalues, if it has
+  /// any; its environment, "Addon" for an addon's code and "Globals" for
+  /// the rest; and "Shared", what the environment reads through to.
   /// \param frame A frame, counted from 0 for the innermost.
   /// \return Its scopes; none for a frame that is not there.
   ///

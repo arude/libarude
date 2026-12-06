@@ -558,6 +558,13 @@ SCENARIO("A debugger stops at a breakpoint, looks around, changes a variable and
         REQUIRE(client.scope(1, "Globals") != 0);
         REQUIRE(value_of(client.variables(client.scope(2, "Locals")), "total") == "0");
 
+        // The module the host bound is shared, behind every environment.
+        const auto shared = client.variables(client.scope(1, "Shared"));
+        const auto player =
+          std::ranges::find_if(shared, [](const auto& variable) -> bool { return variable.first == "player"; });
+        REQUIRE(player != shared.end());
+        REQUIRE(value_of(client.variables(player->second["variablesReference"].asInt()), "volume") == "30");
+
         REQUIRE(client.evaluate("a + b", 1)["body"]["result"] == "1");
         REQUIRE(client.evaluate("total", 2)["body"]["result"] == "0");
         REQUIRE(client.evaluate("M ~= nil", 2)["body"]["result"] == "true");
