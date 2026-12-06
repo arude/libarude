@@ -85,6 +85,14 @@ auto protect(lua_State& state, auto&& body, std::source_location loc) -> void;
 auto push_frozen_set(lua_State& state) -> void;
 
 ///
+/// Pushes the internal table, created the first time: where C++ and the
+/// embedded Lua hand each other what scripts must not reach, such as the
+/// function that creates a bound signal. Scripts never see it.
+/// \param state The state.
+///
+auto push_internal_table(lua_State& state) -> void;
+
+///
 /// Pushes a module, creating it and every module above it that does not exist
 /// yet. A module is an empty, read-only table: reading a member finds it, or
 /// calls its getter if it is a property; writing calls a property's setter

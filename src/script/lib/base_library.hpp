@@ -99,6 +99,12 @@ auto register_traceback(lua_State& state) -> void;
 auto register_enum(lua_State& state) -> void;
 
 ///
+/// Hands the embedded signals what they report a failed callback through.
+/// \param state The state.
+///
+auto register_signals(lua_State& state) -> void;
+
+///
 /// Records the descriptors of a part of arude written in Lua, read from the
 /// Lua Language Server annotations in its source: the module, described by
 /// the file's comment "--- <path>: ...", and each "function M.name(" with

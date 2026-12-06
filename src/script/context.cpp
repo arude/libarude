@@ -115,6 +115,13 @@ auto context::evaluate(const std::string_view code, const std::source_location l
 
 ///
 ///
+auto context::run_pending() -> std::size_t
+{
+  return impl().mailbox()->run_pending();
+}
+
+///
+///
 context::context(std::unique_ptr<impl_t> impl)
   : pimpl_owner{std::move(impl)}
 {

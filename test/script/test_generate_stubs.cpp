@@ -128,6 +128,8 @@ SCENARIO("generate_stubs() writes Lua Language Server stubs for what is bound", 
     {
       REQUIRE(stubs.starts_with("---@meta\n"));
       REQUIRE(stubs.contains("---@class arude.error\n---@field code string"));
+      REQUIRE(stubs.contains("---@class arude.signal\nlocal object = {}\n"));
+      REQUIRE(stubs.contains("---@class arude.connection\n---@field connected boolean"));
     }
 
     THEN("a module is a class with its properties as fields")

@@ -13,8 +13,10 @@
 #include "arude/log.hpp"
 #include "arude/pimpl_owner.hpp"
 #include "arude/script/context.hpp"
+#include "arude/script/detail/mailbox.hpp"
 #include "arude/script/gui_dispatcher.hpp"
 #include "arude/script/script_error.hpp"
+#include "script/detail/context_impl.hpp"
 
 #include <stdexec/execution.hpp>
 
@@ -43,9 +45,10 @@ public:
   impl_t(impl_t&&) = delete;
 
   ///
-  /// Dtor, which stops the core thread before the state goes.
+  /// Dtor, which closes the core state's mailbox and stops the core thread
+  /// before the state goes.
   ///
-  ~impl_t() noexcept = default;
+  ~impl_t() noexcept;
 
   auto operator=(const impl_t&) -> impl_t& = delete;
   auto operator=(impl_t&&) -> impl_t& = delete;
@@ -104,6 +107,22 @@ engine::impl_t::impl_t(engine_options options, context core)
   : options_{std::move(options)}
   , core_{std::move(core)}
 {
+  // From now on, work other threads post to the core state runs on the core
+  // thread, and the core state never runs it on its own.
+  context::impl_t::owner_of(core_.state())
+    .mailbox()
+    ->attach(
+      [this](detail::mailbox::task_t task) -> void
+      { post([task = std::move(task)](context& core) mutable -> void { task(core.state()); }); },
+      [this] -> bool { return is_core_thread(); },
+      options_.gui.get());
+}
+
+///
+///
+engine::impl_t::~impl_t() noexcept
+{
+  context::impl_t::owner_of(core_.state()).mailbox()->close();
 }
 
 ///
@@ -151,6 +170,7 @@ auto engine::impl_t::post(task_t task) -> void
 auto engine::impl_t::stop(const std::source_location loc) -> void
 {
   stopped_.store(true);
+  context::impl_t::owner_of(core_.state()).mailbox()->close();
   thread_.shutdown(loc);
 }
 

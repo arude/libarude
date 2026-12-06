@@ -177,6 +177,15 @@ public: // Methods
   [[nodiscard]] auto evaluate(std::string_view code, std::source_location loc = std::source_location::current())
     -> std::string;
 
+  ///
+  /// Runs the work other threads have posted to this context, such as the
+  /// Lua callbacks of a signal fired elsewhere. A context on its own runs
+  /// such work only here, on the thread that created it; one an engine owns
+  /// runs it on the core thread by itself, and this does nothing.
+  /// \return How many pieces of work ran.
+  ///
+  auto run_pending() -> std::size_t;
+
 private: // Structors
   ///
   /// Takes over a prepared state.

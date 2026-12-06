@@ -8,9 +8,11 @@
 ///
 #include "script/detail/context_impl.hpp"
 
+#include "arude/log.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
 #include "arude/script/detail/binding.hpp"
+#include "arude/script/detail/mailbox.hpp"
 #include "arude/script/registry.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
@@ -151,7 +153,7 @@ auto join_inspected(lua_State& state) -> int
 /// remaining arguments, in the scripts' environment, which is the function's
 /// upvalue. Only ever given to the prelude.
 /// \param state The calling state.
-/// \return 1: what the file returns.
+/// \return Everything the file returns.
 ///
 auto load_module(lua_State* const state) -> int
 {
@@ -172,8 +174,8 @@ auto load_module(lua_State* const state) -> int
   lua_pushvalue(state, lua_upvalueindex(1));
   lua_setupvalue(state, -2, 1);
   lua_replace(state, 1);
-  lua_call(state, lua_gettop(state) - 1, 1);
-  return 1;
+  lua_call(state, lua_gettop(state) - 1, LUA_MULTRET);
+  return lua_gettop(state);
 }
 
 } // namespace
@@ -187,7 +189,15 @@ context::impl_t::impl_t(context_options options)
 
 ///
 ///
-context::impl_t::~impl_t() noexcept = default;
+context::impl_t::~impl_t() noexcept
+{
+  // First, so that nothing arriving from another thread reaches the state
+  // while it is being torn down.
+  if(mailbox_)
+  {
+    mailbox_->close();
+  }
+}
 
 ///
 ///
@@ -240,11 +250,36 @@ auto context::impl_t::state() -> lua_State&
 
 ///
 ///
+auto context::impl_t::mailbox() const -> const detail::mailbox_sptr_t&
+{
+  return mailbox_;
+}
+
+///
+///
 auto context::impl_t::owner_of(lua_State& state) -> impl_t&
 {
   auto* user_data = static_cast<void*>(nullptr);
   lua_getallocf(&state, &user_data);
   return *static_cast<impl_t*>(user_data);
+}
+
+///
+///
+auto context::impl_t::report_failure(const std::string_view where, const std::string_view message) -> void
+{
+  log(log_level::error, "lua", std::format("{} failed: {}", where, message));
+  if(failure_handler_)
+  {
+    failure_handler_(where, message);
+  }
+}
+
+///
+///
+auto context::impl_t::failure_handler(failure_handler_t handler) -> void
+{
+  failure_handler_ = std::move(handler);
 }
 
 ///
@@ -260,6 +295,7 @@ auto context::impl_t::open(const std::source_location loc) -> void
   {
     lua_sethook(state_.get(), &check_deadline, LUA_MASKCOUNT, deadline_check_interval);
   }
+  mailbox_ = std::make_shared<detail::mailbox>(*state_);
   lua_pushcfunction(state_.get(), &prepare_sandbox);
   lua_pushlightuserdata(state_.get(), this);
   call(1, 0, loc);
@@ -489,7 +525,8 @@ auto context::impl_t::run_prelude(lua_State* const state) -> int
 
   // The prelude adds the parts written in Lua and then makes everything
   // shared read-only. It is given the loader, the set of read-only tables,
-  // and the table holding arude's members, since arude itself refuses writes.
+  // the table holding arude's members, since arude itself refuses writes,
+  // and the internal table, which hands values between C++ and Lua.
   self.push_environment();
   lua_pushcclosure(state, &load_module, 1);
   lua_pushvalue(state, -1);
@@ -499,7 +536,8 @@ auto context::impl_t::run_prelude(lua_State* const state) -> int
   lua_getglobal(state, "arude");
   detail::push_module_values(*state, -1);
   lua_remove(state, -2);
-  lua_call(state, 4, 0);
+  detail::push_internal_table(*state);
+  lua_call(state, 5, 0);
   lua_pop(state, 1);
   return 0;
 }

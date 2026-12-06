@@ -14,6 +14,7 @@
 
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/detail/mailbox.hpp"
 #include "arude/script/registry.hpp"
 #include "arude/script/vfs.hpp"
 
@@ -22,6 +23,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <source_location>
 #include <string_view>
@@ -38,6 +40,14 @@ namespace arude::script
 ///
 class context::impl_t final
 {
+public: // Typedefs
+  ///
+  /// What hears about a script failure the context isolated, such as a
+  /// callback that raised an error: where it was, and the message with its
+  /// traceback.
+  ///
+  using failure_handler_t = std::function<void(std::string_view where, std::string_view message)>;
+
 public: // Structors / Operators
   ///
   /// Ctor, which only keeps the options; open() creates the state.
@@ -92,6 +102,11 @@ public: // Accessors
   [[nodiscard]] auto state() -> lua_State&;
 
   ///
+  /// \return The way into this context's thread; see detail::mailbox.
+  ///
+  [[nodiscard]] auto mailbox() const -> const detail::mailbox_sptr_t&;
+
+  ///
   /// Finds the impl_t that owns a state, through the allocator's user data.
   /// \param state A state some impl_t opened.
   /// \return Its owner.
@@ -99,6 +114,20 @@ public: // Accessors
   [[nodiscard]] static auto owner_of(lua_State& state) -> impl_t&;
 
 public: // Methods
+  ///
+  /// Reports a script failure the context isolated: logs it on the channel
+  /// "lua", and tells the failure handler.
+  /// \param where What failed, such as "A callback of player.file_loaded".
+  /// \param message The error, with its traceback.
+  ///
+  auto report_failure(std::string_view where, std::string_view message) -> void;
+
+  ///
+  /// Sets what hears about isolated failures, besides the log.
+  /// \param handler The handler; empty for none.
+  ///
+  auto failure_handler(failure_handler_t handler) -> void;
+
   ///
   /// Creates the state and prepares its sandbox, in protected mode so that
   /// running out of memory on the way is an exception rather than a panic.
@@ -250,6 +279,8 @@ private: // Variables
   bool timed_out_ = false;
   std::chrono::steady_clock::time_point deadline_;
   int environment_ = LUA_NOREF;
+  detail::mailbox_sptr_t mailbox_;
+  failure_handler_t failure_handler_;
 
   // Last, so that it is destroyed first: closing the state runs finalizers,
   // which the hook and the allocator count against the members above.

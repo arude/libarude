@@ -472,6 +472,13 @@ auto push_frozen_set(lua_State& state) -> void
 
 ///
 ///
+auto push_internal_table(lua_State& state) -> void
+{
+  push_shared_table(state, "arude.script.internal", nullptr);
+}
+
+///
+///
 auto push_module(lua_State& state, const std::string_view path) -> void
 {
   auto& bindings = registry_of(state);

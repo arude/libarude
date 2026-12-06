@@ -35,12 +35,13 @@ auto register_base_library(lua_State& state, const context_options& options) -> 
   register_time(state);
   register_traceback(state);
   register_enum(state);
+  register_signals(state);
 
-  // The prelude adds these, as the parts written in Lua; their descriptors
-  // come from the annotations in their source.
+  // The prelude adds the other embedded files, the parts written in Lua; their
+  // descriptors come from the annotations in their source.
   for(const auto& chunk : embedded_chunks())
   {
-    if(chunk.name == "table" || chunk.name == "string")
+    if(chunk.name != "prelude")
     {
       describe_lua_module(registry_of(state), std::format("arude.{}", chunk.name), chunk.source);
     }
