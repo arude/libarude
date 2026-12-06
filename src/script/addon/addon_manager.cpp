@@ -314,6 +314,13 @@ private: // Methods
   auto store_settings(const addon_record& record) -> void;
 
   ///
+  /// \param record An addon in load order.
+  /// \return What is wrong with its contributions, as start() checks them;
+  ///         empty if nothing is.
+  ///
+  [[nodiscard]] auto contribution_problem(const addon_record& record) const -> std::string;
+
+  ///
   /// Reads an addon's saved variables out of its environment and keeps
   /// them, in its file too if there is a folder for them. What cannot be
   /// saved or written is logged.
@@ -497,20 +504,36 @@ auto addon_manager::impl_t::start(std::vector<discovered_addon> addons, const st
     records_.push_back(addon_record{.addon = std::move(by_id.at(failure.id)), .resolvable = false});
   }
 
+  // In load order, so what an addon depends on has been looked at first.
+  auto unusable = std::set<std::string, std::less<>>{};
   for(auto& record : records_)
   {
     read_settings(record);
-    if(record.resolvable)
+    const auto& manifest = record.addon.manifest;
+    auto problem = std::string{};
+    if(!record.resolvable)
     {
-      change(record, addon_state::resolved);
+      problem = std::ranges::find(resolution.failures, manifest.id, &addon_failure::id)->message;
+    }
+    else if(const auto failed = std::ranges::find_if(
+              manifest.dependencies,
+              [&unusable](const addon_requirement& dependency) -> bool { return unusable.contains(dependency.id); });
+            failed != manifest.dependencies.end())
+    {
+      problem = std::format("it needs {}, which failed", failed->id);
     }
     else
     {
-      change(
-        record,
-        addon_state::failed,
-        std::ranges::find(resolution.failures, record.addon.manifest.id, &addon_failure::id)->message);
+      problem = contribution_problem(record);
     }
+    if(problem.empty())
+    {
+      change(record, addon_state::resolved);
+      continue;
+    }
+    record.resolvable = false;
+    unusable.insert(manifest.id);
+    change(record, addon_state::failed, std::move(problem));
   }
   for(auto& record : records_)
   {
@@ -1063,6 +1086,56 @@ auto addon_manager::impl_t::read_settings(addon_record& record) -> void
   {
     core.report_failure(where, problem);
   }
+}
+
+///
+///
+auto addon_manager::impl_t::contribution_problem(const addon_record& record) const -> std::string
+{
+  const auto& manifest = record.addon.manifest;
+  const auto known_slot = [this](const std::string& slot) -> bool
+  { return options_.slots.empty() || std::ranges::contains(options_.slots, slot); };
+  const auto declared_by = [](const addon_manifest& declaring, const std::string& command) -> bool
+  { return std::ranges::contains(declaring.commands, command, &addon_command::id); };
+  const auto reachable = [this, &manifest, &declared_by](const std::string& command) -> bool
+  {
+    return declared_by(manifest, command) ||
+           std::ranges::any_of(
+             manifest.dependencies,
+             [this, &declared_by, &command](const addon_requirement& dependency) -> bool
+             { return declared_by(find(dependency.id)->addon.manifest, command); });
+  };
+  for(const auto& menu : manifest.menus)
+  {
+    if(!known_slot(menu.slot))
+    {
+      return std::format(
+        "its menu entry for {} names slot '{}', which the application does not have", menu.command, menu.slot);
+    }
+    if(!reachable(menu.command))
+    {
+      return std::format(
+        "its menu entry names command '{}', which neither it nor its dependencies declare", menu.command);
+    }
+  }
+  for(const auto& binding : manifest.keybindings)
+  {
+    if(!reachable(binding.command))
+    {
+      return std::format(
+        "its keybinding {} names command '{}', which neither it nor its dependencies declare",
+        binding.key,
+        binding.command);
+    }
+  }
+  for(const auto& panel : manifest.panels)
+  {
+    if(!known_slot(panel.slot))
+    {
+      return std::format("its panel {} names slot '{}', which the application does not have", panel.id, panel.slot);
+    }
+  }
+  return {};
 }
 
 ///

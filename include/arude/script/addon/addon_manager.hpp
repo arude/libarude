@@ -108,6 +108,12 @@ struct addon_manager_options final
   std::uint64_t cache_quota = default_quota;
 
   ///
+  /// The slots the application has, which addons' menu entries and panels
+  /// name; empty takes any.
+  ///
+  std::vector<std::string> slots;
+
+  ///
   /// Asked about each permission an addon that is not trusted asks for;
   /// empty grants none. A trusted addon has every permission it asks for.
   ///
@@ -300,7 +306,10 @@ public: // Methods
   ///
   /// Takes addons as discover_addons() found them, puts them in load order,
   /// as resolve_addons() does, and loads each that is not loaded on demand.
-  /// Those that cannot be loaded are marked failed. May be called once.
+  /// An addon is marked failed, with what depends on it, if it cannot be put
+  /// in order, if a menu entry or panel names a slot the options do not
+  /// list, or if a menu entry or keybinding names a command neither it nor
+  /// one of its dependencies declares. May be called once.
   /// \param addons The addons, with distinct ids.
   /// \param loc The caller, reported by an exception.
   /// \throws exception_t script_error::in_use if called before.

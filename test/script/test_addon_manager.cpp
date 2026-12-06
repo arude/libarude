@@ -1036,3 +1036,80 @@ SCENARIO("Addons read their settings, and are told when the user changes one", "
     }
   }
 }
+
+SCENARIO("Contributions must name slots the application has and commands the addon can reach", "[script][addons]")
+{
+  GIVEN("addons whose menus, keys and panels name slots and commands, good and bad")
+  {
+    auto host = addon_host{"addons_contributions"};
+    host.put_addon("eta", "", R"(
+[[addon.commands]]
+id = "eta.run"
+title = "Run"
+
+[[addon.menus]]
+slot = "main_menu"
+command = "eta.run"
+
+[[addon.keybindings]]
+command = "eta.run"
+key = "F5"
+)");
+    host.put_addon("theta", "", R"(dependencies = ["eta"]
+
+[[addon.menus]]
+slot = "main_menu"
+command = "eta.run"
+
+[[addon.panels]]
+id = "theta.overlay"
+slot = "video_overlay"
+qml = "overlay.qml"
+)");
+    host.put("theta", "overlay.qml", "Item {}");
+    host.put_addon("iota", "", R"(
+[[addon.commands]]
+id = "iota.run"
+title = "Run"
+
+[[addon.menus]]
+slot = "nowhere"
+command = "iota.run"
+)");
+    host.put_addon("kappa", "", R"(
+[[addon.keybindings]]
+command = "eta.run"
+key = "F6"
+)");
+    host.put_addon("lambda", "", R"(dependencies = ["iota"])");
+    host.put_addon("mu", "", R"(
+[[addon.panels]]
+id = "mu.overlay"
+slot = "nowhere"
+qml = "overlay.qml"
+)");
+    host.put("mu", "overlay.qml", "Item {}");
+    host.put_addon("nu", "", R"(
+[[addon.menus]]
+slot = "main_menu"
+command = "nu.missing"
+)");
+    auto manager = arude::script::addon_manager{
+      host.lua(), arude::script::addon_manager_options{.slots = {"main_menu", "video_overlay"}}};
+    manager.start(host.discover());
+
+    THEN("an addon naming what it may name loads, and one naming more fails with what depends on it")
+    {
+      REQUIRE(manager.state("eta") == arude::script::addon_state::initialised);
+      REQUIRE(manager.state("theta") == arude::script::addon_state::initialised);
+      REQUIRE(manager.failure("iota").contains("slot 'nowhere'"));
+      REQUIRE(manager.failure("kappa").contains("command 'eta.run', which neither it nor its dependencies declare"));
+      REQUIRE(manager.failure("lambda") == "it needs iota, which failed");
+      REQUIRE(manager.failure("mu").contains("panel mu.overlay names slot 'nowhere'"));
+      REQUIRE(manager.failure("nu").contains("command 'nu.missing'"));
+      REQUIRE_FALSE(manager.load("iota"));
+      REQUIRE_FALSE(manager.load("lambda"));
+      REQUIRE(manager.contributions().size() == 2);
+    }
+  }
+}
