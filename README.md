@@ -290,6 +290,7 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   declares, checked against its type and range and stored; the addon reads
   it in `addon.settings` and hears of it through
   `addon.sigs.settings_changed`.
+  `examples/script` is a host running two addons and reloading one.
 - **Threads.** An engine runs its context on one thread. `post()` queues work
   from any thread; `call()` waits for a result, for at most 1000 ms by
   default, and refuses on the GUI thread the host names through a

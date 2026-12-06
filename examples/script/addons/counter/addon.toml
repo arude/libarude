@@ -1,0 +1,8 @@
+# The counter addon of arude_addon_host_example; see ../../README.md.
+
+[addon]
+version = 1
+id = "counter"
+name = "Counter"
+addon_version = "1.0.0"
+api = 1

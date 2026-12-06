@@ -1,0 +1,24 @@
+# The greeter addon of arude_addon_host_example; see ../../README.md.
+
+[addon]
+version = 1
+id = "greeter"
+name = "Greeter"
+addon_version = "1.0.0"
+api = 1
+saved_variables = ["GreeterDB"]
+permissions = ["vfs.data"]
+
+[[addon.commands]]
+id = "greeter.greet"
+title = "Greet"
+
+[[addon.menus]]
+slot = "main_menu"
+command = "greeter.greet"
+
+[[addon.settings]]
+key = "greeting"
+type = "string"
+default = "Hello"
+label = "Greeting"

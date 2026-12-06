@@ -940,6 +940,18 @@ if(ARUDE_BUILD_CONFIG_EXAMPLES)
   add_subdirectory(examples/config)
 endif()
 
+# ---- Scripting example ----
+
+# A host loading two addons, reloading one, and checking that nothing it
+# registered survives; see examples/script/README.md. It needs nothing but the
+# library and runs as a test, so it is on wherever libarude is the top-level
+# project and scripting is built.
+option(ARUDE_BUILD_SCRIPT_EXAMPLES "Build the scripting example" ${PROJECT_IS_TOP_LEVEL})
+
+if(ARUDE_BUILD_SCRIPT_EXAMPLES AND NOT ARUDE_NO_SCRIPT)
+  add_subdirectory(examples/script)
+endif()
+
 # ---- Benchmarks ----
 
 option(ARUDE_BUILD_BENCHMARKS "Build the benchmarks" ON)
