@@ -893,8 +893,8 @@ SCENARIO("a resume that fails leaves the session suspended for another try", "[n
 
   WHEN("the client reconnects to something that hangs up at once, and then to the host")
   {
-    auto [dead, far] = arude::net::memory_io::make_pair(pair.context.get_executor());
-    far->close();
+    auto [dead, dead_peer] = arude::net::memory_io::make_pair(pair.context.get_executor());
+    dead_peer->close();
     pair.client.connect(std::move(dead));
     REQUIRE(run_until(
       pair.context,
