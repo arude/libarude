@@ -55,8 +55,9 @@ enum class addon_state : std::uint8_t
 struct addon_manager_options final
 {
   ///
-  /// The folder each addon's saved variables are kept in, as <id>.toml.
-  /// Empty keeps them only while the manager lives, across reloads.
+  /// The folder each addon's saved variables are kept in, in a file named
+  /// after its id, with the extension .toml. Empty keeps them only while
+  /// the manager lives, across reloads.
   ///
   std::filesystem::path saved_variables;
 };

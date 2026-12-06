@@ -75,7 +75,7 @@ using addon_setting_value_t = std::variant<bool, std::int64_t, double, std::stri
 
 ///
 /// A setting an addon declares. The application generates its page, and
-/// scripts read it as addon.settings.<key>.
+/// scripts read it as `addon.settings.` followed by its key.
 ///
 struct addon_setting final
 {
