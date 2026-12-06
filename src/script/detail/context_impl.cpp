@@ -10,6 +10,8 @@
 
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/detail/binding.hpp"
+#include "arude/script/registry.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
 #include "script/detail/guarded.hpp"
@@ -217,6 +219,36 @@ auto context::impl_t::file_system() const -> const vfs&
 
 ///
 ///
+auto context::impl_t::bindings() -> registry&
+{
+  return bindings_;
+}
+
+///
+///
+auto context::impl_t::bindings() const -> const registry&
+{
+  return bindings_;
+}
+
+///
+///
+auto context::impl_t::state() -> lua_State&
+{
+  return *state_;
+}
+
+///
+///
+auto context::impl_t::owner_of(lua_State& state) -> impl_t&
+{
+  auto* user_data = static_cast<void*>(nullptr);
+  lua_getallocf(&state, &user_data);
+  return *static_cast<impl_t*>(user_data);
+}
+
+///
+///
 auto context::impl_t::open(const std::source_location loc) -> void
 {
   state_.reset(lua_newstate(&allocate, this, luaL_makeseed(nullptr)));
@@ -333,9 +365,7 @@ auto context::impl_t::allocate(
 ///
 auto context::impl_t::check_deadline(lua_State* const state, [[maybe_unused]] lua_Debug* const debug) -> void
 {
-  auto* user_data = static_cast<void*>(nullptr);
-  lua_getallocf(state, &user_data);
-  auto& self = *static_cast<impl_t*>(user_data);
+  auto& self = owner_of(*state);
   if(self.depth_ == 0 || std::chrono::steady_clock::now() < self.deadline_)
   {
     return;
@@ -443,13 +473,14 @@ auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
   detail::register_base_library(*state, self.options_);
 
   // The prelude adds the parts written in Lua and then makes everything
-  // shared read-only; it is given the loader as its one argument.
+  // shared read-only; it is given the loader and the set of read-only tables.
   self.push_environment();
   lua_pushcclosure(state, &load_module, 1);
   lua_pushvalue(state, -1);
   lua_pushstring(state, "prelude");
   lua_pushvalue(state, -3);
-  lua_call(state, 2, 0);
+  detail::push_frozen_set(*state);
+  lua_call(state, 3, 0);
   lua_pop(state, 1);
   return 0;
 }

@@ -21,6 +21,8 @@ namespace
 
 ///
 /// arude.enum.name(enum_table, value): the name a value has in an enum table.
+/// A bound enum is a read-only table whose entries only pairs() sees, so the
+/// table is walked through its __pairs if it has one.
 /// \param state The calling state.
 /// \return 1: the name, or nil if no entry has that value.
 ///
@@ -28,18 +30,40 @@ auto name(lua_State* const state) -> int
 {
   luaL_checktype(state, 1, LUA_TTABLE);
   luaL_checkany(state, 2);
-  lua_pushnil(state);
-  while(lua_next(state, 1) != 0)
+  lua_settop(state, 2);
+  if(luaL_getmetafield(state, 1, "__pairs") == LUA_TNIL)
   {
-    if(lua_rawequal(state, -1, 2) != 0)
+    lua_pushnil(state);
+    while(lua_next(state, 1) != 0)
+    {
+      if(lua_rawequal(state, -1, 2) != 0)
+      {
+        lua_pop(state, 1);
+        return 1;
+      }
+      lua_pop(state, 1);
+    }
+    lua_pushnil(state);
+    return 1;
+  }
+
+  // Stack: table, value, iterator, state, control.
+  lua_pushvalue(state, 1);
+  lua_call(state, 1, 3);
+  while(true)
+  {
+    lua_pushvalue(state, 3);
+    lua_pushvalue(state, 4);
+    lua_pushvalue(state, 5);
+    lua_call(state, 2, 2);
+    if(lua_isnil(state, -2) || lua_rawequal(state, -1, 2) != 0)
     {
       lua_pop(state, 1);
       return 1;
     }
     lua_pop(state, 1);
+    lua_replace(state, 5);
   }
-  lua_pushnil(state);
-  return 1;
 }
 
 } // namespace

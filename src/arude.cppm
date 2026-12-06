@@ -414,15 +414,22 @@ using ::arude::sqlite::detail::sqlite_errors_formatter_t;
 export namespace arude::script
 {
 
+using ::arude::script::access;
 using ::arude::script::application_info;
 using ::arude::script::context;
 using ::arude::script::context_options;
+using ::arude::script::deprecated_use;
+using ::arude::script::deprecation;
+using ::arude::script::descriptor;
+using ::arude::script::element_kind;
 using ::arude::script::engine;
 using ::arude::script::engine_options;
 using ::arude::script::exception_t;
 using ::arude::script::folder_backend;
 using ::arude::script::gui_dispatcher;
 using ::arude::script::gui_task_t;
+using ::arude::script::parameter;
+using ::arude::script::registry;
 using ::arude::script::script_error;
 using ::arude::script::vfs;
 using ::arude::script::vfs_backend;

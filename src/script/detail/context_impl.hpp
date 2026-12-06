@@ -14,6 +14,7 @@
 
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/registry.hpp"
 #include "arude/script/vfs.hpp"
 
 #include <lauxlib.h>
@@ -74,6 +75,28 @@ public: // Accessors
   /// \return The files scripts can reach.
   ///
   [[nodiscard]] auto file_system() const -> const vfs&;
+
+  ///
+  /// \return What has been bound into the state.
+  ///
+  [[nodiscard]] auto bindings() -> registry&;
+
+  ///
+  /// \return What has been bound into the state.
+  ///
+  [[nodiscard]] auto bindings() const -> const registry&;
+
+  ///
+  /// \return The state.
+  ///
+  [[nodiscard]] auto state() -> lua_State&;
+
+  ///
+  /// Finds the impl_t that owns a state, through the allocator's user data.
+  /// \param state A state some impl_t opened.
+  /// \return Its owner.
+  ///
+  [[nodiscard]] static auto owner_of(lua_State& state) -> impl_t&;
 
 public: // Methods
   ///
@@ -215,6 +238,7 @@ private: // Methods
 private: // Variables
   context_options options_;
   vfs vfs_;
+  registry bindings_;
   std::size_t used_ = 0;
   int depth_ = 0;
   bool timed_out_ = false;

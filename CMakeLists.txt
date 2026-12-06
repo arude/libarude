@@ -609,16 +609,17 @@ if(NOT ARUDE_NO_SCRIPT)
   target_sources(${PROJECT_NAME} PRIVATE "${script_embedded_lua}")
 endif()
 
-# PRIVATE: Lua is compiled into libarude behind src/script, and no header of
-# arude/script/ includes it or LuaBridge3. CMake still links the Lua library
-# into a consumer of the static library, as a link-only dependency.
+# PUBLIC: Lua is compiled into libarude, and arude/script/bind.hpp, the
+# binding builders a host instantiates, includes Lua's headers and LuaBridge3.
+# Both include directories are SYSTEM, so their warnings stay out of a
+# consumer's build. A host that only runs scripts never includes bind.hpp.
 #
 # The definition goes the same way round as the option, as ARUDE_NO_CONFIG's
 # does: defined only when scripting was declined.
 if(ARUDE_NO_SCRIPT)
   target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_NO_SCRIPT)
 else()
-  target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_script_luabridge)
+  target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_script_luabridge)
 endif()
 
 # PRIVATE: SQLiteCpp, and the SQLite it brings, are behind src/sqlite, and no
@@ -790,9 +791,6 @@ if(BUILD_TESTING)
   target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain)
   if(NOT ARUDE_NO_NET)
     target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME}_net_asio)
-  endif()
-  if(NOT ARUDE_NO_SCRIPT)
-    target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME}_script_luabridge)
   endif()
 
   # catch_discover_tests registers each test case with CTest individually.

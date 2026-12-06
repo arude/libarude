@@ -8,6 +8,7 @@
 ///
 /// arude.inspect, and the inspect() behind it.
 ///
+#include "arude/script/detail/binding.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
 
@@ -15,7 +16,6 @@
 #include <lua.h>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <format>
 #include <string>
@@ -27,27 +27,6 @@ namespace arude::script::detail
 {
 namespace
 {
-
-// Lua's reserved words, which cannot be written as a bare key. global is new
-// in Lua 5.5.
-inline constexpr auto reserved_words =
-  std::array<std::string_view, 23>{"and",      "break",  "do",     "else", "elseif", "end",   "false", "for",
-                                   "function", "global", "goto",   "if",   "in",     "local", "nil",   "not",
-                                   "or",       "repeat", "return", "then", "true",   "until", "while"};
-
-///
-/// \param text A key.
-/// \return Whether it can be written bare, as name = value.
-///
-auto is_identifier(const std::string_view text) -> bool
-{
-  const auto letter = [](const char c) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
-  const auto digit = [](const char c) -> bool { return c >= '0' && c <= '9'; };
-  return !text.empty() &&
-         letter(text.front()) &&
-         std::ranges::all_of(text, [&](const char c) -> bool { return letter(c) || digit(c); }) &&
-         !std::ranges::contains(reserved_words, text);
-}
 
 ///
 /// \param text A string's bytes.
@@ -440,7 +419,7 @@ auto inspector::write_entry(const int key, const int value, const int depth) -> 
   {
     auto size = std::size_t{0};
     const auto* const bytes = lua_tolstring(state_, key, &size);
-    if(const auto name = std::string_view{bytes, size}; is_identifier(name))
+    if(const auto name = std::string_view{bytes, size}; is_valid_name(name))
     {
       text_.append(name);
       text_.append(" = ");

@@ -20,8 +20,10 @@
 /// lua.run("greeting = 'hello'", "setup");
 /// ```
 ///
-/// Lua 5.5 is compiled into libarude, as C++, and is not visible in a header.
-/// Every error arrives as an arude::script::exception_t carrying a
+/// Lua 5.5 is compiled into libarude, as C++, and is not visible in these
+/// headers. A host that binds its own C++ into Lua includes
+/// arude/script/bind.hpp as well, the one header that brings in Lua and
+/// LuaBridge3. Every error arrives as an arude::script::exception_t carrying a
 /// script_error. The design, and what is still to come, is in
 /// docs/script-plan.md.
 ///
@@ -32,6 +34,7 @@
 #include "arude/script/engine.hpp"
 #include "arude/script/folder_backend.hpp"
 #include "arude/script/gui_dispatcher.hpp"
+#include "arude/script/registry.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
 #include "arude/script/vfs_backend.hpp"

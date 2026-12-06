@@ -10,8 +10,11 @@
 
 #include "arude/pimpl_owner.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/registry.hpp"
 #include "arude/script/vfs.hpp"
 #include "script/detail/context_impl.hpp"
+
+#include <lua.h>
 
 #include <cstddef>
 #include <memory>
@@ -70,6 +73,27 @@ auto context::file_system() const -> const vfs&
 auto context::memory_used() const -> std::size_t
 {
   return impl().memory_used();
+}
+
+///
+///
+auto context::bindings() -> registry&
+{
+  return impl().bindings();
+}
+
+///
+///
+auto context::bindings() const -> const registry&
+{
+  return impl().bindings();
+}
+
+///
+///
+auto context::state() -> lua_State&
+{
+  return impl().state();
 }
 
 ///

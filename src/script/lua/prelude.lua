@@ -12,15 +12,14 @@
 --- sees. Scripts keep writing freely to their own environment.
 ---
 
--- The C++ side passes the loader for the other embedded files.
-local load_module = ...
+-- The C++ side passes the loader for the other embedded files, and the set of
+-- read-only tables: every read-only proxy and every bound module, as keys, so
+-- the guarded rawset() below knows them. Its keys are weak, so a proxy nobody
+-- holds can still be collected.
+local load_module, frozen = ...
 
 local globals = _G
 local raw_set = rawset
-
--- Every read-only proxy, as keys, so the guarded rawset() below knows them.
--- Weak, so a proxy nobody holds can still be collected.
-local frozen = setmetatable({}, { __mode = "k" })
 
 arude.table = load_module("table", frozen)
 arude.string = load_module("string")

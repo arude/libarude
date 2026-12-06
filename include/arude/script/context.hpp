@@ -10,6 +10,7 @@
 
 #include "arude/pimpl_owner.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/registry.hpp"
 #include "arude/script/vfs.hpp"
 
 #include <cstddef>
@@ -17,6 +18,10 @@
 #include <source_location>
 #include <string>
 #include <string_view>
+
+// Only named here, for state(); its definition is in Lua's lua.h, which
+// arude/script/bind.hpp includes and this header does not.
+struct lua_State;
 
 namespace arude::script
 {
@@ -50,9 +55,12 @@ namespace arude::script
 /// lua.run("greeting = 'hello'", "setup");
 /// \endcode
 ///
+/// A host makes its own C++ reachable with the builders of
+/// arude/script/bind.hpp, which record what they bind in bindings().
+///
 /// Lua itself is compiled into libarude, as C++, and nothing of it is visible
-/// in this header. Not thread-safe: a context, like the Lua state inside it,
-/// is used from one thread at a time.
+/// in this header beyond the name lua_State. Not thread-safe: a context, like
+/// the Lua state inside it, is used from one thread at a time.
 ///
 // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions): the copy members come deleted from arude::noncopyable.
 class context final : private pimpl_owner<context>
@@ -119,6 +127,27 @@ public: // Accessors
   /// \return Bytes allocated, everything the state holds included.
   ///
   [[nodiscard]] auto memory_used() const -> std::size_t;
+
+  ///
+  /// Returns what has been bound into the state, with the builders of
+  /// arude/script/bind.hpp: the source of the Lua Language Server stubs.
+  /// \return The registry.
+  ///
+  [[nodiscard]] auto bindings() -> registry&;
+
+  ///
+  /// \copydoc bindings()
+  ///
+  [[nodiscard]] auto bindings() const -> const registry&;
+
+  ///
+  /// Returns the Lua state, for the builders of arude/script/bind.hpp. Code
+  /// that works on the state directly is outside the sandbox's guarantees:
+  /// what it puts in the globals is not read-only, and what it runs is not
+  /// under the time limit.
+  /// \return The state.
+  ///
+  [[nodiscard]] auto state() -> lua_State&;
 
 public: // Methods
   ///
