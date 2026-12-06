@@ -373,7 +373,7 @@ SCENARIO("The base library is described in the registry", "[script][base]")
     {
       const auto* const table = bindings.find("arude.table");
       REQUIRE(table != nullptr);
-      REQUIRE(table->doc == "copying, comparing, merging and protecting tables.");
+      REQUIRE(table->doc == "Copying, comparing, merging and protecting tables.");
 
       const auto* const deep_copy = bindings.find("arude.table.deep_copy");
       REQUIRE(deep_copy != nullptr);

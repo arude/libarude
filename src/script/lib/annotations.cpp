@@ -13,6 +13,7 @@
 #include "script/lib/base_library.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <ranges>
 #include <source_location>
@@ -147,9 +148,12 @@ auto describe_lua_module(registry& bindings, const std::string_view path, const 
   for(const auto line_range : std::views::split(source, '\n'))
   {
     const auto line = std::string_view{line_range};
-    if(module.doc.empty() && line.starts_with(title))
+    if(module.doc.empty() && line.starts_with(title) && line.size() > title.size())
     {
+      // The comment continues a sentence after the path; as a description on
+      // its own it starts one.
       module.doc = line.substr(title.size());
+      module.doc.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(module.doc.front())));
     }
     else if(line.starts_with(annotation_prefix))
     {
