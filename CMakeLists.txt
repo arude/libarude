@@ -792,6 +792,11 @@ if(BUILD_TESTING)
   if(NOT ARUDE_NO_NET)
     target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME}_net_asio)
   endif()
+  # The debugger's tests read and write the protocol's JSON, with the jsoncpp
+  # the library itself uses.
+  if(NOT ARUDE_NO_SCRIPT)
+    target_link_libraries(${PROJECT_NAME}_test PRIVATE jsoncpp_static)
+  endif()
 
   # catch_discover_tests registers each test case with CTest individually.
   list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
