@@ -255,6 +255,7 @@ All of these are part of the base library:
 | `arude.table` | `deep_copy`, `deep_compare` (a list of differences), `merge`, `keys`, `values`, `lock` (reject new keys), `readonly` (reject all writes) | Nanosurf's most used helpers (`deep_copy`, `deep_compare`, `table_append`, `lock_table`). `readonly` is also how the host API is protected. |
 | `arude.string` | `split`, `join`, `trim`, `starts_with`, `ends_with` | Missing from Lua's standard library and rewritten by every addon otherwise. |
 | `arude.enum.name(enum_table, value)` | Reverse lookup for bound enums, which are tables of name to value | What nanosurf's `num_table_invert` and enum maps are for. |
+| `arude.traceback` | `debug.traceback`, for `xpcall` | The `debug` library is removed by the sandbox; this one function is safe and needed for error handling. |
 | `sig:once(fn)` | Connect for one emission only | Nanosurf passes the connection into the slot (`connect_extended`) so a slot can disconnect itself; `once` covers the common case more simply. |
 | `.async_function(name, trigger, completion_signal, handler)` (binding builder) | Wraps "start an operation, then wait for its completion signal" into something a task can await: `local result = arude.tasks.await(stage.move_to(10))` | Nanosurf's `register_blocking_function` blocks the script thread on a future. Our one core thread must never block, so here the task yields and the other addons keep running. |
 | `.deprecated(api_level)` (binding builder) | Marks a function, property or signal as removed at an API level. First use logs a warning naming the addon, and stubs get `---@deprecated` | Nanosurf's `register_deprecated`; it ties into the manifest's `api` level. |
@@ -274,13 +275,70 @@ All of these are part of the base library:
 - `buffered_file_writer`, `to_snake_case`: specific to nanosurf's code
   generation and its Python compatibility.
 
+#### Error handling
+
+Lua's own `pcall` and `xpcall` stay in the sandbox, so a script gets
+`ok, result` the usual way. Nanosurf's `prequire` was `pcall(require, ...)`
+plus logging and an `init_complete` flag. The engine does the logging, and
+the addon state machine replaces the flag, so plain `pcall` is all that is
+left:
+
+```lua
+local ok, result = pcall(player.seek, 30)             -- ok == false: result is the error.
+local ok, mod = pcall(require, "optional_feature")    -- What prequire did.
+local ok, err = xpcall(risky, arude.traceback, arg)   -- With a stack trace.
+```
+
+- **Uncaught errors are still handled.** Every way into an addon runs inside
+  a protected call with a traceback handler: `init`, `tick`, `shutdown`,
+  signal callbacks, commands and tasks. An uncaught error is logged to
+  `lua_addon.<addon_id>` with its traceback, counted against the addon, and
+  the remaining callbacks still run. Scripts use `pcall` only where they want
+  to recover.
+- **`arude.traceback`** is `debug.traceback`, the one function of the
+  removed `debug` library that scripts still get, for use with `xpcall`.
+- **`pcall` works across a yield** since Lua 5.2, so
+  `pcall(arude.tasks.await, op)` works inside a task.
+- **`require` raises for a missing module,** listing the virtual paths it
+  searched, such as `addon:/optional_feature.lua`.
+
+**Two kinds of failure, two styles,** following libarude's C++ rule:
+exceptions for what should not happen, `std::expected` where failure is
+expected.
+
+| Kind | In C++ | In Lua | Example |
+| --- | --- | --- | --- |
+| Should not happen: wrong argument types, an invalid path, permission denied | The bound function throws `arude::exception` | A Lua error carrying the exception's message and C++ call site | `arude.vfs.read("../x")` |
+| Expected: a missing file, a cancelled dialog, the network down | The bound function returns `std::expected<T, E>` | Returns `value`, or `nil, err`, the Lua idiom of `io.open` | `arude.vfs.read("data:/missing.txt")` |
+
+```lua
+local text, err = arude.vfs.read("data:/history.txt")
+if not text then
+  if err.code == "not_found" then text = "" else arude.log.warn("history", "read failed: %s", err) end
+end
+```
+
+**The error object** is a table:
+
+- `code`: the C++ error enum's name through magic_enum, such as
+  `"not_found"`, so scripts compare stable strings rather than message text.
+- `message`: readable text.
+- `tostring(err)` returns the message.
+
+An error type that is just a string arrives as that string.
+
+**`std::expected` needs our own conversion.** LuaBridge3 converts it, but on
+failure it pushes only `nil` and drops the error. `bind.hpp` therefore
+recognises functions returning `std::expected` and returns `value` or
+`nil, err` itself.
+
 #### C++ and Lua: where each part is written
 
 The base library is split by what each part needs:
 
 | In C++ (`src/script/lib/*.cpp`) | In Lua (`src/script/lua/*.lua`) |
 | --- | --- |
-| `arude.log`, `arude.inspect`, `arude.info`, `arude.time`, `arude.enum.name`, `sig:once`, and everything behind `.async_function()` and `.deprecated()` | `arude.table` and `arude.string` |
+| `arude.log`, `arude.inspect`, `arude.info`, `arude.time`, `arude.traceback`, `arude.enum.name`, `sig:once`, and everything behind `.async_function()` and `.deprecated()` | `arude.table` and `arude.string` |
 | These touch C++ state (the log, clocks, the registry, signals) or must stay in step with the debugger's way of showing values | Pure table and string work, which is shorter and clearer in Lua and needs nothing from C++ |
 
 **`prelude.lua` plays the role of nanosurf's `main.lua`.** The engine runs it
