@@ -203,13 +203,6 @@ auto context::impl_t::memory_used() const -> std::size_t
 
 ///
 ///
-auto context::impl_t::state() -> lua_State&
-{
-  return *state_;
-}
-
-///
-///
 auto context::impl_t::file_system() -> vfs&
 {
   return vfs_;

@@ -37,7 +37,7 @@ namespace arude::script
 /// - It is a mount name, ":/", and a relative path. A mount name is lower case
 ///   letters, digits and "_", starting with a letter.
 /// - Parts are separated by "/" only, and none is empty, "." or "..".
-/// - No part holds a backslash, a control character or any of <>:"|?*, ends in
+/// - No part holds a backslash, a control character or any of `<>:"|?*`, ends in
 ///   a dot or a space, or is a name Windows reserves (CON, PRN, AUX, NUL,
 ///   COM1-COM9, LPT1-LPT9), with or without an extension.
 ///

@@ -220,6 +220,27 @@ SCENARIO("A folder backend will not follow symbolic links or read what it may no
 
     std::filesystem::permissions(folder.path() / "locked.txt", std::filesystem::perms::owner_all);
   }
+
+  GIVEN("a module that cannot be read")
+  {
+    const auto folder = test_helpers::temp_directory{"require_locked"};
+    put(folder.path() / "locked.lua", "return 1");
+    std::filesystem::permissions(folder.path() / "locked.lua", std::filesystem::perms::none);
+    auto lua = arude::script::context::create();
+    lua.file_system().mount("addon", std::make_unique<arude::script::folder_backend>(folder.path()));
+
+    THEN("require says it could not be read, rather than that it is missing")
+    {
+      // As above, root could read it anyway.
+      if(const auto probe = std::ifstream{folder.path() / "locked.lua"}; !probe)
+      {
+        REQUIRE_NOTHROW(lua.run(
+          "local ok, err = pcall(require, 'locked') assert(not ok and err:find('could not be read'))", "locked"));
+      }
+    }
+
+    std::filesystem::permissions(folder.path() / "locked.lua", std::filesystem::perms::owner_all);
+  }
 }
 
 #endif // #if !(defined _WIN32)

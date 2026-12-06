@@ -66,11 +66,6 @@ public: // Accessors
   [[nodiscard]] auto memory_used() const -> std::size_t;
 
   ///
-  /// \return The state. Only valid once open() has succeeded.
-  ///
-  [[nodiscard]] auto state() -> lua_State&;
-
-  ///
   /// \return The files scripts can reach.
   ///
   [[nodiscard]] auto file_system() -> vfs&;
