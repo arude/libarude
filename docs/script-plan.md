@@ -1315,6 +1315,19 @@ or above 95% and lands with its README section.
   to be held back and replayed. The context keeps each call's connection,
   dropping the ended ones whenever the list has doubled, so a call costs
   nothing once its operation is done.
+- **Hooks** chain on a table and a function name: the first hook puts a
+  dispatcher in the function's place, and removing the last puts the
+  function back, if the dispatcher is still there. Pre-hooks run in the
+  order added, then the wrappers from the last added inwards around the
+  function, then the post-hooks, which get the arguments rather than the
+  results, as World of Warcraft's post-hooks do. A failing pre- or
+  post-hook is reported and the call goes on; a failing wrapper is in the
+  call's path, so its error reaches the caller. The lists are replaced
+  rather than changed, so a call keeps the hooks it started with. A
+  function assigned over a dispatcher starts a fresh chain, and the old
+  hooks no longer run. Read-only tables, which is everything the host and
+  arude provide, cannot be hooked: hooks are script-on-script. Which addon
+  owns a hook joins in phase 4, so unloading one can remove its hooks.
 - **Deprecated signals** warn when a script connects to one, as a function
   warns when called.
 - **Stubs** declare a signal as `---@type arude.signal`, with the shape of its

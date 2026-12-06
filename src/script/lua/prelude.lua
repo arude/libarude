@@ -74,6 +74,7 @@ arude_members.tasks = freeze(tasks)
 arude_members.timer =
   freeze(load_module("timer", frozen, arude_members.traceback, internal.report, internal.now, scheduler.schedule))
 internal.scheduler = scheduler
+arude_members.hooks = freeze(load_module("hooks", frozen, arude_members.traceback, internal.report))
 
 -- The string library is also reachable as the __index of every string's
 -- metatable. Hiding that metatable leaves s:upper() working and the real table

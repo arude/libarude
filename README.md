@@ -248,8 +248,9 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   the libraries and the globals, with `_G` as their read-only view. What a
   script writes stays in its own environment.
 - **Base library.** The module `arude`: `log`, `inspect`, `info`, `time`,
-  `traceback`, `enum`, `table`, `string`, `signals`, `tasks` and `timer`. `print` writes to the log on the
-  channel `lua`. `table` and `string` are written in Lua and compiled into
+  `traceback`, `enum`, `table`, `string`, `signals`, `tasks`, `timer` and
+  `hooks`. `print` writes to the log on the channel `lua`. `table`,
+  `string` and the framework services are written in Lua and compiled into
   libarude as strings by `cmake/embed_lua.cmake`, so nothing is installed
   beside an application.
 - **Files.** Scripts reach files only through virtual paths, a mount name
@@ -262,6 +263,12 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   `arude.timer.after()` and `every()` call a function later. They run when
   the host calls `context::run_due(now)`, which can sleep until `next_due()`
   in between; `context_options::clock` gives tests a clock of their own.
+- **Hooks.** `arude.hooks.pre(t, "name", fn)` and `post()` run `fn` with a
+  script function's arguments before or after it, reporting rather than
+  raising its errors; `wrap(t, "name", function(super, ...) end)` takes the
+  function's place and calls on through `super`. `hook:remove()` takes one
+  away, and the function is put back with the last. What the host binds is
+  read-only, and cannot be hooked.
 - **Threads.** An engine runs its context on one thread. `post()` queues work
   from any thread; `call()` waits for a result, for at most 1000 ms by
   default, and refuses on the GUI thread the host names through a

@@ -34,7 +34,9 @@ inline constexpr auto annotation_prefix = std::string_view{"---@"};
 inline constexpr auto function_prefix = std::string_view{"function M."};
 
 ///
-/// Splits off the first word of a line, skipping blanks before it.
+/// Splits off the first word of a line, skipping blanks before it. A type is
+/// read as one word, so the embedded files write a function type without
+/// spaces, as in fun(super:function,...):any.
 /// \param text The text, which loses the word.
 /// \return The word, or nothing if only blanks were left.
 ///
