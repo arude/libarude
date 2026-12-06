@@ -36,6 +36,7 @@
 #include "arude/script/addon/addon_version.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/debug/debug_session.hpp"
 #include "arude/script/engine.hpp"
 #include "arude/script/folder_backend.hpp"
 #include "arude/script/generate_stubs.hpp"
@@ -45,6 +46,12 @@
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
 #include "arude/script/vfs_backend.hpp"
+
+// The debug server is built on Asio, which a build with ARUDE_NO_NET has not
+// fetched, so it has no debug server either.
+#if !(defined ARUDE_NO_NET)
+  #include "arude/script/debug/dap_server.hpp"
+#endif // #if !(defined ARUDE_NO_NET)
 // IWYU pragma: end_exports
 
 ///

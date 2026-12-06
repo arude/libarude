@@ -419,28 +419,29 @@ using ::arude::script::addon_command;
 using ::arude::script::addon_contributions;
 using ::arude::script::addon_discovery;
 using ::arude::script::addon_failure;
-using ::arude::script::addon_location;
-using ::arude::script::addon_origin;
-using ::arude::script::addon_problem;
-using ::arude::script::addon_trust_t;
 using ::arude::script::addon_grant_t;
 using ::arude::script::addon_keybinding;
+using ::arude::script::addon_location;
 using ::arude::script::addon_manager;
 using ::arude::script::addon_manager_options;
 using ::arude::script::addon_manager_sigs;
 using ::arude::script::addon_manifest;
 using ::arude::script::addon_menu_entry;
+using ::arude::script::addon_origin;
 using ::arude::script::addon_panel;
+using ::arude::script::addon_problem;
 using ::arude::script::addon_requirement;
 using ::arude::script::addon_resolution;
 using ::arude::script::addon_setting;
 using ::arude::script::addon_setting_type;
 using ::arude::script::addon_setting_value_t;
 using ::arude::script::addon_state;
+using ::arude::script::addon_trust_t;
 using ::arude::script::addon_version;
 using ::arude::script::application_info;
 using ::arude::script::context;
 using ::arude::script::context_options;
+using ::arude::script::debug_session;
 using ::arude::script::deprecated_use;
 using ::arude::script::deprecation;
 using ::arude::script::descriptor;
@@ -474,6 +475,18 @@ using ::arude::script::vfs_info;
 using ::arude::script::write_mode;
 
 } // namespace arude::script
+
+  #if !(defined ARUDE_NO_NET)
+
+// Built on Asio, which a build with ARUDE_NO_NET has not fetched.
+export namespace arude::script
+{
+
+using ::arude::script::dap_server;
+
+} // namespace arude::script
+
+  #endif // #if !(defined ARUDE_NO_NET)
 
 export namespace arude::script::detail
 {

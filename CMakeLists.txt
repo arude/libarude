@@ -319,8 +319,8 @@ if(NOT ARUDE_NO_NET)
   # clang-tidy's report. ASIO_NO_DEPRECATED keeps code written against it off
   # the interfaces Asio is retiring.
   #
-  # Not linked into the library: nothing in libarude uses it yet. Whatever does
-  # first decides whether a consumer has to see it.
+  # Linked into the library privately, by the debug server further down: no
+  # header of ours includes Asio, so a consumer never has to see it.
   add_library(${PROJECT_NAME}_net_asio INTERFACE)
   target_include_directories(${PROJECT_NAME}_net_asio SYSTEM INTERFACE "${asio_SOURCE_DIR}/include")
   target_compile_definitions(${PROJECT_NAME}_net_asio INTERFACE ASIO_STANDALONE ASIO_NO_DEPRECATED)
@@ -467,6 +467,12 @@ endif()
 # declined.
 if(ARUDE_NO_SCRIPT)
   list(FILTER sources EXCLUDE REGEX "/src/script/")
+endif()
+
+# The debug server carries the debugger over TCP through Asio, which is not
+# fetched when networking was declined. The session it carries still builds.
+if(ARUDE_NO_NET)
+  list(FILTER sources EXCLUDE REGEX "/src/script/debug/dap_server\\.cpp$")
 endif()
 
 # src/sqlite likewise includes SQLiteCpp, which is only fetched on request.
@@ -622,6 +628,16 @@ else()
   target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_script_luabridge)
 endif()
 
+# PRIVATE: Asio is behind src/script/debug/dap_server.cpp, and no header of
+# ours includes it. The definition is PUBLIC and goes the same way round as
+# the option, as ARUDE_NO_SCRIPT's does, so arude/script.hpp and the module
+# leave arude::script::dap_server out when there is none.
+if(ARUDE_NO_NET)
+  target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_NO_NET)
+elseif(NOT ARUDE_NO_SCRIPT)
+  target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_net_asio)
+endif()
+
 # PRIVATE: SQLiteCpp, and the SQLite it brings, are behind src/sqlite, and no
 # header of arude/sqlite/ includes either. CMake still links them into a
 # consumer of the static library, as link-only dependencies, so a consumer
@@ -765,6 +781,7 @@ if(BUILD_TESTING)
   # was declined.
   if(ARUDE_NO_NET)
     list(FILTER test_sources EXCLUDE REGEX "/test/net/")
+    list(FILTER test_sources EXCLUDE REGEX "/test/script/test_dap_server\\.cpp$")
   endif()
 
   # test/sqlite covers the SQLite wrapper, which is only built on request.

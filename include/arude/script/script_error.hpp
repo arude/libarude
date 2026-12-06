@@ -105,7 +105,13 @@ enum class script_error : std::uint8_t
   ///
   /// A value does not fit what it is given to: a setting's type or range.
   ///
-  invalid_value
+  invalid_value,
+
+  ///
+  /// A socket could not be opened, such as the debug server's on a port that
+  /// is taken.
+  ///
+  network
 };
 
 ///
