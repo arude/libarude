@@ -17,6 +17,7 @@
 #include "arude/script/vfs.hpp"
 #include "arude/sigslot/scoped_connection.hpp"
 
+#include <lauxlib.h>
 #include <lua.h>
 
 #include <chrono>
@@ -27,6 +28,7 @@
 #include <mutex>
 #include <optional>
 #include <source_location>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -219,6 +221,23 @@ auto apply_params(descriptor& element, const std::vector<std::string_view>& name
 /// \param message Readable text.
 ///
 auto push_error(lua_State& state, std::string_view code, std::string_view message) -> void;
+
+///
+/// The Lua side of a bound signal or query, as the builder made it.
+///
+struct bound_signal final
+{
+  std::string path;        ///< The signal's path, as "player.sigs.closing".
+  int deliver = LUA_NOREF; ///< The registry reference to its deliver function.
+  std::string result_name; ///< What callbacks return, as annotations spell it; empty for nothing.
+};
+
+///
+/// Logs, on the channel arude.script, that something failed with the
+/// exception being handled.
+/// \param what What failed, as "The answer to player.sigs.closing".
+///
+auto log_failure(std::string_view what) -> void;
 
 ///
 /// Creates the Lua side of a bound signal: the signal object, added to the

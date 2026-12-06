@@ -826,6 +826,13 @@ auto push_error(lua_State& state, const std::string_view code, const std::string
 
 ///
 ///
+auto log_failure(const std::string_view what) -> void
+{
+  log(log_level::error, "arude.script", std::format("{} failed: {}", what, exception_report()));
+}
+
+///
+///
 auto create_bound_signal(
   lua_State& state,
   const std::string_view module_path,

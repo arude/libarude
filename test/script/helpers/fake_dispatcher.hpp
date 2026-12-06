@@ -11,6 +11,7 @@
 #include "arude/script/gui_dispatcher.hpp"
 
 #include <cstddef>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -19,7 +20,7 @@ namespace test_helpers
 
 ///
 /// A GUI dispatcher whose GUI thread is the thread that made it, and which
-/// keeps what is posted for the test to run.
+/// keeps what is posted, from any thread, for the test to run.
 ///
 class fake_dispatcher final : public arude::script::gui_dispatcher
 {
@@ -46,6 +47,7 @@ private:
   [[nodiscard]] auto do_is_gui_thread() const -> bool override;
 
   std::thread::id gui_thread_ = std::this_thread::get_id();
+  mutable std::mutex mutex_;
   std::vector<arude::script::gui_task_t> tasks_;
 };
 

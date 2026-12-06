@@ -1270,6 +1270,12 @@ or above 95% and lands with its README section.
 - **The GUI thread** calls no callbacks for a waiting signal: it logs an
   error and returns the fold of no answers. A void signal that does not wait
   is posted from the GUI thread as from any other.
+- **Queries have no timeout.** The answer is sent from the context's thread
+  once the callbacks have run, so a stuck script delays it by at most the
+  time limit, plus whatever was queued ahead. A request the context drops as
+  it goes is answered as if no callback had answered, so a GUI waiting on
+  the answer is never left hanging. The collector is the template argument,
+  `all_of` by default: `.query<arude::sigslot::sum>(...)`.
 - **Deprecated signals** warn when a script connects to one, as a function
   warns when called.
 - **Stubs** declare a signal as `---@type arude.signal`, with the shape of its

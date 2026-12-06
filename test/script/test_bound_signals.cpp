@@ -29,6 +29,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <format>
 #include <functional>
 #include <future>
 #include <memory>
@@ -491,6 +492,140 @@ SCENARIO("Connecting to a deprecated bound signal warns once", "[script][bound_s
         REQUIRE(warnings[0].message.contains("demo.sigs.changed"));
         REQUIRE(lua.bindings().deprecated_uses().size() == 1);
         REQUIRE(arude::script::generate_stubs(lua.bindings()).contains("use demo.sigs.updated instead"));
+      }
+    }
+  }
+}
+
+SCENARIO("A query is answered on the answer signal, with the request's arguments", "[script][bound_signals]")
+{
+  GIVEN("a context with a query bound")
+  {
+    auto requested = arude::sigslot::sig<void(std::string)>{};
+    auto answered = arude::sigslot::sig<void(bool, std::string)>{};
+    auto answers = std::vector<std::string>{};
+    const auto connection = answered.connect(
+      [&answers](const bool keep, const std::string& path) -> void
+      { answers.push_back(std::format("{} {}", keep, path)); });
+    auto lua = arude::script::context::create();
+    arude::script::module(lua, "demo")
+      .query("close_requested", requested, answered)
+      .doc("Return false to keep it open.")
+      .params("path");
+
+    THEN("a request on the context's thread is answered at once, folded by all_of")
+    {
+      requested("a.txt");
+      lua.run("demo.sigs.close_requested:connect(function(path) return path ~= 'notes.txt' end)", "connect");
+      requested("b.txt");
+      requested("notes.txt");
+      REQUIRE(answers == std::vector<std::string>{"true a.txt", "true b.txt", "false notes.txt"});
+    }
+
+    THEN("the stubs declare the request with the answer's type")
+    {
+      REQUIRE(
+        arude::script::generate_stubs(lua.bindings())
+          .contains(
+            "---Callbacks are called as fun(path: string): boolean.\n---@type arude.signal\n"
+            "demo.sigs.close_requested = {}\n"));
+    }
+
+    WHEN("a request from another thread is dropped with the context")
+    {
+      auto sum_requested = shared_sig_t<void(int)>{};
+      auto sum_answered = arude::sigslot::sig<void(int, int)>{};
+      auto sum = -1;
+      const auto sum_connection =
+        sum_answered.connect([&sum](const int total, [[maybe_unused]] const int request) -> void { sum = total; });
+      {
+        auto other = arude::script::context::create();
+        arude::script::module(other, "demo").query<arude::sigslot::sum>("counted", sum_requested, sum_answered);
+        other.run("demo.sigs.counted:connect(function(n) return n * 2 end)", "connect");
+        std::jthread{[&sum_requested] -> void { sum_requested(3); }}.join();
+        REQUIRE(sum == -1);
+      }
+
+      THEN("it is answered as if no callback had answered")
+      {
+        REQUIRE(sum == 0);
+      }
+    }
+  }
+}
+
+SCENARIO("An engine answers a query from another thread on its core thread", "[script][bound_signals]")
+{
+  GIVEN("an engine with a query bound")
+  {
+    auto requested = shared_sig_t<void(int)>{};
+    auto answered = shared_sig_t<void(int, int)>{};
+    auto lua = arude::script::engine::start();
+    auto promise = std::promise<std::pair<int, bool>>{};
+    auto result = promise.get_future();
+    const auto connection = answered.connect(
+      [&promise, &lua](const int total, [[maybe_unused]] const int request) -> void
+      { promise.set_value({total, lua.is_core_thread()}); });
+    lua.call(
+      [&requested, &answered](arude::script::context& core) -> void
+      {
+        arude::script::module(core, "demo").query<arude::sigslot::sum>("counted", requested, answered);
+        core.run(
+          "demo.sigs.counted:connect(function(n) return n end);"
+          "demo.sigs.counted:connect(function(n) return n * 10 end)",
+          "connect");
+      });
+
+    WHEN("the request is emitted here")
+    {
+      requested(4);
+
+      THEN("the folded answer is emitted on the core thread")
+      {
+        REQUIRE(result.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
+        REQUIRE(result.get() == std::pair{44, true});
+      }
+    }
+  }
+}
+
+SCENARIO("A query from the GUI thread returns at once and is answered there", "[script][bound_signals]")
+{
+  GIVEN("an engine whose GUI thread is this one, with a query bound")
+  {
+    auto requested = shared_sig_t<void(std::string)>{};
+    auto answered = shared_sig_t<void(bool, std::string)>{};
+    const auto dispatcher = std::make_shared<test_helpers::fake_dispatcher>();
+    auto options = arude::script::engine_options{};
+    options.gui = dispatcher;
+    auto lua = arude::script::engine::start(options);
+    auto answer = std::string{};
+    const auto connection = answered.connect(
+      [&answer, &dispatcher](const bool keep, const std::string& path) -> void
+      { answer = std::format("{} {} {}", keep, path, dispatcher->is_gui_thread()); });
+    std::ignore = post_and_wait(
+      lua,
+      [&requested, &answered](arude::script::context& core) -> std::string
+      {
+        arude::script::module(core, "demo").query("close_requested", requested, answered);
+        core.run("demo.sigs.close_requested:connect(function() return false end)", "connect");
+        return {};
+      });
+
+    WHEN("the request is emitted here")
+    {
+      requested("notes.txt");
+      REQUIRE(answer.empty());
+
+      THEN("the answer is posted to the GUI thread, and emitted when it runs")
+      {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+        while(dispatcher->pending() == 0 && std::chrono::steady_clock::now() < deadline)
+        {
+          std::this_thread::yield();
+        }
+        dispatcher->run_pending();
+        REQUIRE(answer == "false notes.txt true");
       }
     }
   }

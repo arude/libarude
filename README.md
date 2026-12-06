@@ -311,7 +311,9 @@ const auto stubs = arude::script::generate_stubs(core.bindings()); // For a .lua
   emission with `coalesce`; with `wait`, or with a result, the sender waits
   for at most a timeout, 1000 ms by default, and a result is folded from the
   callbacks' answers with the signal's own collector. A waiting signal
-  emitted on the GUI thread does not wait, and calls no callbacks. Scripts
+  emitted on the GUI thread does not wait, and calls no callbacks; the GUI
+  asks with `.query(name, request, answer)` instead, whose answer comes back
+  on a signal of its own, posted to the GUI thread. Scripts
   make signals of their own with `arude.signals.new()`, and emit a host's
   only where it is bound with `emittable`.
 

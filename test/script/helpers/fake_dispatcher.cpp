@@ -11,8 +11,10 @@
 #include "arude/script/gui_dispatcher.hpp"
 
 #include <cstddef>
+#include <mutex>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace test_helpers
 {
@@ -21,6 +23,7 @@ namespace test_helpers
 ///
 auto fake_dispatcher::pending() const -> std::size_t
 {
+  const auto lock = std::scoped_lock{mutex_};
   return tasks_.size();
 }
 
@@ -28,7 +31,12 @@ auto fake_dispatcher::pending() const -> std::size_t
 ///
 auto fake_dispatcher::run_pending() -> void
 {
-  for(auto& task : std::exchange(tasks_, {}))
+  auto tasks = std::vector<arude::script::gui_task_t>{};
+  {
+    const auto lock = std::scoped_lock{mutex_};
+    tasks.swap(tasks_);
+  }
+  for(auto& task : tasks)
   {
     task();
   }
@@ -38,6 +46,7 @@ auto fake_dispatcher::run_pending() -> void
 ///
 auto fake_dispatcher::do_post(arude::script::gui_task_t task) -> void
 {
+  const auto lock = std::scoped_lock{mutex_};
   tasks_.push_back(std::move(task));
 }
 
