@@ -426,6 +426,7 @@ using ::arude::script::engine;
 using ::arude::script::engine_options;
 using ::arude::script::exception_t;
 using ::arude::script::folder_backend;
+using ::arude::script::generate_stubs;
 using ::arude::script::gui_dispatcher;
 using ::arude::script::gui_task_t;
 using ::arude::script::parameter;

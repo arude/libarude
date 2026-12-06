@@ -49,6 +49,7 @@
 #include <rfl/to_view.hpp>
 
 #include <array>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <expected>
@@ -1195,6 +1196,19 @@ auto lua_literal(const T& value) -> std::string
   if constexpr(std::is_same_v<T, bool>)
   {
     return value ? "true" : "false";
+  }
+  else if constexpr(std::is_floating_point_v<T>)
+  {
+    // Lua has no literal for these; an expression is the closest.
+    if(std::isnan(value))
+    {
+      return "0/0";
+    }
+    if(std::isinf(value))
+    {
+      return value < 0 ? "-math.huge" : "math.huge";
+    }
+    return std::format("{}", value);
   }
   else if constexpr(std::is_arithmetic_v<T>)
   {

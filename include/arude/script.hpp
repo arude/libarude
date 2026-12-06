@@ -33,6 +33,7 @@
 #include "arude/script/context_options.hpp"
 #include "arude/script/engine.hpp"
 #include "arude/script/folder_backend.hpp"
+#include "arude/script/generate_stubs.hpp"
 #include "arude/script/gui_dispatcher.hpp"
 #include "arude/script/registry.hpp"
 #include "arude/script/script_error.hpp"
