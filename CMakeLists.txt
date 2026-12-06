@@ -327,6 +327,83 @@ if(NOT ARUDE_NO_NET)
   target_link_libraries(${PROJECT_NAME}_net_asio INTERFACE Threads::Threads)
 endif()
 
+# ---- Scripting ----
+
+# Lua and LuaBridge3, for the scripting framework planned in
+# docs/script-plan.md. Fetched by default, so the option declines it, with the
+# polarity of ARUDE_NO_CONFIG and ARUDE_NO_NET: on means nothing is downloaded
+# and no target is created.
+option(ARUDE_NO_SCRIPT "Build without Lua scripting" OFF)
+
+# Addon manifests, saved variables and settings are read and written through
+# the configuration support, so scripting cannot be built without it. Refused
+# here, by name, rather than left to fail later in a header.
+if(NOT ARUDE_NO_SCRIPT AND ARUDE_NO_CONFIG)
+  message(FATAL_ERROR "libarude: scripting needs the configuration support, which ARUDE_NO_CONFIG has "
+                      "switched off. Set ARUDE_NO_SCRIPT=ON as well.")
+endif()
+
+if(NOT ARUDE_NO_SCRIPT)
+  # Lua has no CMake of its own, so CPM only downloads the release tarball, and
+  # the hash pins exactly what was reviewed. lua.org publishes it as the source
+  # of record; the GitHub repository is a mirror of the development tree.
+  CPMAddPackage(
+    NAME lua
+    VERSION 5.5.1
+    URL https://www.lua.org/ftp/lua-5.5.1.tar.gz
+    URL_HASH SHA256=1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce
+    DOWNLOAD_ONLY YES)
+
+  # Every .c file is compiled as C++. Lua then raises errors with C++
+  # exceptions instead of longjmp, so an error crossing a C++ frame runs that
+  # frame's destructors rather than skipping them, which longjmp would do and
+  # which is undefined behaviour. The price is that Lua's symbols are mangled as
+  # C++: a C Lua elsewhere in the process cannot clash with them, and equally no
+  # C Lua module can be linked against them. lua.c and luac.c are the
+  # stand-alone interpreter and compiler, each with a main() of its own.
+  #
+  # LUA_USE_POSIX lets the library use mkstemp and popen instead of the ISO C
+  # fallbacks on every POSIX system, Android included. Native module loading
+  # (LUA_USE_DLOPEN) stays off: the sandbox never offers package.loadlib, and it
+  # would make every consumer link libdl.
+  file(GLOB lua_sources CONFIGURE_DEPENDS "${lua_SOURCE_DIR}/src/*.c")
+  list(FILTER lua_sources EXCLUDE REGEX "/(lua|luac)\\.c$")
+  set_source_files_properties(${lua_sources} PROPERTIES LANGUAGE CXX)
+
+  add_library(${PROJECT_NAME}_script_lua STATIC ${lua_sources})
+  set_target_properties(${PROJECT_NAME}_script_lua PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                                              CXX_STANDARD_REQUIRED ON
+                                                              CXX_EXTENSIONS OFF
+                                                              POSITION_INDEPENDENT_CODE ON)
+  # SYSTEM, so Lua's headers raise no warnings in our builds or in clang-tidy's
+  # report. Include lua.h, lauxlib.h and lualib.h, never lua.hpp: that wraps
+  # them in extern "C", which is wrong for a Lua compiled as C++.
+  target_include_directories(${PROJECT_NAME}_script_lua SYSTEM PUBLIC "${lua_SOURCE_DIR}/src")
+  if(UNIX)
+    target_compile_definitions(${PROJECT_NAME}_script_lua PRIVATE LUA_USE_POSIX)
+  endif()
+
+  # LuaBridge3 is header-only. The release tarball rather than a git clone,
+  # because the repository has luau, ravi and googletest as submodules that a
+  # clone would fetch for nothing. It has been in release candidates since
+  # 2022, so treat an upgrade as a change of its own.
+  CPMAddPackage(
+    NAME LuaBridge3
+    VERSION 3.0-rc16
+    URL https://github.com/kunitoki/LuaBridge3/archive/refs/tags/3.0-rc16.tar.gz
+    URL_HASH SHA256=d8707b071263c056bb5f913e576176b3a69e4fd5920e8a058a5152fe404b6068
+    DOWNLOAD_ONLY YES)
+
+  # SYSTEM for the same reason as Lua's headers; it also hides LuaBridge3's
+  # deprecated std::is_trivial at C++26.
+  #
+  # Neither target is linked into the library yet: nothing in libarude uses
+  # them. The first phase of the framework links them in.
+  add_library(${PROJECT_NAME}_script_luabridge INTERFACE)
+  target_include_directories(${PROJECT_NAME}_script_luabridge SYSTEM INTERFACE "${LuaBridge3_SOURCE_DIR}/Source")
+  target_link_libraries(${PROJECT_NAME}_script_luabridge INTERFACE ${PROJECT_NAME}_script_lua)
+endif()
+
 # ---- SQLite ----
 
 # The wrapper in arude/sqlite/, built on SQLiteCpp. Opt-in for now, so unlike
@@ -656,6 +733,12 @@ if(BUILD_TESTING)
     list(FILTER test_sources EXCLUDE REGEX "/test/sqlite/")
   endif()
 
+  # test/script covers the scripting, whose Lua and LuaBridge3 are not fetched
+  # at all when it was declined.
+  if(ARUDE_NO_SCRIPT)
+    list(FILTER test_sources EXCLUDE REGEX "/test/script/")
+  endif()
+
   add_executable(${PROJECT_NAME}_test ${test_sources})
   set_target_properties(${PROJECT_NAME}_test PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
                                                         CXX_STANDARD_REQUIRED ON
@@ -669,6 +752,9 @@ if(BUILD_TESTING)
   target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain)
   if(NOT ARUDE_NO_NET)
     target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME}_net_asio)
+  endif()
+  if(NOT ARUDE_NO_SCRIPT)
+    target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME}_script_luabridge)
   endif()
 
   # catch_discover_tests registers each test case with CTest individually.

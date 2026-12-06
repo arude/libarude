@@ -279,11 +279,14 @@ what the project is developed against. The first configure downloads
 [toml11](https://github.com/ToruNiina/toml11),
 [pugixml](https://github.com/zeux/pugixml),
 [JsonCpp](https://github.com/open-source-parsers/jsoncpp),
-[standalone Asio](https://github.com/chriskohlhoff/asio) and Catch2 through
-[CPM](https://github.com/cpm-cmake/CPM.cmake), so it needs network access; later
-ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp, toml11, pugixml and
-JsonCpp, and `-DARUDE_NO_NET=ON` skips Asio. SQLiteCpp is fetched only with
-`-DARUDE_ENABLE_SQLITE=ON`.
+[standalone Asio](https://github.com/chriskohlhoff/asio),
+[Lua](https://www.lua.org), [LuaBridge3](https://github.com/kunitoki/LuaBridge3)
+and Catch2 through [CPM](https://github.com/cpm-cmake/CPM.cmake), so it needs
+network access; later ones do not. `-DARUDE_NO_CONFIG=ON` skips reflect-cpp,
+toml11, pugixml and JsonCpp, `-DARUDE_NO_NET=ON` skips Asio, and
+`-DARUDE_NO_SCRIPT=ON` skips Lua and LuaBridge3. Scripting needs the
+configuration support, so `ARUDE_NO_CONFIG` must come with `ARUDE_NO_SCRIPT`.
+SQLiteCpp is fetched only with `-DARUDE_ENABLE_SQLITE=ON`.
 
 Of those, only Catch2 is test-only. magic_enum, spdlog, reflect-cpp, toml11,
 pugixml and JsonCpp are MIT licensed, and the last four come with the
@@ -313,6 +316,18 @@ It is under the Boost Software License. Nothing in libarude uses it yet, so it
 is not linked into the library: it is the `libarude_net_asio` target, which
 carries its headers, `ASIO_STANDALONE`, `ASIO_NO_DEPRECATED` and the threading
 library.
+
+Lua 5.5.1 and LuaBridge3 are MIT licensed, and are there for the scripting
+framework planned in [docs/script-plan.md](docs/script-plan.md). Nothing in
+libarude uses them yet, so neither is linked into the library: Lua is the
+`libarude_script_lua` static library, and `libarude_script_luabridge` adds
+LuaBridge3's headers to it. Lua is compiled as C++, so that a Lua error unwinds
+the C++ frames it crosses instead of jumping over them. Its symbols are
+therefore C++ names: a C Lua elsewhere in the same process cannot clash with
+them, and no Lua module compiled as C can be loaded against them. Include
+`lua.h`, `lauxlib.h` and `lualib.h`, never `lua.hpp`, which declares them
+`extern "C"`. LuaBridge3 is pinned to a release candidate, as it has had no
+final release since 2022.
 
 spdlog formats through `std::format`, not through fmt. Nothing of fmt is
 compiled or included, and no fmt package is fetched; the bundled copy still
@@ -394,6 +409,7 @@ speed mid-run; results will be noisy.
 | `ARUDE_BUILD_BENCHMARKS` | `ON` | `OFF` skips the Google Benchmark download and its target |
 | `ARUDE_NO_CONFIG` | `OFF` | `ON` skips the reflect-cpp, toml11, pugixml and JsonCpp downloads, and with them `arude/config.hpp` |
 | `ARUDE_NO_NET` | `OFF` | `ON` skips the standalone Asio download, its `libarude_net_asio` target and its test |
+| `ARUDE_NO_SCRIPT` | `OFF` | `ON` skips the Lua and LuaBridge3 downloads, their `libarude_script_lua` and `libarude_script_luabridge` targets and their test. Required with `ARUDE_NO_CONFIG` |
 | `ARUDE_ENABLE_SQLITE` | `OFF` | `ON` fetches SQLiteCpp, compiles it and the SQLite it bundles into libarude, and makes `arude/sqlite.hpp` available |
 | `ARUDE_BUILD_CONFIG_EXAMPLES` | `OFF` | `ON` builds `examples/config`: a TOML file, XML in memory, and an https:// address. The last fetches Asio and needs OpenSSL 3 installed, and is left out without it |
 | `ARUDE_SIGSLOT_SINGLE_THREAD_DEFAULT` | `OFF` | `ON` makes `arude::sigslot::sig` single-threaded where no thread policy is named. The library and everything linking it must agree, and a mismatch fails to link |
