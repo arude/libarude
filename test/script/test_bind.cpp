@@ -200,6 +200,49 @@ auto player::volume(const int volume) -> void
 }
 
 ///
+/// A tally whose members are noexcept, as the signature of each is read.
+///
+class tally final
+{
+public:
+  ///
+  /// \param amount What to add.
+  ///
+  auto add(int amount) noexcept -> void;
+
+  ///
+  /// \return The total.
+  ///
+  [[nodiscard]] auto total() const noexcept -> int;
+
+private:
+  int total_ = 0;
+};
+
+///
+///
+auto tally::add(const int amount) noexcept -> void
+{
+  total_ += amount;
+}
+
+///
+///
+auto tally::total() const noexcept -> int
+{
+  return total_;
+}
+
+///
+/// \param value A number.
+/// \return It doubled; a noexcept free function, bound by pointer.
+///
+auto doubled(const int value) noexcept -> int
+{
+  return value * 2;
+}
+
+///
 /// A backend with no files that says whether it can be written.
 ///
 class empty_backend final : public arude::script::vfs_backend
@@ -398,6 +441,28 @@ SCENARIO("Functions bound into a module are called from Lua", "[script][bind]")
     THEN("arude.inspect shows the module with its current values")
     {
       REQUIRE(lua.evaluate("arude.inspect(player)").contains("volume = 50"));
+    }
+  }
+}
+
+SCENARIO("Callables that are noexcept bind as the others do", "[script][bind]")
+{
+  GIVEN("a module of a noexcept free function, lambda and members")
+  {
+    auto lua = arude::script::context::create();
+    auto host = tally{};
+    arude::script::module(lua, "tally", host)
+      .function("doubled", &doubled)
+      .function("negated", [](const int value) noexcept -> int { return -value; })
+      .function("add", &tally::add)
+      .property("total", &tally::total);
+
+    THEN("they are called from Lua")
+    {
+      REQUIRE(lua.evaluate("tally.doubled(21), tally.negated(5)") == "42, -5");
+      lua.run("tally.add(3) tally.add(4)", "test");
+      REQUIRE(host.total() == 7);
+      REQUIRE(lua.evaluate("tally.total") == "7");
     }
   }
 }

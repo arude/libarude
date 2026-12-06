@@ -143,9 +143,10 @@ struct signature;
 
 ///
 /// \see signature
+/// \tparam N Whether the function is noexcept, which the parts leave out.
 ///
-template<typename R, typename... A>
-struct signature<R(A...)>
+template<bool N, typename R, typename... A>
+struct signature<R(A...) noexcept(N)>
 {
   ///
   /// What the function returns.
@@ -166,29 +167,15 @@ struct signature<R(A...)>
 ///
 /// \see signature
 ///
-template<typename R, typename... A>
-struct signature<R(A...) noexcept> : signature<R(A...)>
+template<bool N, typename R, typename... A>
+struct signature<R (*)(A...) noexcept(N)> : signature<R(A...)>
 {};
 
 ///
 /// \see signature
 ///
-template<typename R, typename... A>
-struct signature<R (*)(A...)> : signature<R(A...)>
-{};
-
-///
-/// \see signature
-///
-template<typename R, typename... A>
-struct signature<R (*)(A...) noexcept> : signature<R(A...)>
-{};
-
-///
-/// \see signature
-///
-template<typename R, typename C, typename... A>
-struct signature<R (C::*)(A...)> : signature<R(A...)>
+template<bool N, typename R, typename C, typename... A>
+struct signature<R (C::*)(A...) noexcept(N)> : signature<R(A...)>
 {
   ///
   /// The class whose member the function is.
@@ -199,28 +186,14 @@ struct signature<R (C::*)(A...)> : signature<R(A...)>
 ///
 /// \see signature
 ///
-template<typename R, typename C, typename... A>
-struct signature<R (C::*)(A...) const> : signature<R(A...)>
+template<bool N, typename R, typename C, typename... A>
+struct signature<R (C::*)(A...) const noexcept(N)> : signature<R(A...)>
 {
   ///
   /// The class whose member the function is, const since the function is.
   ///
   using class_t = const C;
 };
-
-///
-/// \see signature
-///
-template<typename R, typename C, typename... A>
-struct signature<R (C::*)(A...) noexcept> : signature<R (C::*)(A...)>
-{};
-
-///
-/// \see signature
-///
-template<typename R, typename C, typename... A>
-struct signature<R (C::*)(A...) const noexcept> : signature<R (C::*)(A...) const>
-{};
 
 ///
 /// \see signature
