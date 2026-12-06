@@ -415,6 +415,16 @@ export namespace arude::script
 {
 
 using ::arude::script::access;
+using ::arude::script::addon_command;
+using ::arude::script::addon_keybinding;
+using ::arude::script::addon_manifest;
+using ::arude::script::addon_menu_entry;
+using ::arude::script::addon_panel;
+using ::arude::script::addon_requirement;
+using ::arude::script::addon_setting;
+using ::arude::script::addon_setting_type;
+using ::arude::script::addon_setting_value_t;
+using ::arude::script::addon_version;
 using ::arude::script::application_info;
 using ::arude::script::context;
 using ::arude::script::context_options;
@@ -431,8 +441,14 @@ using ::arude::script::generate_stubs;
 using ::arude::script::gui_dispatcher;
 using ::arude::script::gui_task_t;
 using ::arude::script::parameter;
+using ::arude::script::parse_addon_manifest;
+using ::arude::script::parse_addon_requirement;
+using ::arude::script::parse_addon_version;
 using ::arude::script::registry;
 using ::arude::script::script_error;
+using ::arude::script::to_string;
+using ::arude::script::version_comparison;
+using ::arude::script::version_constraint;
 using ::arude::script::vfs;
 using ::arude::script::vfs_backend;
 

@@ -73,7 +73,13 @@ enum class script_error : std::uint8_t
   ///
   /// The engine has stopped, so nothing more runs on its core thread.
   ///
-  stopped
+  stopped,
+
+  ///
+  /// An addon's manifest does not parse, or breaks the rules
+  /// parse_addon_manifest() checks.
+  ///
+  invalid_manifest
 };
 
 ///

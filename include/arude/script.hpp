@@ -29,6 +29,8 @@
 ///
 
 // IWYU pragma: begin_exports
+#include "arude/script/addon/addon_manifest.hpp"
+#include "arude/script/addon/addon_version.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
 #include "arude/script/engine.hpp"
