@@ -105,9 +105,17 @@ auto parse_constraint(const std::string_view text) -> std::optional<version_cons
 ///
 auto spelling_of(const version_comparison comparison) -> std::string_view
 {
-  const auto found =
-    std::ranges::find(comparison_spellings, comparison, &decltype(comparison_spellings)::value_type::second);
-  return found->first;
+  // A loop rather than a find: std::array's iterator is a pointer in some
+  // standard libraries and not in others, and naming it either way breaks
+  // one build or the analysis of another.
+  for(const auto& [spelling, each] : comparison_spellings)
+  {
+    if(each == comparison)
+    {
+      return spelling;
+    }
+  }
+  return {};
 }
 
 } // namespace
