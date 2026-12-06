@@ -24,7 +24,7 @@ namespace arude::script
 /// A backend is handed paths the vfs has already checked: relative, with "/"
 /// between the parts, and free of "..", empty parts and anything a file system
 /// could take differently on another platform. A backend deriving from this
-/// implements do_read() and nothing else.
+/// implements do_read(), and do_is_writable() if it can be written.
 ///
 class vfs_backend
 {
@@ -65,6 +65,14 @@ public: // Methods
   ///
   [[nodiscard]] auto read(std::string_view relative) const -> std::expected<std::string, script_error>;
 
+  ///
+  /// Says whether scripts may write to the mount. Bound functions that take a
+  /// path to write to, declared with .path_param(), accept only paths on a
+  /// mount that says yes.
+  /// \return Whether it may be written.
+  ///
+  [[nodiscard]] auto is_writable() const -> bool;
+
 protected: // Structors
   ///
   /// Default ctor, for the deriving class. Declared because the deleted copy
@@ -79,6 +87,13 @@ private: // Virtuals
   /// \return The bytes, or why there are none.
   ///
   [[nodiscard]] virtual auto do_read(std::string_view relative) const -> std::expected<std::string, script_error> = 0;
+
+  ///
+  /// Says whether the mount may be written; see is_writable(). A backend is
+  /// read-only unless it says otherwise.
+  /// \return Whether it may be written.
+  ///
+  [[nodiscard]] virtual auto do_is_writable() const -> bool { return {}; }
 };
 
 ///
@@ -86,6 +101,13 @@ private: // Virtuals
 inline auto vfs_backend::read(const std::string_view relative) const -> std::expected<std::string, script_error>
 {
   return do_read(relative);
+}
+
+///
+///
+inline auto vfs_backend::is_writable() const -> bool
+{
+  return do_is_writable();
 }
 
 } // namespace arude::script

@@ -162,6 +162,19 @@ auto vfs::is_mounted(const std::string_view name) const -> bool
 
 ///
 ///
+auto vfs::allows(const std::string_view path, const access mode) const -> bool
+{
+  const auto parts = split(path);
+  if(!parts)
+  {
+    return false;
+  }
+  const auto mount = mounts_.find(parts->mount);
+  return mount != mounts_.end() && (mode == access::read || mount->second->is_writable());
+}
+
+///
+///
 auto vfs::read(const std::string_view path, const std::source_location loc) const
   -> std::expected<std::string, script_error>
 {

@@ -145,6 +145,16 @@ SCENARIO("A vfs reads files through the backends mounted on it", "[script][vfs]"
       REQUIRE(files.read("addon:/empty_dir").error() == arude::script::script_error::not_found);
     }
 
+    THEN("a folder backend is read-only, so its paths may be read and not written")
+    {
+      REQUIRE_FALSE(arude::script::folder_backend{folder.path()}.is_writable());
+      REQUIRE(files.allows("addon:/defaults.toml", arude::script::access::read));
+      REQUIRE(files.allows("addon:/not/there.txt", arude::script::access::read));
+      REQUIRE_FALSE(files.allows("addon:/defaults.toml", arude::script::access::write));
+      REQUIRE_FALSE(files.allows("data:/x.txt", arude::script::access::read));
+      REQUIRE_FALSE(files.allows("addon:/../escape", arude::script::access::read));
+    }
+
     THEN("an invalid path, or one naming no mount, is the caller's mistake")
     {
       REQUIRE(read_error(files, "addon:/../escape") == arude::script::script_error::invalid_path);

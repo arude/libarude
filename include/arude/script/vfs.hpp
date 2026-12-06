@@ -11,6 +11,7 @@
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs_backend.hpp"
 
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <map>
@@ -21,6 +22,15 @@
 
 namespace arude::script
 {
+
+///
+/// What a path is used for, which decides the mounts it may name.
+///
+enum class access : std::uint8_t
+{
+  read, ///< Read: any mount.
+  write ///< Written: only a mount whose backend can be written.
+};
 
 ///
 /// The files scripts can reach, behind virtual paths.
@@ -78,6 +88,16 @@ public: // Methods
   /// \return Whether there is one by that name.
   ///
   [[nodiscard]] auto is_mounted(std::string_view name) const -> bool;
+
+  ///
+  /// Says whether a path may be used as asked: whether it keeps the rules,
+  /// names a mount, and, to be written, a mount whose backend can be written.
+  /// Whether a file is there is not looked at.
+  /// \param path A virtual path.
+  /// \param mode What it is used for.
+  /// \return Whether it may be.
+  ///
+  [[nodiscard]] auto allows(std::string_view path, access mode) const -> bool;
 
   ///
   /// Reads a whole file.
