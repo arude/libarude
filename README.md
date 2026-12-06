@@ -215,7 +215,7 @@ SQLiteCpp and SQLite are compiled into libarude and no header includes either.
 `arude/script.hpp` runs Lua 5.5 scripts in a sandbox, for applications that
 want to be extended the way games are by addons. It is built unless the
 build declines it with `-DARUDE_NO_SCRIPT=ON`. The design, and what is still
-to come (bindings, signals, addons, a debugger), is in
+to come (signals, addons, a debugger), is in
 [docs/script-plan.md](docs/script-plan.md).
 
 ```cpp
@@ -247,7 +247,7 @@ local helpers = require("util.helpers")             -- From the addon: mount.
 - **Shared and private.** Everything scripts share is read-only: `arude`,
   the libraries and the globals, with `_G` as their read-only view. What a
   script writes stays in its own environment.
-- **Base library.** The global `arude`: `log`, `inspect`, `info`, `time`,
+- **Base library.** The module `arude`: `log`, `inspect`, `info`, `time`,
   `traceback`, `enum`, `table` and `string`. `print` writes to the log on the
   channel `lua`. `table` and `string` are written in Lua and compiled into
   libarude as strings by `cmake/embed_lua.cmake`, so nothing is installed
@@ -267,7 +267,42 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   Runtime errors carry Lua's traceback.
 
 Lua is compiled into libarude, as C++, so that a Lua error unwinds the C++
-frames it crosses, and no header includes it.
+frames it crosses. Only `arude/script/bind.hpp` includes it.
+
+### Binding C++ into Lua
+
+`arude/script/bind.hpp` binds a host's own C++, through LuaBridge3, into
+modules scripts see as read-only tables. Each binding is recorded in the
+context's `registry`, which `generate_stubs()` turns into Lua Language Server
+stubs, so addon authors get completion and type checks:
+
+```cpp
+#include "arude/script/bind.hpp"
+
+arude::script::module(core, "player", player)
+  .function("seek", &mpv_player::seek).doc("Seeks to an absolute position.").params("seconds")
+  .property("volume", &mpv_player::volume, &mpv_player::set_volume).doc("0 to 100.")
+  .enumeration<loop_mode>("loop_mode")   // Names from magic_enum; checked when they come back.
+  .aggregate<track_info>("track_info")   // Copied as a table, fields from reflect-cpp.
+  .type<playlist_item>("playlist_item", [](auto& type) -> void {
+    type.property("title", &playlist_item::title).doc("Shown in the playlist.");
+  });
+const auto stubs = arude::script::generate_stubs(core.bindings()); // For a .lua file in the workspace.
+```
+
+- **Modules** are empty tables that find their members through metamethods,
+  so a script can neither overwrite a bound function nor `rawset` past it,
+  and `pairs()` lists members with their current values.
+- **Results.** A function returning `std::expected` gives Lua the value, or
+  `nil` and an error object `{code, message}`. A raw pointer cannot be
+  returned, since a script could keep it past the object's life; a type
+  Lua cannot hold is refused when it is bound.
+- **Exceptions** a bound function throws become Lua errors carrying their
+  `arude::exception_report()`.
+- **Deprecation.** `.deprecated(level, "replacement")` marks an element in
+  the stubs, and its first use warns on the channel `lua`.
+- **Paths.** `.path_param(index, access)` checks an argument is a virtual
+  path the function may use before it is called.
 
 ## Watching directory trees
 
@@ -379,8 +414,9 @@ library.
 Lua 5.5.1 and LuaBridge3 are MIT licensed, and are what the scripting in
 `arude/script/` is built on. Lua is the `libarude_script_lua` static
 library, and `libarude_script_luabridge` adds LuaBridge3's headers to it.
-Both are linked into libarude privately: no header of libarude includes
-either, but Lua's library is in a consumer's link, as spdlog's is. Lua is compiled as C++, so that a Lua error unwinds
+libarude links `libarude_script_luabridge` publicly, because
+`arude/script/bind.hpp` includes both; no other header of libarude does.
+Lua is compiled as C++, so that a Lua error unwinds
 the C++ frames it crosses instead of jumping over them. Its symbols are
 therefore C++ names: a C Lua elsewhere in the same process cannot clash with
 them, and no Lua module compiled as C can be loaded against them. Include

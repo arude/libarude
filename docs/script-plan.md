@@ -1,6 +1,7 @@
 # Plan: Lua scripting in `arude/script`
 
-Status: phases 0 and 1 are implemented; see the phase table in section 7.
+Status: phases 0, 1 and 2 are implemented, though phase 2's check of the
+stubs with LuaLS has not been run yet; see the phase table in section 7.
 Where the implementation settled a detail or departed from this plan, the
 section concerned says so.
 
@@ -1141,8 +1142,7 @@ include/arude/script/
   debug/
     debug_session.hpp      DAP logic, free of transport.
     dap_server.hpp         Asio; absent with ARUDE_NO_NET.
-  tooling/
-    stub_writer.hpp
+  generate_stubs.hpp      LuaLS stubs from a registry.
   detail/                  Allocator, hooks, LuaBridge3 glue, base library registration.
 src/script/                Mirrors the above.
 src/script/lib/            C++ base library parts: log.cpp, inspect.cpp, info.cpp, time.cpp, enum.cpp, ...
@@ -1169,7 +1169,7 @@ or above 95% and lands with its README section.
 | --- | --- | --- | --- |
 | 0 | **Build** (done) | CPM for Lua 5.5.1 as C++ and LuaBridge3; `ARUDE_NO_SCRIPT`; a smoke test | Green on every row of `build.yml`, and on tidy and coverage. An Android compile check is optional. |
 | 1 | **Core state** (done) | Engine, core thread and mailbox, posting from any thread, GUI-dispatcher interface, sandbox, budgets, error routing, base library with embedded `prelude.lua`, `print`, VFS with the folder backend and the read-only `addon:` mount for `require` | Hostile-script suite (bytecode, `string.rep` bomb, endless loop, `io` access) fails safely. Posting from pool threads is clean under a thread sanitiser. |
-| 2 | **Bindings and registry** | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.path_param()`, LuaLS stub writer, the base library moved onto the builder | Generated stubs pass LuaLS without diagnostics. |
+| 2 | **Bindings and registry** (done; LuaLS check pending) | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.path_param()`, LuaLS stub writer, the base library moved onto the builder | Generated stubs pass LuaLS without diagnostics. |
 | 3 | **Signals and callbacks** | Signal binding with waiting by return type, `wait`, `coalesce` and timeouts, queries, script signals, hooks, tasks and timers, `await` on senders, `.async_function()`, error isolation | Tearing the engine down mid-emission is clean; a waiting signal times out while a script is stuck; a waiting emission on the GUI thread returns at once. |
 | 4 | **Addons** | Manifest, locations with override and trust hook, discovery, resolver, `data:` and `cache:` with quotas, environments, `init` / `tick` / `shutdown` with the tick scheduler, ledger, saved variables, permissions, load-on-demand, hot reload, commands, settings, contribution validation | The sample host loads two addons, reloads one, and nothing it registered survives. |
 | 5 | **Debugger** | DAP session and Asio transport, VS Code attach, breakpoints, stepping, variables with getter expansion, evaluate, break on error | VS Code attaches to the sample host, stops in an addon and edits a bound value. |
@@ -1203,6 +1203,41 @@ or above 95% and lands with its README section.
   defines none. Scripts have no `arude.vfs` API yet: phase 1 has the C++
   `vfs`, the folder backend and `require`, and the Lua API comes with
   `data:` and `cache:` in phase 4.
+
+### What phase 2 settled
+
+- **API.** `module(core, path)` and `module(core, path, object)` return a
+  builder; `context::bindings()` is the registry, and
+  `generate_stubs(registry)` writes the stubs. `context::state()` hands the
+  builder the `lua_State`, which no other public header names.
+- **Modules are sealed tables** whose members live in a record the script
+  cannot reach. `pairs()` lists them through `__pairs`, with each property's
+  current value, so `arude.inspect` and the debugger in phase 5 expand a
+  module with nothing special. `getmetatable()` on a module gives `false`,
+  where a frozen table gives `'read-only'`.
+- **Lua's errors are C++ exceptions,** since Lua is compiled as C++: a
+  pointer to a struct internal to Lua. Every C++ boundary catches `void*`
+  first and rethrows it, then turns anything else into a Lua error carrying
+  its `exception_report()`. Without that, Lua's own catch-all raises an error
+  with no message.
+- **The base library is bound through the builder** after the sandbox is
+  prepared and before the prelude runs, outside protected mode: each step
+  protects itself, and a C++ exception thrown through `lua_pcall` would lose
+  its message. The prelude adds `arude.table` and `arude.string` through the
+  table of `arude`'s members, which the context hands it, since `arude`
+  refuses writes.
+- **The parts written in Lua are described by their annotations.** The
+  descriptors of `arude.table` and `arude.string` are read from the `---@`
+  lines already in their source, rather than restated in C++. A
+  `---@generic` type becomes `any`; parameter descriptions are not kept.
+- **Stubs.** LuaLS cannot mark a field read-only, so a property or field
+  that cannot be written says so in its description. A type's methods are
+  declared on a local in a `do ... end` block of its own, under the class
+  annotation. `arude.error`, the error object a `std::expected` gives, is
+  always declared.
+- **Deprecation** warns once per element and context, on `lua`, naming the
+  script line. The line is found by walking past C frames such as a module's
+  `__index`; log records made through C functions now do the same.
 
 ## 8. Risks
 
