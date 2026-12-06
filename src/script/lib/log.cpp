@@ -11,7 +11,10 @@
 #include "arude/log.hpp"
 #include "arude/enum.hpp"
 #include "arude/script/bind.hpp"
+#include "arude/script/context.hpp"
 #include "arude/script/detail/binding.hpp"
+#include "script/detail/context_impl.hpp"
+#include "script/detail/debug_hook.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
 
@@ -70,6 +73,37 @@ auto finished(std::string message, lua_State& state) -> std::string
 }
 
 ///
+/// Says whether a record at a level goes anywhere: to the log, or to a
+/// debugger, which shows everything scripts write whatever the log keeps.
+/// \param state The calling state.
+/// \param level The record's level.
+/// \return Whether it does.
+///
+auto is_heard(lua_State& state, const log_level level) -> bool
+{
+  return level >= log_global_log_level() || context::impl_t::owner_of(state).debugger() != nullptr;
+}
+
+///
+/// Logs a record, and tells a debugger attached of it.
+/// \param state The calling state.
+/// \param level The record's level.
+/// \param channel Its channel.
+/// \param message Its message, finished.
+///
+auto emit(lua_State& state, const log_level level, const std::string_view channel, std::string message) -> void
+{
+  if(auto* const debugger = context::impl_t::owner_of(state).debugger(); debugger != nullptr)
+  {
+    debugger->output(channel, message);
+  }
+  if(level >= log_global_log_level())
+  {
+    log(level, channel, std::move(message));
+  }
+}
+
+///
 /// arude.log.<level>(channel, message, ...): extra arguments mean
 /// string.format(message, ...), applied only if the level is logged at all.
 /// \param state The calling state.
@@ -81,7 +115,7 @@ auto write(lua_State& state, const log_level level) -> int
   auto channel_size = std::size_t{0};
   const auto* const channel = luaL_checklstring(&state, 1, &channel_size);
   luaL_checkany(&state, 2);
-  if(level < log_global_log_level())
+  if(!is_heard(state, level))
   {
     return 0;
   }
@@ -93,7 +127,7 @@ auto write(lua_State& state, const log_level level) -> int
   }
   auto message_size = std::size_t{0};
   const auto* const message = luaL_tolstring(&state, 2, &message_size);
-  log(level, std::string_view{channel, channel_size}, finished(std::string{message, message_size}, state));
+  emit(state, level, std::string_view{channel, channel_size}, finished(std::string{message, message_size}, state));
   return 0;
 }
 
@@ -133,7 +167,7 @@ auto enabled(lua_State& state) -> int
 ///
 auto print(lua_State& state) -> int
 {
-  if(log_level::info < log_global_log_level())
+  if(!is_heard(state, log_level::info))
   {
     return 0;
   }
@@ -150,7 +184,7 @@ auto print(lua_State& state) -> int
     message.append(text, size);
     lua_pop(&state, 1);
   }
-  log(log_level::info, print_channel, finished(std::move(message), state));
+  emit(state, log_level::info, print_channel, finished(std::move(message), state));
   return 0;
 }
 

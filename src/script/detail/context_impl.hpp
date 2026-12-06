@@ -19,12 +19,14 @@
 #include "arude/script/registry.hpp"
 #include "arude/script/vfs.hpp"
 #include "arude/sigslot/scoped_connection.hpp"
+#include "script/detail/debug_hook.hpp"
 
 #include <lauxlib.h>
 #include <lua.h>
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -106,6 +108,25 @@ public: // Accessors
   auto owner_files(const std::string& owner, std::shared_ptr<const vfs> files) -> void;
 
   ///
+  /// \param owner An addon's id.
+  /// \return The files its code reaches, as owner_files() set them; null for
+  ///         an addon that is not loaded.
+  ///
+  [[nodiscard]] auto files_of(std::string_view owner) const -> std::shared_ptr<const vfs>;
+
+  ///
+  /// \return The debugger attached; null for none.
+  ///
+  [[nodiscard]] auto debugger() const -> detail::debug_hook*;
+
+  ///
+  /// Counts the outermost calls into Lua that have begun, so that a debugger
+  /// stepping through one can tell when it has ended.
+  /// \return The count.
+  ///
+  [[nodiscard]] auto outermost_calls() const -> std::uint64_t;
+
+  ///
   /// \return What has been bound into the state.
   ///
   [[nodiscard]] auto bindings() -> registry&;
@@ -133,6 +154,37 @@ public: // Accessors
   [[nodiscard]] static auto owner_of(lua_State& state) -> impl_t&;
 
 public: // Methods
+  ///
+  /// Attaches a debugger, which is then told of the events it asks for, of
+  /// every error a protected call catches, and of what scripts print and
+  /// log. Call it on the context's thread, with no Lua running. A debugger
+  /// attached already is replaced. A coroutine made while there was no hook
+  /// at all, with neither a time limit nor a debugger, stays unseen.
+  /// \param debugger The debugger; null to detach.
+  ///
+  auto attach_debugger(std::shared_ptr<detail::debug_hook> debugger) -> void;
+
+  ///
+  /// Stops the deadline of the call running, while a debugger holds it at a
+  /// breakpoint; resume_deadline() moves it on by as long as that lasted.
+  /// Until then no call times out, so the debugger's own code needs a limit
+  /// of its own.
+  ///
+  auto suspend_deadline() -> void;
+
+  ///
+  /// See suspend_deadline().
+  ///
+  auto resume_deadline() -> void;
+
+  ///
+  /// Gives a thread the hook every thread of the context has, with the mask
+  /// it has now: for a thread a debugger runs code on, so that its own limit
+  /// can stop it.
+  /// \param thread The thread.
+  ///
+  auto hook_thread(lua_State& thread) -> void;
+
   ///
   /// Marks a call into Lua as begun, starting the deadline if it is the
   /// outermost.
@@ -284,12 +336,32 @@ private: // Lua callbacks
   static auto allocate(void* user_data, void* block, std::size_t old_size, std::size_t new_size) noexcept -> void*;
 
   ///
-  /// The count hook, which raises "script ran too long" once a call into Lua
-  /// has passed its deadline. From then on it runs on every instruction and
-  /// raises every time, until the outermost call returns, so a script cannot
-  /// catch its way past it.
+  /// The hook of every thread. A line goes to the debugger. A count brings
+  /// the thread's mask up to date, since a coroutine keeps the mask it was
+  /// made with, goes to the debugger, and checks the deadline.
   ///
-  static auto check_deadline(lua_State* state, lua_Debug* debug) -> void;
+  static auto hook(lua_State* state, lua_Debug* debug) -> void;
+
+  ///
+  /// Raises "script ran too long" once a call into Lua has passed its
+  /// deadline. From then on the hook runs on every instruction and raises
+  /// every time, until the outermost call returns, so a script cannot catch
+  /// its way past it.
+  /// \param state The thread running.
+  ///
+  auto check_deadline(lua_State& state) -> void;
+
+  ///
+  /// \return The events the hook asks for: counts, and whatever the debugger
+  ///         attached wants.
+  ///
+  [[nodiscard]] auto hook_mask() const -> int;
+
+  ///
+  /// Sets the hook of the main thread as hook_mask() says, or removes it if
+  /// neither a time limit nor a debugger needs it.
+  ///
+  auto install_hook() -> void;
 
   ///
   /// The message handler of every protected call: adds a traceback to the
@@ -366,6 +438,10 @@ private: // Variables
   int depth_ = 0;
   bool timed_out_ = false;
   std::chrono::steady_clock::time_point deadline_;
+  std::chrono::steady_clock::time_point suspended_at_;
+  bool suspended_ = false;
+  std::uint64_t outermost_calls_ = 0;
+  std::shared_ptr<detail::debug_hook> debugger_;
   int environment_ = LUA_NOREF;
   int owner_box_ = LUA_NOREF;
   std::map<std::string, std::shared_ptr<const vfs>, std::less<>> owner_files_;

@@ -18,6 +18,7 @@
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
 #include "arude/sigslot/scoped_connection.hpp"
+#include "script/detail/debug_hook.hpp"
 #include "script/detail/files_box.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
@@ -31,6 +32,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <format>
 #include <memory>
@@ -270,6 +272,28 @@ auto context::impl_t::owner_files(const std::string& owner, std::shared_ptr<cons
 
 ///
 ///
+auto context::impl_t::files_of(const std::string_view owner) const -> std::shared_ptr<const vfs>
+{
+  const auto found = owner_files_.find(owner);
+  return found == owner_files_.end() ? nullptr : found->second;
+}
+
+///
+///
+auto context::impl_t::debugger() const -> detail::debug_hook*
+{
+  return debugger_.get();
+}
+
+///
+///
+auto context::impl_t::outermost_calls() const -> std::uint64_t
+{
+  return outermost_calls_;
+}
+
+///
+///
 auto context::impl_t::bindings() -> registry&
 {
   return bindings_;
@@ -312,6 +336,12 @@ auto context::impl_t::enter() -> void
   if(depth_ == 0)
   {
     deadline_ = std::chrono::steady_clock::now() + options_.time_limit;
+    ++outermost_calls_;
+    // The main thread's mask, up to date with what the debugger wants now.
+    if(debugger_ != nullptr)
+    {
+      install_hook();
+    }
   }
   ++depth_;
 }
@@ -325,7 +355,7 @@ auto context::impl_t::leave() -> bool
   if(depth_ == 0 && timed_out_)
   {
     timed_out_ = false;
-    lua_sethook(state_.get(), &check_deadline, LUA_MASKCOUNT, deadline_check_interval);
+    install_hook();
   }
   if(depth_ == 0)
   {
@@ -425,10 +455,7 @@ auto context::impl_t::open(const std::source_location loc) -> void
   {
     throw exception_t{"cannot create a Lua state within the memory limit", script_error::memory, loc};
   }
-  if(options_.time_limit != std::chrono::milliseconds::zero())
-  {
-    lua_sethook(state_.get(), &check_deadline, LUA_MASKCOUNT, deadline_check_interval);
-  }
+  install_hook();
   mailbox_ = std::make_shared<detail::mailbox>(*state_);
   lua_pushcfunction(state_.get(), &prepare_sandbox);
   lua_pushlightuserdata(state_.get(), this);
@@ -541,10 +568,40 @@ auto context::impl_t::allocate(
 
 ///
 ///
-auto context::impl_t::check_deadline(lua_State* const state, [[maybe_unused]] lua_Debug* const debug) -> void
+auto context::impl_t::hook(lua_State* const state, lua_Debug* const debug) -> void
 {
   auto& self = owner_of(*state);
-  if(self.depth_ == 0 || std::chrono::steady_clock::now() < self.deadline_)
+  if(debug->event != LUA_HOOKCOUNT)
+  {
+    if(self.debugger_ != nullptr)
+    {
+      self.debugger_->event(*state, *debug);
+    }
+    return;
+  }
+  // A coroutine made before the debugger changed what it wants still has the
+  // mask it was made with; a timed-out call has a mask of its own until it
+  // unwinds.
+  if(!self.timed_out_ && lua_gethookmask(state) != self.hook_mask())
+  {
+    lua_sethook(state, &hook, self.hook_mask(), deadline_check_interval);
+  }
+  if(self.debugger_ != nullptr)
+  {
+    self.debugger_->event(*state, *debug);
+  }
+  self.check_deadline(*state);
+}
+
+///
+///
+auto context::impl_t::check_deadline(lua_State& lua_state) -> void
+{
+  auto* const state = &lua_state;
+  if(options_.time_limit == std::chrono::milliseconds::zero() ||
+     depth_ == 0 ||
+     suspended_ ||
+     std::chrono::steady_clock::now() < deadline_)
   {
     return;
   }
@@ -557,17 +614,72 @@ auto context::impl_t::check_deadline(lua_State* const state, [[maybe_unused]] lu
   // end. A coroutine the error is raised in cannot survive it, since every
   // instruction it runs raises again, so only the main thread is still alive
   // to be set back, which leave() does.
-  self.timed_out_ = true;
-  lua_sethook(state, &check_deadline, LUA_MASKCOUNT, 1);
-  lua_sethook(self.state_.get(), &check_deadline, LUA_MASKCOUNT, 1);
+  timed_out_ = true;
+  lua_sethook(state, &hook, LUA_MASKCOUNT, 1);
+  lua_sethook(state_.get(), &hook, LUA_MASKCOUNT, 1);
   lua_pushstring(state, "script ran too long");
   lua_error(state);
 }
 
 ///
 ///
+auto context::impl_t::hook_mask() const -> int
+{
+  return LUA_MASKCOUNT | (debugger_ == nullptr ? 0 : debugger_->events());
+}
+
+///
+///
+auto context::impl_t::install_hook() -> void
+{
+  if(debugger_ == nullptr && options_.time_limit == std::chrono::milliseconds::zero())
+  {
+    lua_sethook(state_.get(), nullptr, 0, 0);
+    return;
+  }
+  lua_sethook(state_.get(), &hook, hook_mask(), deadline_check_interval);
+}
+
+///
+///
+auto context::impl_t::attach_debugger(std::shared_ptr<detail::debug_hook> debugger) -> void
+{
+  debugger_ = std::move(debugger);
+  install_hook();
+}
+
+///
+///
+auto context::impl_t::suspend_deadline() -> void
+{
+  suspended_at_ = std::chrono::steady_clock::now();
+  suspended_ = true;
+}
+
+///
+///
+auto context::impl_t::resume_deadline() -> void
+{
+  deadline_ += std::chrono::steady_clock::now() - suspended_at_;
+  suspended_ = false;
+}
+
+///
+///
+auto context::impl_t::hook_thread(lua_State& thread) -> void
+{
+  lua_sethook(&thread, &hook, hook_mask(), deadline_check_interval);
+}
+
+///
+///
 auto context::impl_t::add_traceback(lua_State* const state) -> int
 {
+  // While the frames that raised the error are still there to look at.
+  if(auto* const debugger = owner_of(*state).debugger(); debugger != nullptr)
+  {
+    debugger->error(*state);
+  }
   luaL_traceback(state, state, luaL_tolstring(state, 1, nullptr), 1);
   return 1;
 }
