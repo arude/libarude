@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <memory>
 #include <source_location>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -64,6 +65,13 @@ auto context::run(const std::string_view code, const std::string_view chunk_name
   auto& self = impl();
   self.load(code, chunk_name, loc);
   self.call(0, 0, loc);
+}
+
+///
+///
+auto context::evaluate(const std::string_view code, const std::source_location loc) -> std::string
+{
+  return impl().evaluate(code, loc);
 }
 
 ///

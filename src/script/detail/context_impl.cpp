@@ -11,6 +11,8 @@
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
 #include "arude/script/script_error.hpp"
+#include "script/detail/guarded.hpp"
+#include "script/lib/base_library.hpp"
 
 #include <lauxlib.h>
 #include <lua.h>
@@ -48,10 +50,11 @@ inline constexpr auto sandbox_libraries = static_cast<int>(
 
 ///
 /// \param state The state.
-/// \param index Where the error object is.
-/// \return The error as text; Lua's own errors are always strings.
+/// \param index Where the value is.
+/// \return The value as text: an error, which Lua's own errors always are, or
+///         a result already turned into a string.
 ///
-auto error_text(lua_State& state, const int index) -> std::string
+auto text_at(lua_State& state, const int index) -> std::string
 {
   const auto* const text = lua_tostring(&state, index);
   return text == nullptr ? std::string{"(error object is not a string)"} : std::string{text};
@@ -69,6 +72,71 @@ auto error_of(const int status, const bool timed_out) -> script_error
     return script_error::memory;
   }
   return timed_out ? script_error::timeout : script_error::runtime;
+}
+
+///
+/// Puts the stack back to the height it had when this was made, however the
+/// scope is left.
+///
+class stack_restorer final
+{
+public:
+  ///
+  /// Ctor, noting the height.
+  /// \param state The state.
+  ///
+  explicit stack_restorer(lua_State& state);
+
+  stack_restorer(const stack_restorer&) = delete;
+  stack_restorer(stack_restorer&&) = delete;
+
+  ///
+  /// Dtor, putting the height back.
+  ///
+  ~stack_restorer() noexcept;
+
+  auto operator=(const stack_restorer&) -> stack_restorer& = delete;
+  auto operator=(stack_restorer&&) -> stack_restorer& = delete;
+
+private:
+  lua_State* state_;
+  int top_;
+};
+
+///
+///
+stack_restorer::stack_restorer(lua_State& state)
+  : state_{&state}
+  , top_{lua_gettop(&state)}
+{
+}
+
+///
+///
+stack_restorer::~stack_restorer() noexcept
+{
+  lua_settop(state_, top_);
+}
+
+///
+/// Writes every argument through arude.inspect and joins them with ", ".
+/// \param state The calling state.
+/// \return 1: the text.
+///
+auto join_inspected(lua_State& state) -> int
+{
+  auto text = std::string{};
+  const auto count = lua_gettop(&state);
+  for(auto index = 1; index <= count; ++index)
+  {
+    if(index > 1)
+    {
+      text.append(", ");
+    }
+    text.append(detail::inspect(state, index, detail::inspect_options{}));
+  }
+  lua_pushlstring(&state, text.data(), text.size());
+  return 1;
 }
 
 } // namespace
@@ -135,17 +203,31 @@ auto context::impl_t::push_environment() -> void
 auto context::impl_t::load(
   const std::string_view code, const std::string_view chunk_name, const std::source_location loc) -> void
 {
-  auto* const state = state_.get();
-  const auto name = std::string{"="}.append(chunk_name);
-  if(const auto status = luaL_loadbufferx(state, code.data(), code.size(), name.c_str(), "t"); status != LUA_OK)
+  if(const auto status = load_status(code, chunk_name); status != LUA_OK)
   {
-    auto message = error_text(*state, -1);
+    auto* const state = state_.get();
+    auto message = text_at(*state, -1);
     lua_pop(state, 1);
     throw exception_t{std::move(message), status == LUA_ERRMEM ? script_error::memory : script_error::syntax, loc};
   }
-  // A main chunk's first upvalue is always its _ENV.
-  push_environment();
-  lua_setupvalue(state, -2, 1);
+}
+
+///
+///
+auto context::impl_t::evaluate(const std::string_view code, const std::source_location loc) -> std::string
+{
+  auto* const state = state_.get();
+  const auto restorer = stack_restorer{*state};
+  lua_pushcfunction(state, &detail::guarded<&join_inspected>);
+  const auto base = lua_gettop(state);
+  if(load_status(std::string{"return "}.append(code), "evaluate") != LUA_OK)
+  {
+    lua_pop(state, 1);
+    load(code, "evaluate", loc);
+  }
+  call(0, LUA_MULTRET, loc);
+  call(lua_gettop(state) - base, 1, loc);
+  return text_at(*state, -1);
 }
 
 ///
@@ -164,7 +246,7 @@ auto context::impl_t::call(const int arguments, const int results, const std::so
     lua_remove(state, handler);
     return;
   }
-  auto message = error_text(*state, -1);
+  auto message = text_at(*state, -1);
   lua_settop(state, handler - 1);
   throw exception_t{std::move(message), error_of(status, timed_out), loc};
 }
@@ -267,8 +349,9 @@ auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
   luaL_openselectedlibs(state, sandbox_libraries, 0);
 
   // Each of these reaches the file system or the collector, which scripts
-  // have no business with.
-  for(const auto* const name : {"dofile", "loadfile", "collectgarbage"})
+  // have no business with; warn() writes to stderr, and arude.log.warn is
+  // there instead.
+  for(const auto* const name : {"dofile", "loadfile", "collectgarbage", "warn"})
   {
     lua_pushnil(state);
     lua_setglobal(state, name);
@@ -308,6 +391,8 @@ auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
   self.push_environment();
   lua_pushcclosure(state, &load_text_only, 2);
   lua_setglobal(state, "load");
+
+  detail::register_base_library(*state, self.options_);
   return 0;
 }
 
@@ -330,6 +415,22 @@ auto context::impl_t::load_text_only(lua_State* const state) -> int
   lua_insert(state, 1);
   lua_call(state, 4, LUA_MULTRET);
   return lua_gettop(state);
+}
+
+///
+///
+auto context::impl_t::load_status(const std::string_view code, const std::string_view chunk_name) -> int
+{
+  auto* const state = state_.get();
+  const auto name = std::string{"="}.append(chunk_name);
+  const auto status = luaL_loadbufferx(state, code.data(), code.size(), name.c_str(), "t");
+  if(status == LUA_OK)
+  {
+    // A main chunk's first upvalue is always its _ENV.
+    push_environment();
+    lua_setupvalue(state, -2, 1);
+  }
+  return status;
 }
 
 ///

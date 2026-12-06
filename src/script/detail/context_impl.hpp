@@ -96,6 +96,17 @@ public: // Methods
   auto load(std::string_view code, std::string_view chunk_name, std::source_location loc) -> void;
 
   ///
+  /// Runs a chunk and writes what it returns, as the console does: as an
+  /// expression if it parses as one, as statements otherwise.
+  /// \param code The source.
+  /// \param loc The caller, reported by an exception.
+  /// \return The results through arude.inspect, separated by ", "; empty if
+  ///         there are none.
+  /// \throws exception_t As run() does.
+  ///
+  auto evaluate(std::string_view code, std::source_location loc) -> std::string;
+
+  ///
   /// Calls the function below the arguments on the stack in protected mode,
   /// under the time limit, and leaves the results in its place.
   /// \param arguments How many arguments are above the function.
@@ -165,6 +176,15 @@ private: // Lua callbacks
   static auto load_text_only(lua_State* state) -> int;
 
 private: // Methods
+  ///
+  /// Loads a chunk of text, with the scripts' environment as its _ENV, and
+  /// leaves it on the stack as a function, or the error if it does not load.
+  /// \param code The source.
+  /// \param chunk_name The name errors give it, without Lua's "=" or "@".
+  /// \return What luaL_loadbufferx() returned.
+  ///
+  auto load_status(std::string_view code, std::string_view chunk_name) -> int;
+
   ///
   /// Marks a call into Lua as begun, starting the deadline if it is the
   /// outermost.

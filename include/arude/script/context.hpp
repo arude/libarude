@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <memory>
 #include <source_location>
+#include <string>
 #include <string_view>
 
 namespace arude::script
@@ -28,7 +29,9 @@ namespace arude::script
 ///
 /// - Libraries: the base functions, coroutine, string, table, math and utf8,
 ///   and an os reduced to time, clock and date. There is no io, debug or
-///   package, no dofile, loadfile or collectgarbage, and no string.dump.
+///   package, no dofile, loadfile, collectgarbage or warn, and no string.dump.
+/// - The base library, as the global arude: log, inspect, info, time,
+///   traceback and enum. print() writes to the log, on the channel "lua".
 /// - load() accepts text only, never precompiled chunks, since crafted bytecode
 ///   can break Lua's memory safety. A chunk it loads runs in the scripts'
 ///   environment unless it is given another.
@@ -113,6 +116,19 @@ public: // Methods
   auto
   run(std::string_view code, std::string_view chunk_name, std::source_location loc = std::source_location::current())
     -> void;
+
+  ///
+  /// Runs a chunk and writes what it returns, as an interactive console does:
+  /// as an expression if it parses as one, so "1 + 1" gives "2", and as
+  /// statements otherwise.
+  /// \param code The source; text only.
+  /// \param loc The caller, reported by an exception.
+  /// \return The results as arude.inspect writes them, separated by ", ";
+  ///         empty if the chunk returns nothing.
+  /// \throws exception_t As run() does. The chunk is named "evaluate".
+  ///
+  [[nodiscard]] auto evaluate(std::string_view code, std::source_location loc = std::source_location::current())
+    -> std::string;
 
 private: // Structors
   ///
