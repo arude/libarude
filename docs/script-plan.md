@@ -1,7 +1,6 @@
 # Plan: Lua scripting in `arude/script`
 
-Status: phases 0, 1 and 2 are implemented, though phase 2's check of the
-stubs with LuaLS has not been run yet; see the phase table in section 7.
+Status: phases 0, 1 and 2 are implemented; see the phase table in section 7.
 Where the implementation settled a detail or departed from this plan, the
 section concerned says so.
 
@@ -1169,7 +1168,7 @@ or above 95% and lands with its README section.
 | --- | --- | --- | --- |
 | 0 | **Build** (done) | CPM for Lua 5.5.1 as C++ and LuaBridge3; `ARUDE_NO_SCRIPT`; a smoke test | Green on every row of `build.yml`, and on tidy and coverage. An Android compile check is optional. |
 | 1 | **Core state** (done) | Engine, core thread and mailbox, posting from any thread, GUI-dispatcher interface, sandbox, budgets, error routing, base library with embedded `prelude.lua`, `print`, VFS with the folder backend and the read-only `addon:` mount for `require` | Hostile-script suite (bytecode, `string.rep` bomb, endless loop, `io` access) fails safely. Posting from pool threads is clean under a thread sanitiser. |
-| 2 | **Bindings and registry** (done; LuaLS check pending) | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.path_param()`, LuaLS stub writer, the base library moved onto the builder | Generated stubs pass LuaLS without diagnostics. |
+| 2 | **Bindings and registry** (done) | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.path_param()`, LuaLS stub writer, the base library moved onto the builder | Generated stubs pass LuaLS without diagnostics. |
 | 3 | **Signals and callbacks** | Signal binding with waiting by return type, `wait`, `coalesce` and timeouts, queries, script signals, hooks, tasks and timers, `await` on senders, `.async_function()`, error isolation | Tearing the engine down mid-emission is clean; a waiting signal times out while a script is stuck; a waiting emission on the GUI thread returns at once. |
 | 4 | **Addons** | Manifest, locations with override and trust hook, discovery, resolver, `data:` and `cache:` with quotas, environments, `init` / `tick` / `shutdown` with the tick scheduler, ledger, saved variables, permissions, load-on-demand, hot reload, commands, settings, contribution validation | The sample host loads two addons, reloads one, and nothing it registered survives. |
 | 5 | **Debugger** | DAP session and Asio transport, VS Code attach, breakpoints, stepping, variables with getter expansion, evaluate, break on error | VS Code attaches to the sample host, stops in an addon and edits a bound value. |
@@ -1230,7 +1229,9 @@ or above 95% and lands with its README section.
   descriptors of `arude.table` and `arude.string` are read from the `---@`
   lines already in their source, rather than restated in C++. A
   `---@generic` type becomes `any`; parameter descriptions are not kept.
-- **Stubs.** LuaLS cannot mark a field read-only, so a property or field
+- **Stubs** pass LuaLS 3.19 with no diagnostics, and a script misusing the
+  API gets the type, argument-count, undefined-field and deprecation
+  diagnostics it should. LuaLS cannot mark a field read-only, so a property or field
   that cannot be written says so in its description. A type's methods are
   declared on a local in a `do ... end` block of its own, under the class
   annotation. `arude.error`, the error object a `std::expected` gives, is
