@@ -12,11 +12,11 @@
 
 #include "arude/exception.hpp"
 #include "arude/log.hpp"
-#include "arude/log_config.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
 #include "arude/script/script_error.hpp"
 #include "src/script/detail/guarded.hpp"
+#include "test/helpers/log_recorder.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <lauxlib.h>
@@ -24,7 +24,6 @@
 
 #include <cstddef>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -36,122 +35,18 @@ namespace
 {
 
 ///
-/// One record the callback sink was handed.
-///
-struct held_record final
-{
-  arude::log_level level = arude::log_level::info;
-  std::string channel;
-  std::string message;
-};
-
-///
-/// Collects every record through the callback sink while it lives. Declare it
-/// before the session, so the session ends first and drains into it.
-///
-class recorder final
-{
-public:
-  ///
-  /// Sets the callback.
-  ///
-  recorder();
-
-  ///
-  /// Clears the callback.
-  ///
-  ~recorder();
-
-  recorder(const recorder&) = delete;
-  recorder(recorder&&) = delete;
-  auto operator=(const recorder&) -> recorder& = delete;
-  auto operator=(recorder&&) -> recorder& = delete;
-
-  ///
-  /// \param channel A channel.
-  /// \return The records on it, in order.
-  ///
-  [[nodiscard]] auto on(std::string_view channel) const -> std::vector<held_record>;
-
-private:
-  ///
-  /// What the callback writes to; shared, so the callback outlives nothing it
-  /// refers to.
-  ///
-  struct shared_state final
-  {
-    std::mutex mutex;
-    std::vector<held_record> records;
-  };
-
-  std::shared_ptr<shared_state> state_ = std::make_shared<shared_state>();
-};
-
-///
-///
-recorder::recorder()
-{
-  arude::detail::log_callback(
-    [state = state_](const arude::log_record& record) -> void
-    {
-      const auto lock = std::scoped_lock{state->mutex};
-      state->records.push_back(
-        held_record{
-          .level = record.level, .channel = std::string{record.channel}, .message = std::string{record.message}});
-    });
-}
-
-///
-///
-recorder::~recorder()
-{
-  arude::detail::log_callback({});
-}
-
-///
-///
-auto recorder::on(const std::string_view channel) const -> std::vector<held_record>
-{
-  const auto lock = std::scoped_lock{state_->mutex};
-  auto selected = std::vector<held_record>{};
-  for(const auto& record : state_->records)
-  {
-    if(record.channel == channel)
-    {
-      selected.push_back(record);
-    }
-  }
-  return selected;
-}
-
-///
-/// A configuration with only a callback sink, writing the bare message.
-/// \param level The lowest level logged.
-/// \return The configuration.
-///
-auto callback_config(const arude::log_level level) -> arude::log_config
-{
-  auto config = arude::log_config{};
-  config.console.reset();
-  config.level = level;
-  config.pattern = "%v";
-  config.callback = arude::log_config::callback_sink{};
-  return config;
-}
-
-///
 /// Runs a chunk under a log session at a level, and returns what was logged.
 /// \param code The chunk, named "test".
 /// \param level The lowest level logged.
 /// \return The recorder holding every record.
 ///
 auto logged(const std::string_view code, const arude::log_level level = arude::log_level::debug)
-  -> std::unique_ptr<recorder>
+  -> std::unique_ptr<test_helpers::log_recorder>
 {
-  auto records = std::make_unique<recorder>();
+  auto records = std::make_unique<test_helpers::log_recorder>();
   auto lua = arude::script::context::create();
   {
-    const auto session = arude::log_session::start(callback_config(level));
+    const auto session = arude::log_session::start(test_helpers::callback_log_config(level));
     lua.run(code, "test");
   }
   return records;

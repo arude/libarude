@@ -29,7 +29,9 @@
 // IWYU pragma: begin_exports
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/engine.hpp"
 #include "arude/script/folder_backend.hpp"
+#include "arude/script/gui_dispatcher.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
 #include "arude/script/vfs_backend.hpp"

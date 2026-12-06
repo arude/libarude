@@ -62,7 +62,18 @@ enum class script_error : std::uint8_t
   ///
   /// A file exists but could not be read.
   ///
-  io_error
+  io_error,
+
+  ///
+  /// A thread that must never wait, the GUI thread, asked to wait for the core
+  /// thread. It posts instead and gets its answer as a signal.
+  ///
+  would_block,
+
+  ///
+  /// The engine has stopped, so nothing more runs on its core thread.
+  ///
+  stopped
 };
 
 ///
