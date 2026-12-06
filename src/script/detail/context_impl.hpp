@@ -17,6 +17,7 @@
 #include "arude/script/detail/mailbox.hpp"
 #include "arude/script/registry.hpp"
 #include "arude/script/vfs.hpp"
+#include "arude/sigslot/scoped_connection.hpp"
 
 #include <lauxlib.h>
 #include <lua.h>
@@ -27,6 +28,7 @@
 #include <memory>
 #include <source_location>
 #include <string_view>
+#include <vector>
 
 namespace arude::script
 {
@@ -115,6 +117,18 @@ public: // Accessors
 
 public: // Methods
   ///
+  /// Marks a call into Lua as begun, starting the deadline if it is the
+  /// outermost.
+  ///
+  auto enter() -> void;
+
+  ///
+  /// Marks a call into Lua as ended.
+  /// \return Whether the deadline had passed during it.
+  ///
+  auto leave() -> bool;
+
+  ///
   /// Reports a script failure the context isolated: logs it on the channel
   /// "lua", and tells the failure handler.
   /// \param where What failed, such as "A callback of player.file_loaded".
@@ -127,6 +141,13 @@ public: // Methods
   /// \param handler The handler; empty for none.
   ///
   auto failure_handler(failure_handler_t handler) -> void;
+
+  ///
+  /// Keeps a connection of a bound signal until the context goes. It is
+  /// released before the state is closed, so no slot reaches a closed state.
+  /// \param connection The connection.
+  ///
+  auto keep(sigslot::scoped_connection connection) -> void;
 
   ///
   /// Creates the state and prepares its sandbox, in protected mode so that
@@ -258,18 +279,6 @@ private: // Methods
   ///
   auto load_status(std::string_view code, std::string_view chunk_name) -> int;
 
-  ///
-  /// Marks a call into Lua as begun, starting the deadline if it is the
-  /// outermost.
-  ///
-  auto enter() -> void;
-
-  ///
-  /// Marks a call into Lua as ended.
-  /// \return Whether the deadline had passed during it.
-  ///
-  auto leave() -> bool;
-
 private: // Variables
   context_options options_;
   vfs vfs_;
@@ -281,6 +290,7 @@ private: // Variables
   int environment_ = LUA_NOREF;
   detail::mailbox_sptr_t mailbox_;
   failure_handler_t failure_handler_;
+  std::vector<sigslot::scoped_connection> connections_;
 
   // Last, so that it is destroyed first: closing the state runs finalizers,
   // which the hook and the allocator count against the members above.

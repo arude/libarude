@@ -215,7 +215,7 @@ SQLiteCpp and SQLite are compiled into libarude and no header includes either.
 `arude/script.hpp` runs Lua 5.5 scripts in a sandbox, for applications that
 want to be extended the way games are by addons. It is built unless the
 build declines it with `-DARUDE_NO_SCRIPT=ON`. The design, and what is still
-to come (signals, addons, a debugger), is in
+to come (addons, a debugger), is in
 [docs/script-plan.md](docs/script-plan.md).
 
 ```cpp
@@ -303,6 +303,17 @@ const auto stubs = arude::script::generate_stubs(core.bindings()); // For a .lua
   the stubs, and its first use warns on the channel `lua`.
 - **Paths.** `.path_param(index, access)` checks an argument is a virtual
   path the function may use before it is called.
+- **Signals.** `.signal(name, sig)` puts an `arude::sigslot::sig` in the
+  module's `sigs`, where scripts connect callbacks to it:
+  `player.sigs.file_loaded:connect(function(path) ... end)`. The callbacks
+  run on the context's thread with copies of the arguments. A void signal
+  emitted elsewhere posts them and returns, keeping only the latest pending
+  emission with `coalesce`; with `wait`, or with a result, the sender waits
+  for at most a timeout, 1000 ms by default, and a result is folded from the
+  callbacks' answers with the signal's own collector. A waiting signal
+  emitted on the GUI thread does not wait, and calls no callbacks. Scripts
+  make signals of their own with `arude.signals.new()`, and emit a host's
+  only where it is bound with `emittable`.
 
 ## Watching directory trees
 

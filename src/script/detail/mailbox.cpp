@@ -80,6 +80,10 @@ auto mailbox::run_pending() -> std::size_t
 auto mailbox::is_core_thread() const -> bool
 {
   const auto lock = std::scoped_lock{mutex_};
+  if(closed_)
+  {
+    return false;
+  }
   return is_core_thread_ ? is_core_thread_() : std::this_thread::get_id() == owner_;
 }
 
@@ -114,7 +118,11 @@ auto mailbox::close() -> void
   {
     const auto lock = std::scoped_lock{mutex_};
     closed_ = true;
+    // What the engine attached refers to it, and it may go once closed; a
+    // sender still holding the mailbox must reach none of it.
     poster_ = nullptr;
+    is_core_thread_ = nullptr;
+    gui_ = nullptr;
     dropped.swap(pending_);
   }
   // Dropped outside the lock, since destroying the work may run anything.

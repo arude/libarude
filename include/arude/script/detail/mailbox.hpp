@@ -80,12 +80,13 @@ public: // Methods
 
   ///
   /// \return Whether the calling thread is the context's own: the engine's
-  ///         core thread, or the owner of a context on its own.
+  ///         core thread, or the owner of a context on its own. False once
+  ///         closed.
   ///
   [[nodiscard]] auto is_core_thread() const -> bool;
 
   ///
-  /// \return The engine's GUI dispatcher, or nullptr.
+  /// \return The engine's GUI dispatcher, or nullptr; nullptr once closed.
   ///
   [[nodiscard]] auto gui() const -> gui_dispatcher*;
 

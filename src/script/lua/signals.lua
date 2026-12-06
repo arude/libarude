@@ -10,9 +10,10 @@
 ---
 
 -- The C++ side passes the set of read-only tables, Lua's traceback for
--- xpcall, and the function that reports a callback that failed. It gets
--- create() back, through the prelude, to make the signals it binds.
-local frozen, traceback, report = ...
+-- xpcall, the function that reports a callback that failed, and the one that
+-- notes the use of a deprecated signal. It gets create() and deprecate() back,
+-- through the prelude, for the signals it binds.
+local frozen, traceback, report, note_deprecated = ...
 
 local M = {}
 
@@ -74,6 +75,9 @@ local function add(signal, callback, once)
   if type(callback) ~= "function" then
     error("a signal's callback must be a function, not " .. type(callback), 3)
   end
+  if state.deprecated then
+    note_deprecated(state.name)
+  end
   local slot = { callback = callback, connected = true, once = once }
   -- Disconnected slots are dropped here, so a signal connected and
   -- disconnected over and over does not grow.
@@ -113,15 +117,14 @@ function signal_methods.emit(signal, ...)
 end
 
 -- Calls every connected callback with the arguments, each in a protected call,
--- so one that fails is reported and the rest still run. keep_going, if given,
--- is asked before each callback and stops the delivery once it says no.
--- Returns the first result of each callback that finished, in order.
-local function deliver(state, keep_going, ...)
-  local results = {}
+-- so one that fails is reported and the rest still run. before, if given, is
+-- asked before each callback and stops the delivery once it says no; after,
+-- if given, is handed the first result of each callback that finished.
+local function deliver(state, before, after, ...)
   -- The list as it was when the delivery began: a callback connected by
   -- another is called from the next emission on.
   for _, slot in ipairs(state.slots) do
-    if keep_going and not keep_going() then
+    if before and not before() then
       break
     end
     if slot.connected then
@@ -129,14 +132,13 @@ local function deliver(state, keep_going, ...)
         slot.connected = false
       end
       local ok, result = xpcall(slot.callback, traceback, ...)
-      if ok then
-        results[#results + 1] = result
-      else
+      if not ok then
         report(state.name, result)
+      elseif after then
+        after(result)
       end
     end
   end
-  return results
 end
 
 -- Makes a signal: the object scripts see, and its deliver function, which
@@ -147,9 +149,15 @@ local function create(name, emit)
   local state = { name = name, slots = {}, emit = emit }
   signal_state[signal] = state
   frozen[signal] = true
-  return signal, function(keep_going, ...)
-    return deliver(state, keep_going, ...)
+  return signal, function(before, after, ...)
+    deliver(state, before, after, ...)
   end
+end
+
+-- Marks a signal deprecated: connecting to it notes the use, which warns the
+-- first time.
+local function deprecate(signal)
+  state_of(signal).deprecated = true
 end
 
 ---Creates a signal for scripts to share, through an addon's exports for
@@ -159,9 +167,9 @@ end
 function M.new(name)
   local signal, run
   signal, run = create(name or "(script signal)", function(...)
-    run(nil, ...)
+    run(nil, nil, ...)
   end)
   return signal
 end
 
-return M, create
+return M, create, deprecate

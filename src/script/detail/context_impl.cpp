@@ -16,6 +16,7 @@
 #include "arude/script/registry.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
+#include "arude/sigslot/scoped_connection.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
 #include "script/lib/embedded_lua.hpp"
@@ -197,6 +198,9 @@ context::impl_t::~impl_t() noexcept
   {
     mailbox_->close();
   }
+  // Then the bound signals, whose slots would otherwise deliver to the state
+  // on the context's own thread.
+  connections_.clear();
 }
 
 ///
@@ -266,6 +270,31 @@ auto context::impl_t::owner_of(lua_State& state) -> impl_t&
 
 ///
 ///
+auto context::impl_t::enter() -> void
+{
+  if(depth_ == 0)
+  {
+    deadline_ = std::chrono::steady_clock::now() + options_.time_limit;
+  }
+  ++depth_;
+}
+
+///
+///
+auto context::impl_t::leave() -> bool
+{
+  const auto timed_out = timed_out_;
+  --depth_;
+  if(depth_ == 0 && timed_out_)
+  {
+    timed_out_ = false;
+    lua_sethook(state_.get(), &check_deadline, LUA_MASKCOUNT, deadline_check_interval);
+  }
+  return timed_out;
+}
+
+///
+///
 auto context::impl_t::report_failure(const std::string_view where, const std::string_view message) -> void
 {
   log(log_level::error, "lua", std::format("{} failed: {}", where, message));
@@ -280,6 +309,13 @@ auto context::impl_t::report_failure(const std::string_view where, const std::st
 auto context::impl_t::failure_handler(failure_handler_t handler) -> void
 {
   failure_handler_ = std::move(handler);
+}
+
+///
+///
+auto context::impl_t::keep(sigslot::scoped_connection connection) -> void
+{
+  connections_.push_back(std::move(connection));
 }
 
 ///
@@ -678,31 +714,6 @@ auto context::impl_t::load_status(const std::string_view code, const std::string
     lua_setupvalue(state, -2, 1);
   }
   return status;
-}
-
-///
-///
-auto context::impl_t::enter() -> void
-{
-  if(depth_ == 0)
-  {
-    deadline_ = std::chrono::steady_clock::now() + options_.time_limit;
-  }
-  ++depth_;
-}
-
-///
-///
-auto context::impl_t::leave() -> bool
-{
-  const auto timed_out = timed_out_;
-  --depth_;
-  if(depth_ == 0 && timed_out_)
-  {
-    timed_out_ = false;
-    lua_sethook(state_.get(), &check_deadline, LUA_MASKCOUNT, deadline_check_interval);
-  }
-  return timed_out;
 }
 
 } // namespace arude::script

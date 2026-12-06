@@ -24,7 +24,11 @@
 #include "arude/script/detail/binding.hpp"
 #include "arude/script/registry.hpp"
 #include "arude/script/script_error.hpp"
+#include "arude/script/signal_options.hpp"
 #include "arude/script/vfs.hpp"
+#include "arude/sigslot/scoped_connection.hpp"
+#include "arude/sigslot/sig.hpp"
+#include "arude/sigslot/thread_policy.hpp"
 #include "arude/type_name.hpp"
 
 // Lua's headers come first, in a block of their own: LuaBridge3 expects them
@@ -50,6 +54,7 @@
 #include <rfl/to_view.hpp>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
@@ -58,6 +63,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <source_location>
 #include <string>
@@ -851,6 +857,55 @@ public: // Methods
   auto type(std::string_view name, std::invocable<type_builder<T>&> auto&& define) -> module_builder&;
 
   ///
+  /// Binds a signal into the module's sigs, the module's own module of
+  /// signals, as an arude.signal scripts connect callbacks to:
+  ///
+  /// \code{.cpp}
+  /// arude::script::module(core, "player", player)
+  ///   .signal("file_loaded", player.sigs().file_loaded).doc("A file has been opened.")
+  ///   .signal("closing", player.sigs().closing, arude::script::timeout{std::chrono::milliseconds{200}});
+  /// \endcode
+  ///
+  /// \code{.lua}
+  /// player.sigs.file_loaded:connect(function(path) print(path) end)
+  /// \endcode
+  ///
+  /// The callbacks always run on the context's thread, with copies of the
+  /// arguments. Emitted there, the signal calls them at once. Emitted on any
+  /// other thread, a void signal posts them and returns; with wait, or with a
+  /// result, the sender waits for them, but for no longer than the timeout.
+  /// If the timeout passes, the sender has the result of no callbacks, those
+  /// not yet called are skipped, and a warning is logged. A waiting emission
+  /// on the GUI thread does not wait: it calls no callbacks and logs an error.
+  ///
+  /// A signal with a result folds what the callbacks return with its own
+  /// collector, which must give something convertible to R, as all_of, any_of,
+  /// and_all, or_all and sum do. Every callback runs before the fold, and one
+  /// returning nothing gives no answer. A callback that fails is reported and
+  /// the others still run.
+  ///
+  /// The connection is released when the context goes.
+  ///
+  /// \tparam R What the signal's slots return.
+  /// \tparam A The signal's arguments. Each must be copyable, and none a raw
+  ///         pointer, which a script could keep past the object's life.
+  /// \tparam Collector The signal's collector.
+  /// \tparam ThreadPolicy The signal's thread policy. A signal emitted on
+  ///         other threads needs sigslot::multi_thread.
+  /// \tparam Options The options' types.
+  /// \param name The name in the module's sigs.
+  /// \param sig The signal. With emittable, it must outlive the context.
+  /// \param options Any of wait, coalesce, emittable, and timeout or
+  ///        no_timeout; see arude/script/signal_options.hpp.
+  /// \return This builder.
+  /// \throws exception_t script_error::invalid_path if the name is invalid or
+  ///         taken.
+  ///
+  template<typename R, typename... A, typename Collector, sigslot::thread_policy_c ThreadPolicy, typename... Options>
+  auto signal(std::string_view name, sigslot::sig<R(A...), Collector, ThreadPolicy>& sig, const Options&... options)
+    -> module_builder&;
+
+  ///
   /// Documents the element added last, or the module before any.
   /// \param text The documentation.
   /// \return This builder.
@@ -986,6 +1041,129 @@ namespace detail
 template<typename Object>
 [[nodiscard]] auto open_module(lua_State& state, std::string_view path, Object* object, std::source_location loc)
   -> module_builder<Object>;
+
+///
+/// \return How long a waiting sender of a signal bound with no timeout option
+///         waits.
+///
+inline auto signal_limit() -> std::optional<std::chrono::milliseconds>;
+
+///
+/// Reads how long a waiting sender waits from the options given to
+/// module_builder::signal().
+/// \tparam First The first option's type.
+/// \tparam Rest The others' types.
+/// \param first The first option.
+/// \param rest The others.
+/// \return The timeout's limit, std::nullopt for no_timeout, or
+///         default_signal_timeout for neither.
+///
+template<typename First, typename... Rest>
+auto signal_limit(const First& first, const Rest&... rest) -> std::optional<std::chrono::milliseconds>;
+
+///
+/// Makes what sig:emit() calls for a signal bound as emittable: a function
+/// converting its arguments and emitting the C++ signal.
+/// \tparam R What the signal's slots return.
+/// \tparam A The signal's arguments.
+/// \tparam Collector The signal's collector.
+/// \tparam ThreadPolicy The signal's thread policy.
+/// \param sig The signal, which must outlive the context.
+/// \return What pushes the function.
+///
+template<typename R, typename... A, typename Collector, sigslot::thread_policy_c ThreadPolicy>
+auto emitter_of(sigslot::sig<R(A...), Collector, ThreadPolicy>& sig) -> std::function<void(lua_State&)>;
+
+///
+/// The C++ end of a bound signal: what its slot calls, which sees the
+/// emission to the Lua callbacks on the context's thread. Shared by the slot
+/// and the deliveries it posts, so it outlives both.
+/// \tparam R What the signal's slots return.
+/// \tparam Collector The signal's collector, which folds the answers.
+/// \tparam A The signal's arguments.
+///
+template<typename R, typename Collector, typename... A>
+class signal_link final
+{
+public: // Typedefs
+  ///
+  /// The arguments of one emission, as copies.
+  ///
+  using arguments_t = std::tuple<std::decay_t<A>...>;
+
+  ///
+  /// The answers of the Lua callbacks; unused for a void signal.
+  ///
+  using answers_t = std::vector<std::conditional_t<std::is_void_v<R>, bool, R>>;
+
+public: // Structors
+  ///
+  /// Ctor.
+  /// \param state The context's state.
+  /// \param path The signal's path.
+  /// \param deliver The registry reference to its deliver function.
+  /// \param result_name R as annotations spell it, for a report.
+  /// \param waits Whether the sender waits for the callbacks.
+  /// \param coalesces Whether only the latest pending emission is kept.
+  /// \param limit How long a waiting sender waits; std::nullopt for ever.
+  ///
+  signal_link(
+    lua_State& state,
+    std::string path,
+    int deliver,
+    std::string result_name,
+    bool waits,
+    bool coalesces,
+    std::optional<std::chrono::milliseconds> limit);
+
+public: // Methods
+  ///
+  /// Sees an emission to the Lua callbacks.
+  /// \param self This link, kept alive by the deliveries posted.
+  /// \param arguments The arguments.
+  /// \return The answers folded by the collector.
+  ///
+  static auto emit(const std::shared_ptr<signal_link>& self, const std::decay_t<A>&... arguments) -> R;
+
+private: // Methods
+  ///
+  /// Calls the Lua callbacks, on the context's thread.
+  /// \param state The state.
+  /// \param arguments The arguments.
+  /// \param wait The waiting sender, asked before each callback; nullptr if
+  ///        none waits.
+  /// \param answers Where the answers go; nullptr to drop them.
+  ///
+  auto deliver(lua_State& state, const arguments_t& arguments, const signal_wait* wait, answers_t* answers) const
+    -> void;
+
+  ///
+  /// Posts the latest emission of a coalescing signal, unless one is posted
+  /// already.
+  /// \param self This link.
+  /// \param box The context's mailbox.
+  /// \param arguments The arguments.
+  ///
+  static auto post_latest(const std::shared_ptr<signal_link>& self, mailbox& box, arguments_t arguments) -> void;
+
+  ///
+  /// \param answers The answers.
+  /// \return The answers folded by the collector.
+  ///
+  static auto fold(answers_t& answers) -> R;
+
+private: // Variables
+  lua_State* state_;
+  std::weak_ptr<mailbox> mailbox_;
+  std::string path_;
+  int deliver_;
+  std::string result_name_;
+  bool waits_;
+  bool coalesces_;
+  std::optional<std::chrono::milliseconds> limit_;
+  std::mutex latest_mutex_;
+  std::optional<arguments_t> latest_;
+};
 
 ///
 ///
@@ -1406,6 +1584,234 @@ auto type_builder<T>::add(descriptor element) -> void
   last_ = added.path;
 }
 
+namespace detail
+{
+
+///
+///
+inline auto signal_limit() -> std::optional<std::chrono::milliseconds>
+{
+  return default_signal_timeout;
+}
+
+///
+///
+template<typename First, typename... Rest>
+auto signal_limit(const First& first, const Rest&... rest) -> std::optional<std::chrono::milliseconds>
+{
+  if constexpr(std::same_as<First, timeout>)
+  {
+    return first.limit();
+  }
+  else if constexpr(std::same_as<First, no_timeout_t>)
+  {
+    return std::nullopt;
+  }
+  else
+  {
+    return signal_limit(rest...);
+  }
+}
+
+///
+///
+template<typename R, typename... A, typename Collector, sigslot::thread_policy_c ThreadPolicy>
+auto emitter_of(sigslot::sig<R(A...), Collector, ThreadPolicy>& sig) -> std::function<void(lua_State&)>
+{
+  using result_t = sigslot::sig<R(A...), Collector, ThreadPolicy>::result_t;
+  return [signal = &sig](lua_State& state) -> void
+  {
+    luabridge::LuaRef::newFunction(
+      &state,
+      make_wrapper(
+        [signal](A... arguments) -> result_t { return (*signal)(std::forward<A>(arguments)...); },
+        std::type_identity<result_t(A...)>{}))
+      .push(&state);
+  };
+}
+
+///
+///
+template<typename R, typename Collector, typename... A>
+signal_link<R, Collector, A...>::signal_link(
+  lua_State& state,
+  std::string path,
+  const int deliver,
+  std::string result_name,
+  const bool waits,
+  const bool coalesces,
+  const std::optional<std::chrono::milliseconds> limit)
+  : state_{&state}
+  , mailbox_{mailbox_of(state)}
+  , path_{std::move(path)}
+  , deliver_{deliver}
+  , result_name_{std::move(result_name)}
+  , waits_{waits}
+  , coalesces_{coalesces}
+  , limit_{limit}
+{
+}
+
+///
+///
+template<typename R, typename Collector, typename... A>
+auto signal_link<R, Collector, A...>::emit(
+  const std::shared_ptr<signal_link>& self, const std::decay_t<A>&... arguments) -> R
+{
+  auto answers = answers_t{};
+  const auto box = self->mailbox_.lock();
+  if(!box)
+  {
+    return fold(answers);
+  }
+  switch(route_emission(*box, self->waits_, self->path_))
+  {
+  case signal_route::direct: self->deliver(*self->state_, arguments_t{arguments...}, nullptr, &answers); break;
+  case signal_route::refuse: break;
+  case signal_route::post:
+    if(!self->waits_)
+    {
+      if(self->coalesces_)
+      {
+        post_latest(self, *box, arguments_t{arguments...});
+      }
+      else
+      {
+        std::ignore = box->post(
+          [self, posted = arguments_t{arguments...}](lua_State& state) -> void
+          { self->deliver(state, posted, nullptr, nullptr); });
+      }
+      break;
+    }
+    {
+      const auto wait = std::make_shared<signal_wait>();
+      const auto posted_answers = std::make_shared<answers_t>();
+      std::ignore = box->post(
+        [self, posted = arguments_t{arguments...}, wait, posted_answers, finisher = wait_finisher{wait}](
+          lua_State& state) -> void
+        {
+          self->deliver(state, posted, wait.get(), posted_answers.get());
+          wait->finish();
+        });
+      if(wait->wait(self->limit_))
+      {
+        answers = std::move(*posted_answers);
+      }
+      else
+      {
+        note_signal_timeout(self->path_, self->limit_.value_or(std::chrono::milliseconds{0}));
+      }
+    }
+    break;
+  }
+  return fold(answers);
+}
+
+///
+///
+template<typename R, typename Collector, typename... A>
+auto signal_link<R, Collector, A...>::deliver(
+  lua_State& state, const arguments_t& arguments, const signal_wait* const wait, answers_t* const answers) const -> void
+{
+  const auto push_arguments = std::function<int(lua_State&)>{
+    [&arguments](lua_State& target) -> int
+    {
+      std::apply(
+        [&target](const auto&... values) -> void
+        {
+          (
+            [&target](const auto& value) -> void
+            {
+              if(const auto pushed = luabridge::Stack<std::remove_cvref_t<decltype(value)>>::push(&target, value);
+                 !pushed)
+              {
+                throw exception_t{pushed.message(), script_error::runtime};
+              }
+            }(values),
+            ...);
+        },
+        arguments);
+      return static_cast<int>(sizeof...(A));
+    }};
+  auto before = std::function<bool()>{};
+  if(wait != nullptr)
+  {
+    before = [wait] -> bool { return !wait->expired(); };
+  }
+  auto after = std::function<void(lua_State&)>{};
+  if constexpr(!std::is_void_v<R>)
+  {
+    if(answers != nullptr)
+    {
+      after = [this, answers](lua_State& target) -> void
+      {
+        if(lua_isnoneornil(&target, 1))
+        {
+          return;
+        }
+        if(const auto answer = luabridge::get<R>(&target, 1))
+        {
+          answers->push_back(answer.value());
+        }
+        else
+        {
+          report_failure(
+            target,
+            std::format("A callback of {}", path_),
+            std::format("it returned a value of type {}, not {}", luaL_typename(&target, 1), result_name_));
+        }
+      };
+    }
+  }
+  deliver_signal(state, deliver_, path_, push_arguments, before ? &before : nullptr, after ? &after : nullptr);
+}
+
+///
+///
+template<typename R, typename Collector, typename... A>
+auto signal_link<R, Collector, A...>::post_latest(
+  const std::shared_ptr<signal_link>& self, mailbox& box, arguments_t arguments) -> void
+{
+  {
+    const auto lock = std::scoped_lock{self->latest_mutex_};
+    const auto scheduled = self->latest_.has_value();
+    self->latest_ = std::move(arguments);
+    if(scheduled)
+    {
+      return;
+    }
+  }
+  const auto posted = box.post(
+    [self](lua_State& state) -> void
+    {
+      auto latest = arguments_t{};
+      {
+        const auto lock = std::scoped_lock{self->latest_mutex_};
+        latest = std::move(*self->latest_);
+        self->latest_.reset();
+      }
+      self->deliver(state, latest, nullptr, nullptr);
+    });
+  if(!posted)
+  {
+    const auto lock = std::scoped_lock{self->latest_mutex_};
+    self->latest_.reset();
+  }
+}
+
+///
+///
+template<typename R, typename Collector, typename... A>
+auto signal_link<R, Collector, A...>::fold([[maybe_unused]] answers_t& answers) -> R
+{
+  if constexpr(!std::is_void_v<R>)
+  {
+    return static_cast<R>(std::invoke(Collector{}, answers));
+  }
+}
+
+} // namespace detail
+
 ///
 ///
 template<typename Object>
@@ -1630,6 +2036,87 @@ auto module_builder<Object>::type(const std::string_view name, std::invocable<ty
 ///
 ///
 template<typename Object>
+template<typename R, typename... A, typename Collector, sigslot::thread_policy_c ThreadPolicy, typename... Options>
+auto module_builder<Object>::signal(
+  const std::string_view name, sigslot::sig<R(A...), Collector, ThreadPolicy>& sig, const Options&... options)
+  -> module_builder&
+{
+  static constexpr auto waits = !std::is_void_v<R> || (std::same_as<Options, wait_t> || ...);
+  static constexpr auto coalesces = (std::same_as<Options, coalesce_t> || ...);
+  static constexpr auto emittable = (std::same_as<Options, emittable_t> || ...);
+  static constexpr auto timeouts = (static_cast<int>(std::same_as<Options, timeout>) + ... + 0) +
+                                   (static_cast<int>(std::same_as<Options, no_timeout_t>) + ... + 0);
+  static_assert(
+    ((std::same_as<Options, wait_t> ||
+      std::same_as<Options, coalesce_t> ||
+      std::same_as<Options, emittable_t> ||
+      std::same_as<Options, timeout> ||
+      std::same_as<Options, no_timeout_t>) &&
+     ...),
+    "arude::script: a signal's options are wait, coalesce, emittable, timeout and no_timeout");
+  static_assert(
+    (std::copy_constructible<std::decay_t<A>> && ...), "arude::script: a bound signal's arguments must be copyable");
+  static_assert(
+    ((!std::is_pointer_v<std::decay_t<A>> || detail::is_text<std::decay_t<A>>) && ...),
+    "arude::script: a bound signal cannot pass a raw pointer, which a script could keep past the object's life");
+  static_assert(!(coalesces && waits), "arude::script: coalesce is only for a void signal that does not wait");
+  static_assert(timeouts <= 1, "arude::script: give at most one of timeout and no_timeout");
+  static_assert(timeouts == 0 || waits, "arude::script: a timeout is only for a signal that waits");
+  if constexpr(!std::is_void_v<R>)
+  {
+    static_assert(
+      std::convertible_to<std::invoke_result_t<Collector&, std::vector<R>&>, R>,
+      "arude::script: a bound signal's collector must fold its answers into an R, as all_of, any_of, and_all, "
+      "or_all and sum do");
+  }
+
+  const auto limit = detail::signal_limit(options...);
+
+  // The sigs module first, so that it is listed ahead of its signals.
+  const auto sigs_path = std::format("{}.sigs", path_);
+  detail::protect(*state_, [&sigs_path](lua_State& state) -> void { detail::push_module(state, sigs_path); }, loc_);
+  auto& bindings = detail::registry_of(*state_);
+  if(auto* const sigs = bindings.find(sigs_path); sigs != nullptr && sigs->doc.empty())
+  {
+    sigs->doc = std::format("The signals of {}.", path_);
+  }
+
+  auto element = descriptor{.path = std::format("{}.{}", sigs_path, name), .kind = element_kind::signal};
+  detail::describe_function(element, bindings, std::type_identity<R(A...)>{});
+  const auto path = add(std::move(element)).path;
+
+  // Made only for an emittable signal, whose result must then cross into Lua.
+  const auto push_emit = [&sig] -> std::function<void(lua_State&)>
+  {
+    if constexpr(emittable)
+    {
+      return detail::emitter_of(sig);
+    }
+    else
+    {
+      return {};
+    }
+  }();
+  const auto deliver = detail::create_bound_signal(*state_, path_, name, push_emit, loc_);
+
+  auto result_name = std::string{};
+  if constexpr(!std::is_void_v<R>)
+  {
+    result_name = detail::lua_type_name<R>(bindings);
+  }
+  using link_t = detail::signal_link<R, Collector, A...>;
+  auto link = std::make_shared<link_t>(*state_, path, deliver, std::move(result_name), waits, coalesces, limit);
+  detail::keep_connection(
+    *state_,
+    sigslot::scoped_connection{sig.connect(
+      [link = std::move(link)](const std::decay_t<A>&... arguments) -> R
+      { return link_t::emit(link, arguments...); })});
+  return *this;
+}
+
+///
+///
+template<typename Object>
 auto module_builder<Object>::doc(const std::string_view text) -> module_builder&
 {
   last().doc = text;
@@ -1667,6 +2154,10 @@ auto module_builder<Object>::deprecated(const int removed_at, const std::string_
     with_module(
       [name, &element](lua_State& state, const int module) -> void
       { detail::deprecate_member(state, module, name, element.path); });
+  }
+  else if(element.kind == element_kind::signal)
+  {
+    detail::deprecate_signal(*state_, path_, std::string_view{element.path}.substr(path_.size() + 6), loc_);
   }
   return *this;
 }

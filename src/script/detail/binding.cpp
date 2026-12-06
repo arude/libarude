@@ -11,9 +11,12 @@
 #include "arude/exception_report.hpp"
 #include "arude/log.hpp"
 #include "arude/script/context.hpp"
+#include "arude/script/detail/mailbox.hpp"
+#include "arude/script/gui_dispatcher.hpp"
 #include "arude/script/registry.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
+#include "arude/sigslot/scoped_connection.hpp"
 #include "script/detail/context_impl.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
@@ -23,9 +26,14 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <exception>
 #include <format>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <source_location>
 #include <stdexcept>
 #include <string>
@@ -398,6 +406,33 @@ auto push_record_of_module(lua_State& state, const int module) -> void
   {
     throw exception_t{"the table is not a module", script_error::invalid_path};
   }
+}
+
+///
+/// The before() a bound signal's delivery calls: asks the std::function in
+/// its upvalue whether to call the next callback.
+/// \param state The calling state.
+/// \return 1: the answer.
+///
+auto ask_before(lua_State& state) -> int
+{
+  const auto& before = *static_cast<const std::function<bool()>*>(lua_touserdata(&state, lua_upvalueindex(1)));
+  lua_pushboolean(&state, before() ? 1 : 0);
+  return 1;
+}
+
+///
+/// The after() a bound signal's delivery calls: hands a callback's result to
+/// the std::function in its upvalue.
+/// \param state The calling state, with the result as the one argument.
+/// \return 0.
+///
+auto hand_after(lua_State& state) -> int
+{
+  const auto& after = *static_cast<const std::function<void(lua_State&)>*>(lua_touserdata(&state, lua_upvalueindex(1)));
+  lua_settop(&state, 1);
+  after(state);
+  return 0;
 }
 
 } // namespace
@@ -787,6 +822,213 @@ auto push_error(lua_State& state, const std::string_view code, const std::string
     lua_setfield(&state, -2, "__tostring");
   }
   lua_setmetatable(&state, -2);
+}
+
+///
+///
+auto create_bound_signal(
+  lua_State& state,
+  const std::string_view module_path,
+  const std::string_view name,
+  const std::function<void(lua_State&)>& push_emit,
+  const std::source_location loc) -> int
+{
+  auto deliver = LUA_NOREF;
+  protect(
+    state,
+    [&](lua_State& protected_state) -> void
+    {
+      const auto sigs_path = std::format("{}.sigs", module_path);
+      push_module(protected_state, sigs_path);
+      const auto sigs = lua_gettop(&protected_state);
+      push_internal_table(protected_state);
+      lua_getfield(&protected_state, -1, "create_signal");
+      const auto path = std::format("{}.{}", sigs_path, name);
+      lua_pushlstring(&protected_state, path.data(), path.size());
+      if(push_emit)
+      {
+        push_emit(protected_state);
+      }
+      else
+      {
+        lua_pushnil(&protected_state);
+      }
+      lua_call(&protected_state, 2, 2);
+      deliver = luaL_ref(&protected_state, LUA_REGISTRYINDEX);
+      add_member(protected_state, sigs, name);
+    },
+    loc);
+  return deliver;
+}
+
+///
+///
+auto deliver_signal(
+  lua_State& state,
+  const int deliver,
+  const std::string_view path,
+  const std::function<int(lua_State&)>& push_arguments,
+  std::function<bool()>* const before,
+  std::function<void(lua_State&)>* const after) -> void
+{
+  auto& owner = context::impl_t::owner_of(state);
+  owner.enter();
+  auto failure = std::string{};
+  try
+  {
+    protect(
+      state,
+      [&](lua_State& protected_state) -> void
+      {
+        lua_rawgeti(&protected_state, LUA_REGISTRYINDEX, deliver);
+        // Each function outlives the call, and the delivery never keeps the
+        // closure, so a light userdata is safe.
+        const auto push_step = [&protected_state](void* const function, const lua_CFunction call) -> void
+        {
+          if(function == nullptr)
+          {
+            lua_pushnil(&protected_state);
+            return;
+          }
+          lua_pushlightuserdata(&protected_state, function);
+          lua_pushcclosure(&protected_state, call, 1);
+        };
+        push_step(before, &guarded<&ask_before>);
+        push_step(after, &guarded<&hand_after>);
+        const auto arguments = push_arguments(protected_state);
+        lua_call(&protected_state, arguments + 2, 0);
+      },
+      std::source_location::current());
+  }
+  catch(...)
+  {
+    failure = exception_report();
+  }
+  const auto timed_out = owner.leave();
+  if(!failure.empty())
+  {
+    owner.report_failure(
+      std::format("The delivery of {}", path), timed_out ? std::string_view{"script ran too long"} : failure);
+  }
+}
+
+///
+///
+auto deprecate_signal(
+  lua_State& state, const std::string_view module_path, const std::string_view name, const std::source_location loc)
+  -> void
+{
+  protect(
+    state,
+    [&](lua_State& protected_state) -> void
+    {
+      push_module(protected_state, std::format("{}.sigs", module_path));
+      lua_pushlstring(&protected_state, name.data(), name.size());
+      lua_gettable(&protected_state, -2);
+      push_internal_table(protected_state);
+      lua_getfield(&protected_state, -1, "deprecate_signal");
+      lua_pushvalue(&protected_state, -3);
+      lua_call(&protected_state, 1, 0);
+    },
+    loc);
+}
+
+///
+///
+auto report_failure(lua_State& state, const std::string_view where, const std::string_view message) -> void
+{
+  context::impl_t::owner_of(state).report_failure(where, message);
+}
+
+///
+///
+auto keep_connection(lua_State& state, sigslot::scoped_connection connection) -> void
+{
+  context::impl_t::owner_of(state).keep(std::move(connection));
+}
+
+///
+///
+auto route_emission(const mailbox& box, const bool waits, const std::string_view path) -> signal_route
+{
+  if(box.is_core_thread())
+  {
+    return signal_route::direct;
+  }
+  if(const auto* const gui = box.gui(); waits && gui != nullptr && gui->is_gui_thread())
+  {
+    // Waiting here would freeze the interface for as long as a script takes,
+    // and deadlock outright if a callback reaches back to the GUI thread.
+    log(
+      log_level::error,
+      "lua",
+      std::format("{} was emitted on the GUI thread, where it cannot wait; its Lua callbacks were not called", path));
+    return signal_route::refuse;
+  }
+  return signal_route::post;
+}
+
+///
+///
+auto note_signal_timeout(const std::string_view path, const std::chrono::milliseconds limit) -> void
+{
+  log(
+    log_level::warn,
+    "lua",
+    std::format("{} gave up waiting for its Lua callbacks after {}; the rest were skipped", path, limit));
+}
+
+///
+///
+auto signal_wait::wait(const std::optional<std::chrono::milliseconds> limit) -> bool
+{
+  auto lock = std::unique_lock{mutex_};
+  if(limit)
+  {
+    finished_.wait_for(lock, *limit, [this] -> bool { return done_; });
+  }
+  else
+  {
+    finished_.wait(lock, [this] -> bool { return done_; });
+  }
+  expired_ = !done_;
+  return done_;
+}
+
+///
+///
+auto signal_wait::expired() const -> bool
+{
+  const auto lock = std::scoped_lock{mutex_};
+  return expired_;
+}
+
+///
+///
+auto signal_wait::finish() -> void
+{
+  {
+    const auto lock = std::scoped_lock{mutex_};
+    done_ = true;
+  }
+  finished_.notify_all();
+}
+
+///
+///
+wait_finisher::wait_finisher(std::shared_ptr<signal_wait> wait)
+  : wait_{std::move(wait)}
+{
+}
+
+///
+///
+wait_finisher::~wait_finisher()
+{
+  if(wait_)
+  {
+    wait_->finish();
+  }
 }
 
 } // namespace arude::script::detail

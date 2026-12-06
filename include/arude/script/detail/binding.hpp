@@ -12,11 +12,20 @@
 ///
 #pragma once
 
+#include "arude/script/detail/mailbox.hpp"
 #include "arude/script/registry.hpp"
 #include "arude/script/vfs.hpp"
+#include "arude/sigslot/scoped_connection.hpp"
 
 #include <lua.h>
 
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <source_location>
 #include <string_view>
 #include <type_traits>
@@ -210,6 +219,175 @@ auto apply_params(descriptor& element, const std::vector<std::string_view>& name
 /// \param message Readable text.
 ///
 auto push_error(lua_State& state, std::string_view code, std::string_view message) -> void;
+
+///
+/// Creates the Lua side of a bound signal: the signal object, added to the
+/// module's sigs, and its deliver function, kept in the registry.
+/// \param state The state.
+/// \param module_path The path of the module the signal is bound in.
+/// \param name The signal's name in the module's sigs.
+/// \param push_emit Pushes what sig:emit() calls; empty for a signal scripts
+///        cannot emit.
+/// \param loc The binding's caller, reported by an exception.
+/// \return The registry reference to the deliver function.
+/// \throws exception_t script_error::invalid_path if the name is taken.
+///
+[[nodiscard]] auto create_bound_signal(
+  lua_State& state,
+  std::string_view module_path,
+  std::string_view name,
+  const std::function<void(lua_State&)>& push_emit,
+  std::source_location loc) -> int;
+
+///
+/// Calls the Lua callbacks of a bound signal, on the context's thread and
+/// under its time limit, as run() runs a chunk. Never throws: a failure of
+/// the delivery itself, such as running over the time limit, is reported
+/// through the context, as a failing callback is.
+/// \param state The state.
+/// \param deliver The registry reference create_bound_signal() returned.
+/// \param path The signal's path, for the report.
+/// \param push_arguments Pushes the signal's arguments, and returns how many.
+/// \param before Asked before each callback; the delivery stops once it says
+///        no. nullptr calls them all. Not const, since Lua holds it as a
+///        void*; it is never changed.
+/// \param after Handed each callback's result, which is on top of the stack.
+///        nullptr drops them. Not const, for the same reason.
+///
+auto deliver_signal(
+  lua_State& state,
+  int deliver,
+  std::string_view path,
+  const std::function<int(lua_State&)>& push_arguments,
+  std::function<bool()>* before,
+  std::function<void(lua_State&)>* after) -> void;
+
+///
+/// Marks a bound signal deprecated: connecting to it notes the use, which
+/// warns the first time.
+/// \param state The state.
+/// \param module_path The path of the module the signal is bound in.
+/// \param name The signal's name in the module's sigs.
+/// \param loc The binding's caller, reported by an exception.
+///
+auto deprecate_signal(lua_State& state, std::string_view module_path, std::string_view name, std::source_location loc)
+  -> void;
+
+///
+/// Reports a script failure the context isolated, through the context.
+/// \param state The state.
+/// \param where What failed, as "A callback of player.sigs.closing".
+/// \param message Why.
+///
+auto report_failure(lua_State& state, std::string_view where, std::string_view message) -> void;
+
+///
+/// Keeps a connection until the context goes, before its state is closed.
+/// \param state The state.
+/// \param connection The connection.
+///
+auto keep_connection(lua_State& state, sigslot::scoped_connection connection) -> void;
+
+///
+/// Where an emission of a bound signal is delivered.
+///
+enum class signal_route : std::uint8_t
+{
+  direct, ///< At once, on the calling thread, which is the context's.
+  post,   ///< Through the context's mailbox.
+  refuse  ///< Not at all: a waiting emission on the GUI thread, logged.
+};
+
+///
+/// Decides where an emission of a bound signal is delivered, and logs one it
+/// refuses.
+/// \param box The context's mailbox.
+/// \param waits Whether the sender waits for the callbacks.
+/// \param path The signal's path, for the log.
+/// \return The route.
+///
+[[nodiscard]] auto route_emission(const mailbox& box, bool waits, std::string_view path) -> signal_route;
+
+///
+/// Logs that a waiting sender gave up on the Lua callbacks of a signal.
+/// \param path The signal's path.
+/// \param limit How long it waited.
+///
+auto note_signal_timeout(std::string_view path, std::chrono::milliseconds limit) -> void;
+
+///
+/// What a waiting sender and the delivery on the context's thread share: the
+/// delivery says when it is done, and the sender says when it stopped waiting.
+///
+class signal_wait final
+{
+public: // Methods
+  ///
+  /// Waits until finish(), or until the limit has passed; in that case the
+  /// delivery is told to call no further callbacks.
+  /// \param limit How long, or std::nullopt to wait however long it takes.
+  /// \return Whether finish() came in time.
+  ///
+  [[nodiscard]] auto wait(std::optional<std::chrono::milliseconds> limit) -> bool;
+
+  ///
+  /// \return Whether the sender has stopped waiting.
+  ///
+  [[nodiscard]] auto expired() const -> bool;
+
+  ///
+  /// Says the delivery is done, or will not happen.
+  ///
+  auto finish() -> void;
+
+private: // Variables
+  mutable std::mutex mutex_;
+  std::condition_variable finished_;
+  bool done_ = false;
+  bool expired_ = false;
+};
+
+///
+/// Finishes a signal_wait when it goes, so a delivery that is dropped before
+/// it runs, by a context going away, releases its sender at once.
+///
+class wait_finisher final
+{
+public: // Structors / Operators
+  ///
+  /// Ctor.
+  /// \param wait What to finish.
+  ///
+  explicit wait_finisher(std::shared_ptr<signal_wait> wait);
+
+  ///
+  /// Move ctor; the moved-from finisher finishes nothing.
+  ///
+  wait_finisher(wait_finisher&&) noexcept = default;
+
+  ///
+  /// Not copyable: it would finish twice.
+  ///
+  wait_finisher(const wait_finisher&) = delete;
+
+  ///
+  /// Dtor, finishing the wait.
+  ///
+  ~wait_finisher();
+
+  ///
+  /// Not move-assignable: nothing needs it.
+  ///
+  auto operator=(wait_finisher&&) -> wait_finisher& = delete;
+
+  ///
+  /// Not copyable.
+  ///
+  auto operator=(const wait_finisher&) -> wait_finisher& = delete;
+
+private: // Variables
+  std::shared_ptr<signal_wait> wait_;
+};
 
 ///
 ///

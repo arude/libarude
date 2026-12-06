@@ -1240,6 +1240,42 @@ or above 95% and lands with its README section.
   script line. The line is found by walking past C frames such as a module's
   `__index`; log records made through C functions now do the same.
 
+### What phase 3 settled
+
+- **Signals scripts see are Lua objects,** made by the embedded
+  `signals.lua`, rather than the `signal_handle` and `connection_handle`
+  userdata of section 4.5. Being Lua, they are collected with what refers to
+  them and counted against the memory budget, and a script signal from
+  `arude.signals.new()` and a bound one are the same thing. The C++ end of a
+  bound signal holds the registry reference to its deliver function.
+- **The mailbox is the way in.** A context on its own queues work posted
+  from other threads until its owner calls `context::run_pending()`; an
+  engine attaches its core thread. The bound signal's slot holds a
+  `std::weak_ptr` to the mailbox and locks it per emission, which is what
+  sigslot's tracking would do, and the `scoped_connection` is released after
+  the mailbox closes and before `lua_close`. A closed mailbox forgets
+  everything the engine attached, since a sender may still hold it when the
+  engine has gone.
+- **A timed-out sender has no answers,** rather than those that arrived so
+  far: the answers are handed over only when the delivery finishes, so they
+  never have two owners. The callbacks not yet called are skipped, and a
+  warning names the signal on `lua`.
+- **Every callback runs before the fold.** The signal's own collector folds
+  the answers, so it has to give something convertible to R: `all_of`,
+  `any_of`, `and_all`, `or_all` and `sum` do, `to_vector` and `last` are
+  refused at compile time. A short-circuiting collector does not stop the
+  Lua callbacks early. A callback returning nothing gives no answer; one
+  returning a value of the wrong type is reported and left out. LuaBridge3
+  reads any value as a `bool`, so truthiness counts there.
+- **The GUI thread** calls no callbacks for a waiting signal: it logs an
+  error and returns the fold of no answers. A void signal that does not wait
+  is posted from the GUI thread as from any other.
+- **Deprecated signals** warn when a script connects to one, as a function
+  warns when called.
+- **Stubs** declare a signal as `---@type arude.signal`, with the shape of its
+  callbacks in its description, since LuaLS has no generic class to carry it.
+  The module's `sigs` is documented as "The signals of" the module.
+
 ## 8. Risks
 
 - **LuaBridge3 has no final release.** API changes between release candidates

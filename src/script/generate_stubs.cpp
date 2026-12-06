@@ -178,6 +178,31 @@ auto write_function(std::string& out, const descriptor& element, const std::stri
 }
 
 ///
+/// Writes a signal: an arude.signal, with the shape of its callbacks, which
+/// the class cannot carry, in its documentation.
+/// \param out Where to write.
+/// \param element The signal.
+///
+auto write_signal(std::string& out, const descriptor& element) -> void
+{
+  write_doc(out, element);
+  auto parameters = std::vector<std::string>{};
+  auto number = std::size_t{0};
+  for(const auto& parameter : element.parameters)
+  {
+    ++number;
+    parameters.push_back(
+      std::format("{}: {}", parameter.name.empty() ? std::format("arg{}", number) : parameter.name, parameter.type));
+  }
+  std::format_to(
+    std::back_inserter(out),
+    "---Callbacks are called as fun({}){}.\n---@type arude.signal\n{} = {{}}\n",
+    parameters | std::views::join_with(std::string_view{", "}) | std::ranges::to<std::string>(),
+    element.results.empty() ? std::string{} : std::format(": {}", element.results.front()),
+    element.path);
+}
+
+///
 /// Writes a key of a table constructor: the name if it is a Lua name, and
 /// ["name"] otherwise.
 /// \param name The key.
@@ -281,6 +306,7 @@ auto write_element(std::string& out, const descriptor& element, const members_t&
     break;
   case element_kind::aggregate:
   case element_kind::type: write_class(out, element, own); break;
+  case element_kind::signal: write_signal(out, element); break;
   case element_kind::property:
   case element_kind::field:
   case element_kind::method:

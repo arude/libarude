@@ -39,7 +39,8 @@ enum class element_kind : std::uint8_t
   aggregate,   ///< A C++ struct that crosses as a table, copied both ways.
   type,        ///< A C++ class that crosses as userdata.
   field,       ///< A field of an aggregate, or a property of a type.
-  method       ///< A member function of a type.
+  method,      ///< A member function of a type.
+  signal       ///< A signal in a module's sigs, which scripts connect callbacks to.
 };
 
 ///
