@@ -12,6 +12,7 @@
 #include "arude/script/registry.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <format>
 #include <iterator>
 #include <ranges>
@@ -125,9 +126,12 @@ auto write_function(std::string& out, const descriptor& element, const std::stri
 {
   write_doc(out, element);
   auto names = std::vector<std::string>{};
-  for(const auto& [index, parameter] : std::views::enumerate(element.parameters))
+  // Counted by hand: libc++, and so AppleClang, has no std::views::enumerate.
+  auto number = std::size_t{0};
+  for(const auto& parameter : element.parameters)
   {
-    auto name = parameter.name.empty() ? std::format("arg{}", index + 1) : parameter.name;
+    ++number;
+    auto name = parameter.name.empty() ? std::format("arg{}", number) : parameter.name;
     std::format_to(std::back_inserter(out), "---@param {} {}\n", name, parameter.type);
     names.push_back(std::move(name));
   }
