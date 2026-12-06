@@ -769,7 +769,7 @@ memory_io::~memory_io() noexcept
 auto memory_io::make_pair(
   const executor_type& first_executor, const executor_type& second_executor, const std::size_t capacity) -> pair_t
 {
-  auto link = std::make_shared<detail::memory_link>(std::max(capacity, std::size_t{1}));
+  const auto link = std::make_shared<detail::memory_link>(std::max(capacity, std::size_t{1}));
   // Not make_unique: the ctor is private, and the factory is the only way in.
   return pair_t{
     std::unique_ptr<memory_io>{new memory_io{first_executor, link, 0}},

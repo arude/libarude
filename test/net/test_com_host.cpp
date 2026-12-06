@@ -261,7 +261,7 @@ SCENARIO("a com_host opens a session for each client", "[net][com_host]")
 SCENARIO("a com_host routes a resuming client to its session", "[net][com_host]")
 {
   auto context = asio::io_context{};
-  auto config = arude::net::com_host_config{.session = quiet()};
+  const auto config = arude::net::com_host_config{.session = quiet()};
   auto host = echo_host{context, config};
   auto client = arude::net::com_prot{context.get_executor(), quiet()};
   auto events = recorder{client, {2}};
@@ -306,7 +306,7 @@ SCENARIO("a com_host routes a resuming client to its session", "[net][com_host]"
 SCENARIO("a com_host keeps to its session limit", "[net][com_host]")
 {
   auto context = asio::io_context{};
-  auto config = arude::net::com_host_config{.session = quiet(), .max_sessions = 1};
+  const auto config = arude::net::com_host_config{.session = quiet(), .max_sessions = 1};
   auto host = echo_host{context, config};
   auto first = arude::net::com_prot{context.get_executor(), quiet()};
   auto second = arude::net::com_prot{context.get_executor(), quiet()};
@@ -344,7 +344,7 @@ SCENARIO("a com_host keeps to its session limit", "[net][com_host]")
 SCENARIO("a com_host replaces a suspended session when full", "[net][com_host]")
 {
   auto context = asio::io_context{};
-  auto config = arude::net::com_host_config{.session = quiet(), .max_sessions = 1};
+  const auto config = arude::net::com_host_config{.session = quiet(), .max_sessions = 1};
   auto host = echo_host{context, config};
   auto first = arude::net::com_prot{context.get_executor(), quiet()};
   auto second = arude::net::com_prot{context.get_executor(), quiet()};

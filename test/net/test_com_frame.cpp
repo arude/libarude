@@ -251,11 +251,11 @@ TEST_CASE("text is clipped on a UTF-8 boundary", "[net][com_frame]")
   const auto short_text = std::string{"fine"};
   CHECK(d::clip_text(short_text) == short_text);
 
-  auto ascii = std::string(300, 'a');
+  const auto ascii = std::string(300, 'a');
   CHECK(d::clip_text(ascii).size() == d::max_text_size);
 
   // 199 ASCII bytes and then "é", two bytes that straddle the limit.
-  auto straddling = std::string(199, 'a') + "\xC3\xA9" + "tail";
+  const auto straddling = std::string(199, 'a') + "\xC3\xA9" + "tail";
   CHECK(d::clip_text(straddling).size() == 199);
 
   const auto close = d::encode_frame(d::close_frame{.text = ascii}, 0);

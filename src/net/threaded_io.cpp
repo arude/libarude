@@ -513,7 +513,7 @@ auto threaded_core::make_async_job(
   const direction which,
   com_io::completion_handler_t& handler) -> std::optional<Job>
 {
-  auto immediate = [this, &handler](const std::error_code ec) -> std::optional<Job>
+  const auto immediate = [this, &handler](const std::error_code ec) -> std::optional<Job>
   {
     asio::post(executor_, asio::append(std::move(handler), ec, std::size_t{0}));
     return std::nullopt;

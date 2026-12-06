@@ -481,7 +481,7 @@ SCENARIO("a session refuses malformed frames", "[net][com_prot][wire]")
 
   WHEN("a control frame is too short for its type")
   {
-    auto header = d::frame_header{.length = d::header_size + 1, .control = true, .id = 2};
+    const auto header = d::frame_header{.length = d::header_size + 1, .control = true, .id = 2};
     fixture.peer().write(d::encode_header(header));
     fixture.peer().write(std::array{std::byte{0}});
 
@@ -542,7 +542,7 @@ SCENARIO("a session takes what the format allows", "[net][com_prot][wire]")
 
   WHEN("an unknown control type arrives, then a message")
   {
-    auto header = d::frame_header{.length = d::header_size + 2, .control = true, .id = 77};
+    const auto header = d::frame_header{.length = d::header_size + 2, .control = true, .id = 77};
     fixture.peer().write(d::encode_header(header));
     fixture.peer().write(std::array{std::byte{1}, std::byte{2}});
     fixture.peer().write_data({.id = 2}, numbered(5));

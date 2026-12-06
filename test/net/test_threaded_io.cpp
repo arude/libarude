@@ -729,7 +729,7 @@ SCENARIO("a threaded_io's blocking half goes through its workers", "[net][thread
 
   WHEN("a read waits for the peer")
   {
-    auto reader = std::jthread{
+    const auto reader = std::jthread{
       [&fixture] -> void
       {
         std::this_thread::sleep_for(30ms);
@@ -774,7 +774,7 @@ SCENARIO("a threaded_io's blocking half goes through its workers", "[net][thread
 
   WHEN("the transport is closed from another thread during a blocking read")
   {
-    auto closer = std::jthread{
+    const auto closer = std::jthread{
       [&fixture] -> void
       {
         // No REQUIRE off the test's thread: Catch2's assertions are not thread-safe.
@@ -1104,7 +1104,7 @@ SCENARIO("a threaded_io reports the device's errors", "[net][threaded_io]")
 
 SCENARIO("a threaded_io lets go of handlers whose context shuts down", "[net][threaded_io]")
 {
-  auto wire = std::make_shared<fake_wire>(fake_options{.capacity = 4});
+  const auto wire = std::make_shared<fake_wire>(fake_options{.capacity = 4});
   auto watch = std::weak_ptr<arude::net::threaded_io>{};
 
   WHEN("the context is destroyed while a handler that owns the transport waits")
@@ -1114,7 +1114,7 @@ SCENARIO("a threaded_io lets go of handlers whose context shuts down", "[net][th
       auto io =
         std::make_shared<arude::net::threaded_io>(context.get_executor(), std::make_unique<fake_device>(wire, 0, 1));
       watch = io;
-      auto buffer = std::make_shared<std::array<std::byte, 4>>();
+      const auto buffer = std::make_shared<std::array<std::byte, 4>>();
       io->async_read_some(
         asio::buffer(*buffer),
         [io, buffer]([[maybe_unused]] const std::error_code ec, [[maybe_unused]] const std::size_t bytes) -> void {});
@@ -1177,7 +1177,7 @@ SCENARIO("a threaded_io insists on a device", "[net][threaded_io]")
 SCENARIO("com_prot runs over two threaded_ios", "[net][threaded_io][com_prot]")
 {
   auto context = asio::io_context{};
-  auto wire = std::make_shared<fake_wire>(fake_options{.granularity = 64, .max_write = 512, .capacity = 4096});
+  const auto wire = std::make_shared<fake_wire>(fake_options{.granularity = 64, .max_write = 512, .capacity = 4096});
   auto client = arude::net::com_prot{context.get_executor()};
   auto host = arude::net::com_prot{context.get_executor()};
   auto host_events = com_prot_test::recorder{host, {1}};
