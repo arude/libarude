@@ -25,17 +25,19 @@ namespace arude::net::detail
 ///
 inline constexpr auto crc8_autosar_table = [] -> std::array<std::uint8_t, 256>
 {
-  static constexpr auto polynomial = std::uint8_t{0x2F};
+  static constexpr auto polynomial = 0x2FU;
   auto table = std::array<std::uint8_t, 256>{};
   for(auto index = std::size_t{0}; index < table.size(); ++index)
   {
-    auto crc = static_cast<std::uint8_t>(index);
+    // Unsigned rather than std::uint8_t, which would be promoted to int for
+    // every operator. Bits shifted out above the eighth never reach the low
+    // eight, so dropping them at the end gives the same CRC.
+    auto crc = static_cast<unsigned>(index);
     for(auto bit = 0; bit < 8; ++bit)
     {
-      crc =
-        (crc & 0x80U) != 0 ? static_cast<std::uint8_t>((crc << 1U) ^ polynomial) : static_cast<std::uint8_t>(crc << 1U);
+      crc = (crc & 0x80U) != 0 ? (crc << 1U) ^ polynomial : crc << 1U;
     }
-    table.at(index) = crc;
+    table.at(index) = static_cast<std::uint8_t>(crc);
   }
   return table;
 }();

@@ -375,8 +375,9 @@ SCENARIO("a com_bridge flips bits", "[net][com_bridge]")
     {
       for(auto i = std::size_t{0}; i < text.size(); ++i)
       {
-        const auto difference = static_cast<unsigned char>(text.at(i) ^ received.at(i));
-        CHECK(std::popcount(difference) == 1);
+        const auto sent = static_cast<unsigned char>(text.at(i));
+        const auto got = static_cast<unsigned char>(received.at(i));
+        CHECK(std::popcount(static_cast<unsigned char>(sent ^ got)) == 1);
       }
       REQUIRE(wait_until(
         [&fixture] -> bool { return fixture.stats(bridge_direction::first_to_second).bytes_corrupted == 100; }));

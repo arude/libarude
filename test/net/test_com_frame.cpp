@@ -101,7 +101,7 @@ TEST_CASE("a frame header survives encoding and decoding", "[net][com_frame]")
     CHECK(simple[0] == std::byte{9});
     CHECK(simple[1] == std::byte{0x80});
     CHECK(simple[2] == std::byte{2});
-    CHECK(simple[3] == std::byte{0x04 | (3 << 3)});
+    CHECK(simple[3] == std::byte{0x04U | (3U << 3U)});
   }
 
   SECTION("fields wider than their bits are masked")
