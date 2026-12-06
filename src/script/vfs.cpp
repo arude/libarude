@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <expected>
+#include <filesystem>
 #include <format>
 #include <memory>
 #include <optional>
@@ -250,6 +251,23 @@ auto vfs::remove(const std::string_view path, const std::source_location loc) co
     return std::unexpected{script_error::read_only};
   }
   return backend.remove(relative);
+}
+
+///
+///
+auto vfs::native_path(const std::string_view path) const -> std::optional<std::filesystem::path>
+{
+  const auto parts = split(path);
+  if(!parts)
+  {
+    return {};
+  }
+  const auto found = mounts_.find(parts->mount);
+  if(found == mounts_.end())
+  {
+    return {};
+  }
+  return found->second->native_path(parts->relative);
 }
 
 ///

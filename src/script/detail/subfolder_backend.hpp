@@ -12,7 +12,9 @@
 #include "arude/script/vfs_backend.hpp"
 
 #include <expected>
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,6 +69,11 @@ private: // Virtuals
   /// \copydoc vfs_backend::do_remove
   ///
   [[nodiscard]] auto do_remove(std::string_view relative) const -> std::expected<void, script_error> override;
+
+  ///
+  /// \copydoc vfs_backend::do_native_path
+  ///
+  [[nodiscard]] auto do_native_path(std::string_view relative) const -> std::optional<std::filesystem::path> override;
 
 private: // Methods
   ///

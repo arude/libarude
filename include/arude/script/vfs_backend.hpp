@@ -13,6 +13,8 @@
 #include <chrono>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -61,8 +63,9 @@ enum class write_mode : std::uint8_t
 /// between the parts, and free of "..", empty parts and anything a file system
 /// could take differently on another platform. A backend deriving from this
 /// implements do_read(), do_list() and do_info(), and do_is_writable(),
-/// do_write() and do_remove() if it can be written. Writing changes what the
-/// backend serves, not the backend, so the writing members are const too.
+/// do_write() and do_remove() if it can be written, and do_native_path() if
+/// its files are files on disk. Writing changes what the backend serves, not
+/// the backend, so the writing members are const too.
 ///
 class vfs_backend
 {
@@ -154,6 +157,15 @@ public: // Methods
   ///
   [[nodiscard]] auto remove(std::string_view relative) const -> std::expected<void, script_error>;
 
+  ///
+  /// Says which file on disk a path is, for the host alone: a debugger shows
+  /// it to the developer, and scripts never see it.
+  /// \param relative The path inside the mount, already checked by the vfs.
+  /// \return The file's path on disk; nothing if there is no file a script
+  ///         may read there, or if the backend's files are not on disk.
+  ///
+  [[nodiscard]] auto native_path(std::string_view relative) const -> std::optional<std::filesystem::path>;
+
 protected: // Structors
   ///
   /// Default ctor, for the deriving class. Declared because the deleted copy
@@ -208,6 +220,18 @@ private: // Virtuals
   /// \return Nothing, or why not.
   ///
   [[nodiscard]] virtual auto do_remove(std::string_view relative) const -> std::expected<void, script_error>;
+
+  ///
+  /// Says which file on disk a path is; see native_path(). A backend's files
+  /// are not on disk unless it says otherwise.
+  /// \param relative The path inside the mount.
+  /// \return The file's path on disk, or nothing.
+  ///
+  [[nodiscard]] virtual auto do_native_path([[maybe_unused]] std::string_view relative) const
+    -> std::optional<std::filesystem::path>
+  {
+    return {};
+  }
 };
 
 ///
@@ -253,6 +277,13 @@ vfs_backend::write(const std::string_view relative, const std::string_view data,
 inline auto vfs_backend::remove(const std::string_view relative) const -> std::expected<void, script_error>
 {
   return do_remove(relative);
+}
+
+///
+///
+inline auto vfs_backend::native_path(const std::string_view relative) const -> std::optional<std::filesystem::path>
+{
+  return do_native_path(relative);
 }
 
 ///

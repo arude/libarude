@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -94,6 +95,11 @@ private: // Virtuals
   /// \copydoc vfs_backend::do_remove
   ///
   [[nodiscard]] auto do_remove(std::string_view relative) const -> std::expected<void, script_error> override;
+
+  ///
+  /// \copydoc vfs_backend::do_native_path
+  ///
+  [[nodiscard]] auto do_native_path(std::string_view relative) const -> std::optional<std::filesystem::path> override;
 
 private: // Methods
   ///

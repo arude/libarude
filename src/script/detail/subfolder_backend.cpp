@@ -12,8 +12,10 @@
 #include "arude/script/vfs_backend.hpp"
 
 #include <expected>
+#include <filesystem>
 #include <format>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -78,6 +80,13 @@ auto subfolder_backend::do_remove(const std::string_view relative) const -> std:
     return std::unexpected{script_error::not_found};
   }
   return parent_->remove(in_parent(relative));
+}
+
+///
+///
+auto subfolder_backend::do_native_path(const std::string_view relative) const -> std::optional<std::filesystem::path>
+{
+  return parent_->native_path(in_parent(relative));
 }
 
 ///

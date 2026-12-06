@@ -57,6 +57,7 @@ SCENARIO("A quota backend keeps the files it holds within a limit", "[script][vf
       REQUIRE(quota.read("a.txt").value() == "1");
       REQUIRE(quota.list("").value().size() == 2);
       REQUIRE(quota.info("a.txt").value().size == 1);
+      REQUIRE(quota.native_path("a.txt") == folder.path() / "a.txt");
     }
 
     THEN("a write that would go past the quota is refused whole")

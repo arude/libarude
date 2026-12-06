@@ -13,9 +13,11 @@
 
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -174,6 +176,15 @@ public: // Methods
   ///
   [[nodiscard]] auto remove(std::string_view path, std::source_location loc = std::source_location::current()) const
     -> std::expected<void, script_error>;
+
+  ///
+  /// Says which file on disk a virtual path is, as
+  /// vfs_backend::native_path() does: for the host alone, never for scripts.
+  /// \param path A virtual path.
+  /// \return The file's path on disk; nothing if the path breaks the rules,
+  ///         names no mount, or names no file on disk.
+  ///
+  [[nodiscard]] auto native_path(std::string_view path) const -> std::optional<std::filesystem::path>;
 
   ///
   /// Says whether a virtual path keeps the rules, whatever is mounted.

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <format>
 #include <memory>
 #include <mutex>
@@ -120,6 +121,13 @@ auto quota_backend::do_remove(const std::string_view relative) const -> std::exp
     *used_ -= std::min(before, *used_);
   }
   return removed;
+}
+
+///
+///
+auto quota_backend::do_native_path(const std::string_view relative) const -> std::optional<std::filesystem::path>
+{
+  return inner_->native_path(relative);
 }
 
 ///

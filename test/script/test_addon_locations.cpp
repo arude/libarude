@@ -226,5 +226,10 @@ SCENARIO("An addon found in a writable location sees only its own folder of it",
       REQUIRE(files.remove("cache/list.txt").has_value());
       REQUIRE(files.remove("").error() == arude::script::script_error::not_found);
     }
+
+    THEN("the host finds its files on disk")
+    {
+      REQUIRE(files.native_path("main.lua") == folder.path() / "notes" / "main.lua");
+    }
   }
 }

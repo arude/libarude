@@ -22,6 +22,7 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -276,6 +277,18 @@ auto folder_backend::do_remove(const std::string_view relative) const -> std::ex
     return std::unexpected{script_error::io_error};
   }
   return {};
+}
+
+///
+///
+auto folder_backend::do_native_path(const std::string_view relative) const -> std::optional<std::filesystem::path>
+{
+  auto resolved = resolve(relative);
+  if(!resolved)
+  {
+    return {};
+  }
+  return std::move(resolved->first);
 }
 
 ///

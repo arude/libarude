@@ -112,9 +112,10 @@ SCENARIO("A backend that does not say it can be written is read-only", "[script]
   {
     const auto backend = reading_backend{};
 
-    THEN("it is not writable, and refuses writes and removals")
+    THEN("it is not writable, refuses writes and removals, and has no files on disk")
     {
       REQUIRE(backend.read("x").value() == "read");
+      REQUIRE_FALSE(backend.native_path("x").has_value());
       REQUIRE_FALSE(backend.is_writable());
       REQUIRE(
         backend.write("x", "y", arude::script::write_mode::append).error() == arude::script::script_error::read_only);
@@ -214,6 +215,14 @@ SCENARIO("A vfs reads files through the backends mounted on it", "[script][vfs]"
       REQUIRE_FALSE(files.allows("addon:/defaults.toml", arude::script::access::write));
       REQUIRE_FALSE(files.allows("data:/x.txt", arude::script::access::read));
       REQUIRE_FALSE(files.allows("addon:/../escape", arude::script::access::read));
+    }
+
+    THEN("the host can find the file on disk behind a virtual path, but not behind a missing or invalid one")
+    {
+      REQUIRE(files.native_path("addon:/sub/deep.txt") == folder.path() / "sub" / "deep.txt");
+      REQUIRE_FALSE(files.native_path("addon:/missing.txt").has_value());
+      REQUIRE_FALSE(files.native_path("data:/x.txt").has_value());
+      REQUIRE_FALSE(files.native_path("addon:/../escape").has_value());
     }
 
     THEN("an invalid path, or one naming no mount, is the caller's mistake")
