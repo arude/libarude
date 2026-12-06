@@ -327,6 +327,16 @@ end
 
 An error type that is just a string arrives as that string.
 
+**Exceptions need our own translation too.** LuaBridge3 turns a
+`std::exception` thrown by a bound function into a Lua error, and nothing
+else. `arude::exception` is not a `std::exception` unless
+`ARUDE_EXCEPTION_RUNTIME_ERROR_BASE` is set. Any other exception escapes into
+Lua's own catch-all, which marks an error but leaves no message. `bind.hpp`
+therefore wraps every bound function and catches everything. An
+`arude::exception` becomes a Lua error with its message and call site, and
+anything else goes through `arude::exception_report()`. Phase 0's smoke test
+found this.
+
 **`std::expected` needs our own conversion.** LuaBridge3 converts it, but on
 failure it pushes only `nil` and drops the error. `bind.hpp` therefore
 recognises functions returning `std::expected` and returns `value` or
