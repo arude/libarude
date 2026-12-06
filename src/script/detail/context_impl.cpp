@@ -11,6 +11,7 @@
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
 #include "arude/script/script_error.hpp"
+#include "arude/script/vfs.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
 #include "script/lib/embedded_lua.hpp"
@@ -20,9 +21,11 @@
 #include <lualib.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
+#include <format>
 #include <memory>
 #include <source_location>
 #include <string>
@@ -203,6 +206,20 @@ auto context::impl_t::memory_used() const -> std::size_t
 auto context::impl_t::state() -> lua_State&
 {
   return *state_;
+}
+
+///
+///
+auto context::impl_t::file_system() -> vfs&
+{
+  return vfs_;
+}
+
+///
+///
+auto context::impl_t::file_system() const -> const vfs&
+{
+  return vfs_;
 }
 
 ///
@@ -419,6 +436,12 @@ auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
   lua_pushcclosure(state, &set_metatable_without_finalizer, 1);
   lua_setglobal(state, "setmetatable");
 
+  lua_pushlightuserdata(state, &self);
+  lua_createtable(state, 0, 0);
+  lua_createtable(state, 0, 0);
+  lua_pushcclosure(state, &detail::guarded<&require_module>, 3);
+  lua_setglobal(state, "require");
+
   lua_getglobal(state, "load");
   self.push_environment();
   lua_pushcclosure(state, &load_text_only, 2);
@@ -436,6 +459,107 @@ auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
   lua_call(state, 2, 0);
   lua_pop(state, 1);
   return 0;
+}
+
+///
+///
+auto context::impl_t::require_module(lua_State& state) -> int
+{
+  auto size = std::size_t{0};
+  const auto* const text = luaL_checklstring(&state, 1, &size);
+  const auto name = std::string_view{text, size};
+  const auto valid =
+    !name.empty() &&
+    name.front() != '.' &&
+    name.back() != '.' &&
+    !name.contains("..") &&
+    std::ranges::all_of(
+      name,
+      [](const char c) -> bool
+      { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.'; });
+  auto relative = std::string{name};
+  std::ranges::replace(relative, '.', '/');
+  const auto candidates =
+    std::array{std::format("addon:/{}.lua", relative), std::format("addon:/{}/init.lua", relative)};
+  if(!valid || !vfs::is_valid_path(candidates.front()))
+  {
+    return luaL_argerror(&state, 1, "not a module name: letters, digits and _, in parts separated by dots");
+  }
+
+  // Loaded already, or being loaded further up.
+  if(lua_getfield(&state, lua_upvalueindex(2), text) != LUA_TNIL)
+  {
+    return 1;
+  }
+  lua_pop(&state, 1);
+  if(lua_getfield(&state, lua_upvalueindex(3), text) != LUA_TNIL)
+  {
+    const auto message = std::format("module '{}' is required while it is still being loaded", name);
+    lua_pushlstring(&state, message.data(), message.size());
+    return lua_error(&state);
+  }
+  lua_pop(&state, 1);
+
+  auto& self = *static_cast<impl_t*>(lua_touserdata(&state, lua_upvalueindex(1)));
+  if(!self.vfs_.is_mounted("addon"))
+  {
+    lua_pushstring(&state, "require has no addon: mount to load modules from");
+    return lua_error(&state);
+  }
+  const auto* found = static_cast<const std::string*>(nullptr);
+  auto source = std::string{};
+  for(const auto& candidate : candidates)
+  {
+    auto read = self.vfs_.read(candidate);
+    if(read)
+    {
+      found = &candidate;
+      source = std::move(*read);
+      break;
+    }
+    if(read.error() != script_error::not_found)
+    {
+      const auto message = std::format("module '{}' could not be read from {}", name, candidate);
+      lua_pushlstring(&state, message.data(), message.size());
+      return lua_error(&state);
+    }
+  }
+  if(found == nullptr)
+  {
+    const auto message =
+      std::format("module '{}' not found: searched {}, {}", name, candidates.front(), candidates.back());
+    lua_pushlstring(&state, message.data(), message.size());
+    return lua_error(&state);
+  }
+
+  const auto chunk_name = std::string{"@"}.append(*found);
+  if(luaL_loadbufferx(&state, source.data(), source.size(), chunk_name.c_str(), "t") != LUA_OK)
+  {
+    return lua_error(&state);
+  }
+  self.push_environment();
+  lua_setupvalue(&state, -2, 1);
+
+  // Marked as being loaded while it runs, in protected mode, so that the mark
+  // comes off again however the module ends; then its error is raised again.
+  lua_pushboolean(&state, 1);
+  lua_setfield(&state, lua_upvalueindex(3), text);
+  lua_pushvalue(&state, 1);
+  const auto status = lua_pcall(&state, 1, 1, 0);
+  lua_pushnil(&state);
+  lua_setfield(&state, lua_upvalueindex(3), text);
+  if(status != LUA_OK)
+  {
+    return lua_error(&state);
+  }
+  if(lua_isnil(&state, -1))
+  {
+    lua_pop(&state, 1);
+    lua_pushboolean(&state, 1);
+  }
+  lua_pushvalue(&state, -1);
+  lua_setfield(&state, lua_upvalueindex(2), text);
+  return 1;
 }
 
 ///

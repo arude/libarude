@@ -45,7 +45,24 @@ enum class script_error : std::uint8_t
   ///
   /// A call into Lua ran for longer than its context allows.
   ///
-  timeout
+  timeout,
+
+  ///
+  /// A virtual path breaks the rules arude::script::vfs sets, or names a
+  /// mount that does not exist; or a mount name is not one a mount can have.
+  ///
+  invalid_path,
+
+  ///
+  /// There is no file at a virtual path, or none a script may read: a
+  /// directory, or a path through a symbolic link.
+  ///
+  not_found,
+
+  ///
+  /// A file exists but could not be read.
+  ///
+  io_error
 };
 
 ///

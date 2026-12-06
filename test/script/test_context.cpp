@@ -143,12 +143,12 @@ SCENARIO("Scripts cannot reach what the sandbox leaves out", "[script][context][
   {
     auto lua = arude::script::context::create();
 
-    THEN("io, debug, package and the file and collector functions are absent")
+    THEN("io, debug, package and the file and collector functions are absent; require is the sandbox's own")
     {
       REQUIRE_NOTHROW(lua.run(
-        "assert(io == nil); assert(debug == nil); assert(package == nil); assert(require == nil);"
+        "assert(io == nil); assert(debug == nil); assert(package == nil);"
         "assert(dofile == nil); assert(loadfile == nil); assert(collectgarbage == nil);"
-        "assert(string.dump == nil)",
+        "assert(string.dump == nil); assert(type(require) == 'function')",
         "absent"));
     }
 

@@ -10,6 +10,7 @@
 
 #include "arude/pimpl_owner.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/vfs.hpp"
 #include "script/detail/context_impl.hpp"
 
 #include <cstddef>
@@ -48,6 +49,20 @@ auto context::create(context_options options, const std::source_location loc) ->
 auto context::options() const -> const context_options&
 {
   return impl().options();
+}
+
+///
+///
+auto context::file_system() -> vfs&
+{
+  return impl().file_system();
+}
+
+///
+///
+auto context::file_system() const -> const vfs&
+{
+  return impl().file_system();
 }
 
 ///

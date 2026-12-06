@@ -10,6 +10,7 @@
 
 #include "arude/pimpl_owner.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/vfs.hpp"
 
 #include <cstddef>
 #include <memory>
@@ -31,7 +32,12 @@ namespace arude::script
 ///   and an os reduced to time, clock and date. There is no io, debug or
 ///   package, no dofile, loadfile, collectgarbage or warn, and no string.dump.
 /// - The base library, as the global arude: log, inspect, info, time,
-///   traceback and enum. print() writes to the log, on the channel "lua".
+///   traceback, enum, table and string. print() writes to the log, on the
+///   channel "lua".
+/// - require() loads modules from the file system's addon: mount, and from
+///   nowhere else.
+/// - Everything scripts share is read-only: arude, the libraries and the
+///   globals. What a script writes stays in its own environment.
 /// - load() accepts text only, never precompiled chunks, since crafted bytecode
 ///   can break Lua's memory safety. A chunk it loads runs in the scripts'
 ///   environment unless it is given another.
@@ -95,6 +101,18 @@ public: // Accessors
   /// \return The options.
   ///
   [[nodiscard]] auto options() const -> const context_options&;
+
+  ///
+  /// Returns the files scripts can reach. require() loads modules from its
+  /// addon: mount, which the host mounts.
+  /// \return The context's file system.
+  ///
+  [[nodiscard]] auto file_system() -> vfs&;
+
+  ///
+  /// \copydoc file_system()
+  ///
+  [[nodiscard]] auto file_system() const -> const vfs&;
 
   ///
   /// Returns the memory the state holds now.

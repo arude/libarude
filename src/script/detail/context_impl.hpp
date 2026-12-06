@@ -14,6 +14,7 @@
 
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
+#include "arude/script/vfs.hpp"
 
 #include <lauxlib.h>
 #include <lua.h>
@@ -68,6 +69,16 @@ public: // Accessors
   /// \return The state. Only valid once open() has succeeded.
   ///
   [[nodiscard]] auto state() -> lua_State&;
+
+  ///
+  /// \return The files scripts can reach.
+  ///
+  [[nodiscard]] auto file_system() -> vfs&;
+
+  ///
+  /// \return The files scripts can reach.
+  ///
+  [[nodiscard]] auto file_system() const -> const vfs&;
 
 public: // Methods
   ///
@@ -169,6 +180,15 @@ private: // Lua callbacks
   static auto prepare_sandbox(lua_State* state) -> int;
 
   ///
+  /// require(name) as scripts see it: loads a module from the addon: mount,
+  /// name.lua or name/init.lua with the dots of the name as folders, runs it
+  /// once in the scripts' environment, and keeps what it returns. Its upvalues
+  /// are the impl_t as light userdata, the table of loaded modules, and the
+  /// table of modules being loaded, which catches a module requiring itself.
+  ///
+  static auto require_module(lua_State& state) -> int;
+
+  ///
   /// load() as scripts see it: text only, and running in the scripts'
   /// environment unless given another. Its upvalues are Lua's own load and
   /// that environment.
@@ -199,6 +219,7 @@ private: // Methods
 
 private: // Variables
   context_options options_;
+  vfs vfs_;
   std::size_t used_ = 0;
   int depth_ = 0;
   bool timed_out_ = false;
