@@ -10,11 +10,12 @@
 ---
 
 -- The C++ side passes, through the prelude, the set of read-only tables, the
--- ledger, the read-only globals every addon's environment falls back to, and
--- the internal table, where the addon manager puts addon_tick_rate while it
--- exists. The manager gets the second result: the functions it loads,
--- initialises, ticks and removes addons with.
-local frozen, ledger, globals, internal = ...
+-- ledger, the read-only globals every addon's environment falls back to, the
+-- internal table, where the addon manager puts addon_tick_rate while it
+-- exists, and the function making an arude.vfs over other files. The manager
+-- gets the second result: the functions it loads, initialises, ticks and
+-- removes addons with.
+local frozen, ledger, globals, internal, vfs_over = ...
 
 -- Taken now: this chunk's environment is the host scripts', which they can
 -- write to.
@@ -68,13 +69,42 @@ function handle_methods.tick_rate(handle, hz)
   return tick_rate(state.id, hz)
 end
 
+-- The shared arude, which an addon's own reads through to.
+local shared_arude = globals.arude
+
+-- Makes the arude an addon sees: the shared one, but for a vfs over its own
+-- files.
+local function arude_with(vfs)
+  local arude = setmetatable({}, {
+    __index = function(_, key)
+      if key == "vfs" then
+        return vfs
+      end
+      return shared_arude[key]
+    end,
+    __newindex = function(_, key)
+      error("cannot change '" .. tostring(key) .. "' in arude", 2)
+    end,
+    __metatable = false,
+    __name = "arude",
+  })
+  frozen[arude] = true
+  return arude
+end
+
 -- Makes an addon's environment, reading through to the globals, and its ns
--- and handle. C++ adds require and load, which need its files.
-local function create(id, name, version)
+-- and handle. Its arude.vfs reaches the files the functions given work on,
+-- and _G is the environment, so the shared arude is out of reach. C++ adds
+-- require and load, which need its files too.
+local function create(id, name, version, vfs_functions)
   local handle = setmetatable({}, handle_meta)
   handle_state[handle] = { id = id, name = name, version = version }
   frozen[handle] = true
-  local environment = setmetatable({ addon = handle }, { __index = globals, __metatable = false })
+  local environment = setmetatable(
+    { addon = handle, arude = arude_with(vfs_over(vfs_functions)) },
+    { __index = globals, __metatable = false }
+  )
+  environment._G = environment
   local ns = {}
   loaded[id] = { environment = environment, ns = ns, handle = handle }
   return environment, ns

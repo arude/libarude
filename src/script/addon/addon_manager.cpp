@@ -17,8 +17,11 @@
 #include "arude/script/addon/addon_version.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/detail/binding.hpp"
+#include "arude/script/folder_backend.hpp"
+#include "arude/script/quota_backend.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
+#include "arude/script/vfs_backend.hpp"
 #include "script/addon/saved_variables.hpp"
 #include "script/detail/context_impl.hpp"
 #include "script/detail/guarded.hpp"
@@ -31,6 +34,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <map>
@@ -65,6 +70,7 @@ struct addon_record final
   std::chrono::steady_clock::time_point next_due;      ///< When it ticks next.
   std::size_t failures_in_row = 0;                     ///< Ticks failed since the last that did not.
   std::optional<rfl::Generic::Object> saved;           ///< Its saved variables, once read.
+  std::optional<std::vector<std::string>> granted;     ///< Its permissions, once asked for.
 };
 
 ///
@@ -239,6 +245,18 @@ private: // Methods
   /// \return Whether it is initialised now.
   ///
   auto load_one(addon_record& record) -> bool;
+
+  ///
+  /// \param record An addon.
+  /// \return The permissions it asks for that it is granted.
+  ///
+  [[nodiscard]] auto grant(const addon_record& record) const -> std::vector<std::string>;
+
+  ///
+  /// \param record An addon, with its permissions granted.
+  /// \return The files it reaches: its own, and the mounts it was granted.
+  ///
+  [[nodiscard]] auto files_of(const addon_record& record) const -> std::shared_ptr<vfs>;
 
   ///
   /// Shuts one initialised addon down and releases what it registered.
@@ -676,8 +694,11 @@ auto addon_manager::impl_t::load_one(addon_record& record) -> bool
     change(record, addon_state::failed, std::format("its entry file {} could not be read", manifest.main));
     return false;
   }
-  auto files = std::make_shared<vfs>();
-  files->mount("addon", record.addon.files);
+  if(!record.granted)
+  {
+    record.granted = grant(record);
+  }
+  const auto files = files_of(record);
   if(!manifest.saved_variables.empty() && !record.saved)
   {
     record.saved = read_saved(record);
@@ -692,7 +713,8 @@ auto addon_manager::impl_t::load_one(addon_record& record) -> bool
       push_text(state, id);
       push_text(state, manifest.name);
       push_text(state, to_string(manifest.version));
-      lua_call(&state, 3, 2);
+      detail::push_vfs_functions(state, files);
+      lua_call(&state, 4, 2);
       context::impl_t::equip_environment(state, -2, -1, files);
       if(record.saved)
       {
@@ -745,6 +767,59 @@ auto addon_manager::impl_t::load_one(addon_record& record) -> bool
   record.next_due = record.last_tick + period_of(record.tick_rate);
   change(record, addon_state::initialised);
   return true;
+}
+
+///
+///
+auto addon_manager::impl_t::grant(const addon_record& record) const -> std::vector<std::string>
+{
+  const auto& addon = record.addon;
+  auto granted = std::vector<std::string>{};
+  for(const auto& permission : addon.manifest.permissions)
+  {
+    if(addon.trusted || (options_.grant && options_.grant(addon, permission)))
+    {
+      granted.push_back(permission);
+    }
+  }
+  return granted;
+}
+
+///
+///
+auto addon_manager::impl_t::files_of(const addon_record& record) const -> std::shared_ptr<vfs>
+{
+  const auto& id = record.addon.manifest.id;
+  const auto allowed = [&record](const std::string_view mount) -> bool
+  { return std::ranges::contains(*record.granted, std::format("vfs.{}", mount)); };
+  const auto writable =
+    [&id](const std::filesystem::path& folder, const std::uint64_t quota) -> std::shared_ptr<const vfs_backend>
+  {
+    return std::make_shared<quota_backend>(
+      std::make_shared<folder_backend>(folder / id, folder_access::read_write), quota);
+  };
+
+  auto files = std::make_shared<vfs>();
+  files->mount("addon", record.addon.files);
+  if(!options_.data.empty() && allowed("data"))
+  {
+    files->mount("data", writable(options_.data, options_.data_quota));
+  }
+  if(!options_.cache.empty() && allowed("cache"))
+  {
+    files->mount("cache", writable(options_.cache, options_.cache_quota));
+  }
+  // The host's own mounts, as it made them; the three above are the addon's,
+  // whatever the host has by those names.
+  const auto& host = std::as_const(lua_).file_system();
+  for(const auto& name : host.mount_names())
+  {
+    if(name != "addon" && name != "data" && name != "cache" && allowed(name))
+    {
+      files->mount(name, host.backend(name));
+    }
+  }
+  return files;
 }
 
 ///
@@ -985,6 +1060,14 @@ auto addon_manager::tick_rate(const std::string_view id, const std::source_locat
     throw exception_t{std::format("there is no addon '{}'", id), script_error::not_found, loc};
   }
   return record->tick_rate;
+}
+
+///
+///
+auto addon_manager::permissions(const std::string_view id) const -> std::vector<std::string>
+{
+  const auto* const record = impl().find(id);
+  return record == nullptr || !record->granted ? std::vector<std::string>{} : *record->granted;
 }
 
 ///

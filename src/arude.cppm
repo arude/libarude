@@ -422,6 +422,7 @@ using ::arude::script::addon_location;
 using ::arude::script::addon_origin;
 using ::arude::script::addon_problem;
 using ::arude::script::addon_trust_t;
+using ::arude::script::addon_grant_t;
 using ::arude::script::addon_keybinding;
 using ::arude::script::addon_manager;
 using ::arude::script::addon_manager_options;

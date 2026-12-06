@@ -7,8 +7,9 @@
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
 /// Running addons: addon_manager, which loads, ticks and unloads them,
-/// addon_manager_options, how it keeps what they store, addon_state, where
-/// each is in its life, and addon_manager_sigs, what the manager announces.
+/// addon_manager_options, where they keep what they store and what they may
+/// do, addon_grant_t, the hook granting permissions, addon_state, where each
+/// is in its life, and addon_manager_sigs, what the manager announces.
 ///
 #pragma once
 
@@ -20,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <source_location>
 #include <string>
@@ -50,16 +52,57 @@ enum class addon_state : std::uint8_t
 };
 
 ///
-/// How an addon_manager keeps what addons store.
+/// Says whether an addon that is not trusted may have one permission its
+/// manifest asks for, such as "vfs.data". An application asks the user, or
+/// looks up what the user said before. Asked once for each permission, the
+/// first time the addon loads.
+///
+using addon_grant_t = std::function<bool(const discovered_addon& addon, std::string_view permission)>;
+
+///
+/// Where an addon_manager keeps what addons store, and what they may do.
 ///
 struct addon_manager_options final
 {
+  ///
+  /// The quota of a data: or cache: mount unless one is given: 64 MiB.
+  ///
+  static constexpr auto default_quota = std::uint64_t{64} << 20U;
+
   ///
   /// The folder each addon's saved variables are kept in, in a file named
   /// after its id, with the extension .toml. Empty keeps them only while
   /// the manager lives, across reloads.
   ///
   std::filesystem::path saved_variables;
+
+  ///
+  /// The folder holding each addon's data: mount, a folder named after its
+  /// id, made when first written to. Empty gives no addon a data: mount.
+  ///
+  std::filesystem::path data;
+
+  ///
+  /// The folder holding each addon's cache: mount, as data does. What is in
+  /// it is the application's to clear at any time.
+  ///
+  std::filesystem::path cache;
+
+  ///
+  /// How many bytes each addon's data: mount may hold.
+  ///
+  std::uint64_t data_quota = default_quota;
+
+  ///
+  /// How many bytes each addon's cache: mount may hold.
+  ///
+  std::uint64_t cache_quota = default_quota;
+
+  ///
+  /// Asked about each permission an addon that is not trusted asks for;
+  /// empty grants none. A trusted addon has every permission it asks for.
+  ///
+  addon_grant_t grant;
 };
 
 ///
@@ -85,7 +128,17 @@ struct addon_manager_sigs final
 /// - addon, its handle: id, name, version, and tick_rate();
 /// - require, loading modules from its own files and handing each its name
 ///   and ns, the table its files share;
-/// - load, running chunks in that environment unless given another.
+/// - load, running chunks in that environment unless given another;
+/// - arude, which reads through to the shared one, except that its vfs
+///   reaches the addon's own mounts; and _G, the environment itself, so the
+///   shared arude.vfs, with every mount the host made, is out of reach.
+///
+/// An addon's mounts are addon:, its own files, read-only; data: and
+/// cache:, each a folder of its own under the folders the options name,
+/// held to a quota, with the permissions vfs.data and vfs.cache; and each
+/// mount of the context's own vfs, as the host made it, with the permission
+/// vfs. followed by the mount's name, as in vfs.music. A permission is
+/// granted if the addon is trusted, or if the grant hook says so.
 ///
 /// Its entry file runs with its id and ns, and returns its module. What the
 /// addon registers while its code runs, connections, hooks, tasks and timers,
@@ -190,6 +243,13 @@ public: // Accessors
   [[nodiscard]] auto tick_rate(std::string_view id, std::source_location loc = std::source_location::current()) const
     -> double;
 
+  ///
+  /// \param id An addon.
+  /// \return The permissions it was granted, of those its manifest asks for;
+  ///         empty until it first loads, or if the manager has no such addon.
+  ///
+  [[nodiscard]] auto permissions(std::string_view id) const -> std::vector<std::string>;
+
 public: // Methods
   ///
   /// Takes addons as discover_addons() found them, puts them in load order,
@@ -204,7 +264,8 @@ public: // Methods
   ///
   /// Loads an addon that is not loaded: one loaded on demand, shut down, or
   /// failed while it ran. What it depends on is loaded first. An addon that
-  /// fails to load is marked failed, and is not thrown about.
+  /// fails to load is marked failed, and is not thrown about; what the grant
+  /// hook throws is.
   /// \param id The addon.
   /// \param loc The caller, reported by an exception.
   /// \return Whether it is initialised now.

@@ -4,7 +4,8 @@
 /// SPDX-License-Identifier: AGPL-3.0-or-later
 ///
 /// addon_manager: loading in order, environments, ticks, reloading,
-/// unloading, and what happens when an addon fails.
+/// unloading, what happens when an addon fails, and the files and
+/// permissions each addon gets.
 ///
 
 #include "arude/log.hpp"
@@ -634,6 +635,128 @@ SCENARIO("Saved variables are kept between runs, as data", "[script][addons]")
     {
       REQUIRE(host.take_notes() == std::vector<std::string>{"runs 1 counter 0.5 names 0"});
       REQUIRE(any_contains(host.failures(), "Reading the saved variables of addon keeper"));
+    }
+  }
+}
+
+namespace
+{
+
+// Notes which mounts its arude.vfs reaches, writes to data:, and checks that
+// the shared arude is out of reach.
+inline constexpr auto mounts_main = std::string_view{R"(
+local id = ...
+local M = {}
+function M.init()
+  for _, mount in ipairs({ "addon", "data", "cache", "music" }) do
+    if pcall(arude.vfs.list, mount .. ":/") then
+      host.note(id .. " " .. mount)
+    end
+  end
+  assert(_G == _ENV and _G.arude == arude)
+  assert(arude.log and arude.timer, "arude reads through to the shared one")
+  assert(not pcall(function() arude.vfs = nil end))
+  assert(not pcall(function() arude.extra = 1 end))
+  if pcall(arude.vfs.list, "data:/") then
+    assert(arude.vfs.write("data:/note.txt", id))
+    local _, problem = arude.vfs.write("data:/big.txt", string.rep("x", 64))
+    host.note(id .. " " .. problem.code)
+  end
+end
+return M
+)"};
+
+} // namespace
+
+SCENARIO("Each addon reaches its own files, and the mounts it is granted", "[script][addons][vfs]")
+{
+  GIVEN("a trusted addon, two that are not, a host mount, and a grant hook")
+  {
+    auto host = addon_host{"addons_mounts"};
+    const auto folder = test_helpers::temp_directory{"addons_mounts_data"};
+    test_helpers::write_text(folder.path() / "song.txt", "la");
+    host.lua().file_system().mount("music", std::make_shared<arude::script::folder_backend>(folder.path()));
+    host.put_addon("alpha", mounts_main, R"(permissions = ["vfs.data", "vfs.cache", "vfs.music"])");
+    host.put_addon("beta", mounts_main, R"(permissions = ["vfs.data", "vfs.music", "qml.trusted"])");
+    host.put_addon("gamma", mounts_main);
+    auto addons = host.discover();
+    std::ranges::find_if(
+      addons, [](const arude::script::discovered_addon& addon) -> bool { return addon.manifest.id == "alpha"; })
+      ->trusted = true;
+
+    auto asked = std::vector<std::string>{};
+    auto manager = arude::script::addon_manager{
+      host.lua(),
+      arude::script::addon_manager_options{
+                                           .data = folder.path() / "data",
+                                           .cache = folder.path() / "cache",
+                                           .data_quota = 32,
+                                           .grant = [&asked](const arude::script::discovered_addon& addon, const std::string_view permission) -> bool
+        {
+          asked.push_back(std::format("{} {}", addon.manifest.id, permission));
+          return permission == "vfs.data";
+        }, }
+    };
+    manager.start(std::move(addons));
+
+    THEN("each reaches its own files and what it was granted, and only the untrusted are asked about")
+    {
+      REQUIRE(manager.state("alpha") == arude::script::addon_state::initialised);
+      REQUIRE(manager.state("gamma") == arude::script::addon_state::initialised);
+      REQUIRE(
+        host.take_notes() == std::vector<std::string>{
+                               "alpha addon",
+                               "alpha data",
+                               "alpha cache",
+                               "alpha music",
+                               "alpha over_quota",
+                               "beta addon",
+                               "beta data",
+                               "beta over_quota",
+                               "gamma addon",
+                             });
+      REQUIRE(asked == std::vector<std::string>{"beta vfs.data", "beta vfs.music", "beta qml.trusted"});
+      REQUIRE(manager.permissions("alpha") == std::vector<std::string>{"vfs.data", "vfs.cache", "vfs.music"});
+      REQUIRE(manager.permissions("beta") == std::vector<std::string>{"vfs.data"});
+      REQUIRE(manager.permissions("gamma").empty());
+      REQUIRE(manager.permissions("nobody").empty());
+    }
+
+    THEN("each writes to a folder of its own")
+    {
+      const auto data = arude::script::folder_backend{folder.path() / "data"};
+      REQUIRE(data.read("alpha/note.txt").value() == "alpha");
+      REQUIRE(data.read("beta/note.txt").value() == "beta");
+      REQUIRE_FALSE(std::filesystem::exists(folder.path() / "data" / "gamma"));
+    }
+
+    THEN("a reload keeps what was granted, without asking again")
+    {
+      asked.clear();
+      REQUIRE(manager.reload("beta"));
+      REQUIRE(asked.empty());
+      REQUIRE(manager.permissions("beta") == std::vector<std::string>{"vfs.data"});
+    }
+
+    THEN("host scripts still reach every mount the host made")
+    {
+      REQUIRE(host.lua().evaluate("arude.vfs.read('music:/song.txt')") == R"("la")");
+    }
+  }
+
+  GIVEN("a trusted addon granted data: by a manager with no folder for it")
+  {
+    auto host = addon_host{"addons_no_data"};
+    host.put_addon("alpha", mounts_main, R"(permissions = ["vfs.data"])");
+    auto addons = host.discover();
+    addons.front().trusted = true;
+    auto manager = arude::script::addon_manager{host.lua()};
+    manager.start(std::move(addons));
+
+    THEN("it has no data: mount")
+    {
+      REQUIRE(host.take_notes() == std::vector<std::string>{"alpha addon"});
+      REQUIRE(manager.permissions("alpha") == std::vector<std::string>{"vfs.data"});
     }
   }
 }

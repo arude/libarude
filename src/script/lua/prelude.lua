@@ -104,6 +104,6 @@ environment.__metatable = false
 
 -- Addons' environments read through the frozen globals too, so arude.addons
 -- comes after them. arude reads its members as they are, so it still sees it.
-local addons, addon_functions = load_module("addons", frozen, ledger, frozen_globals, internal)
+local addons, addon_functions = load_module("addons", frozen, ledger, frozen_globals, internal, vfs_over)
 arude_members.addons = freeze(addons)
 internal.addons = addon_functions
