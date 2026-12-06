@@ -30,3 +30,23 @@ The context runs on a clock the example moves itself, so the ticks and
 timers come out the same on every run. An application drives
 `context::run_due()` and `addon_manager::run_due()` from its own timer, or an
 engine's thread.
+
+## Debugging from VS Code
+
+`debug_host_example.cpp` runs the same addons from where they are, so a
+breakpoint set in their files is hit, and listens for a debugger on port
+4711. It is built unless networking is declined (`ARUDE_NO_NET`), and is not
+a test, since it runs until Enter is pressed:
+
+```sh
+ninja -C build arude_debug_host_example
+build/examples/script/arude_debug_host_example examples/script/addons
+```
+
+Open `examples/script` in VS Code and run "Attach to the debug host
+example" from `.vscode/launch.json`. Its `debugServer` connects VS Code
+straight to the host, so no extension is needed, and `.vscode/settings.json`
+lets breakpoints be set in `.lua` files. Set one in `addons/greeter/main.lua`
+on the line that shows "greeter heard", and the host stops there on its next
+tick. Change `player.volume` under Shared, continue, and the host shows the
+new volume.

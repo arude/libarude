@@ -215,7 +215,7 @@ SQLiteCpp and SQLite are compiled into libarude and no header includes either.
 `arude/script.hpp` runs Lua 5.5 scripts in a sandbox, for applications that
 want to be extended the way games are by addons. It is built unless the
 build declines it with `-DARUDE_NO_SCRIPT=ON`. The design, and what is still
-to come (the rest of the addons, a debugger), is in
+to come (the Qt half, in libarudeqt), is in
 [docs/script-plan.md](docs/script-plan.md).
 
 ```cpp
@@ -291,6 +291,21 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   it in `addon.settings` and hears of it through
   `addon.sigs.settings_changed`.
   `examples/script` is a host running two addons and reloading one.
+- **Debugging.** `dap_server::listen(engine)` lets VS Code attach on port
+  4711, through `"debugServer": 4711` in a launch configuration, with no
+  extension; it listens on the loopback interface alone. Breakpoints take
+  conditions, hit counts and log messages, and stepping goes in, over and
+  out. The client sees each frame's locals, upvalues and globals, the
+  modules every script shares, and bound objects through their getters; it
+  evaluates expressions in a frame, and
+  assigns variables, a bound object's through its setter. Scripts stop
+  where an error is raised that they do not catch, and `print` and every log
+  line reach the debug console. A breakpoint holds the core thread, and the
+  call's time limit with it, until the client goes on; the GUI thread never
+  waits for it. Breakpoints are matched by file on disk, so they work for
+  scripts from a folder. `debug_session` is the same without the socket,
+  for a transport of the host's own; with `-DARUDE_NO_NET=ON`, which
+  declines Asio, it is all there is.
 - **Threads.** An engine runs its context on one thread. `post()` queues work
   from any thread; `call()` waits for a result, for at most 1000 ms by
   default, and refuses on the GUI thread the host names through a
@@ -298,8 +313,8 @@ local helpers = require("util.helpers")             -- From the addon: mount.
 - **Errors.** Everything throws `arude::script::exception_t`, whose `data()`
   is a `script_error`: `syntax`, `runtime`, `memory`, `timeout`,
   `invalid_path`, `not_found`, `io_error`, `would_block`, `stopped`,
-  `invalid_manifest`, `in_use`, `read_only`, `over_quota`, `too_large` or
-  `invalid_value`.
+  `invalid_manifest`, `in_use`, `read_only`, `over_quota`, `too_large`,
+  `invalid_value` or `network`.
   Runtime errors carry Lua's traceback. A failure the engine isolates, such
   as a script callback raising an error or a posted task throwing, is logged
   and announced through `engine.sigs().script_failed`.

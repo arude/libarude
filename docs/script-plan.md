@@ -1176,8 +1176,8 @@ or above 95% and lands with its README section.
 | 1 | **Core state** (done) | Engine, core thread and mailbox, posting from any thread, GUI-dispatcher interface, sandbox, budgets, error routing, base library with embedded `prelude.lua`, `print`, VFS with the folder backend and the read-only `addon:` mount for `require` | Hostile-script suite (bytecode, `string.rep` bomb, endless loop, `io` access) fails safely. Posting from pool threads is clean under a thread sanitiser. |
 | 2 | **Bindings and registry** (done) | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.path_param()`, LuaLS stub writer, the base library moved onto the builder | Generated stubs pass LuaLS without diagnostics. |
 | 3 | **Signals and callbacks** (done) | Signal binding with waiting by return type, `wait`, `coalesce` and timeouts, queries, script signals, hooks, tasks and timers, `await` on senders, `.async_function()`, error isolation | Tearing the engine down mid-emission is clean; a waiting signal times out while a script is stuck; a waiting emission on the GUI thread returns at once. |
-| 4 | **Addons** | Manifest, locations with override and trust hook, discovery, resolver, `data:` and `cache:` with quotas, environments, `init` / `tick` / `shutdown` with the tick scheduler, ledger, saved variables, permissions, load-on-demand, hot reload, commands, settings, contribution validation | The sample host loads two addons, reloads one, and nothing it registered survives. |
-| 5 | **Debugger** | DAP session and Asio transport, VS Code attach, breakpoints, stepping, variables with getter expansion, evaluate, break on error | VS Code attaches to the sample host, stops in an addon and edits a bound value. |
+| 4 | **Addons** (done) | Manifest, locations with override and trust hook, discovery, resolver, `data:` and `cache:` with quotas, environments, `init` / `tick` / `shutdown` with the tick scheduler, ledger, saved variables, permissions, load-on-demand, hot reload, commands, settings, contribution validation | The sample host loads two addons, reloads one, and nothing it registered survives. |
+| 5 | **Debugger** (done; VS Code attach still to be tried by hand) | DAP session and Asio transport, VS Code attach, breakpoints, stepping, variables with getter expansion, evaluate, break on error | VS Code attaches to the sample host, stops in an addon and edits a bound value. |
 | 6 | **libarudeqt** | Dispatcher, slots, model mirrors, Qt resource VFS backend, file dialog handles, restricted and trusted QML, `App.Addon` controls, generated settings, command palette, notifications, dialogs | A restricted addon cannot load outside files, reach the network, or hang the GUI. |
 | 7 | **Tick driver** (later pull request) | Own timer sleeping until `next_due()`, or host-driven | Holds 1000 Hz when asked, and idles when no addon ticks. |
 | 8 | **Remote and watch** (later pull request) | Interface for the owner's RPC, `watched<T>`, per-variable opt-in | — |
@@ -1447,6 +1447,62 @@ or above 95% and lands with its README section.
   lists, if it lists any. An addon failing either check fails with its
   dependents. Keys bound twice are the host's to settle, since the user may
   rebind them anyway.
+
+### What phase 5 settled
+
+- **The session is free of transport.** `debug_session` takes each request
+  as JSON text and hands each message to a send function, so the tests
+  drive it in process. `dap_server` carries it over TCP with DAP's
+  Content-Length framing, on a thread of its own, listening on the loopback
+  interface alone. Port 0 takes any free port. One client is served at a
+  time, and a new one takes the old one's place, so a VS Code that lost its
+  connection can attach again without the host restarting. It cannot
+  listen on a port that is taken, and says so with a new error code,
+  `script_error::network`.
+- **`ARUDE_NO_NET` became a public definition,** like `ARUDE_NO_SCRIPT`, so
+  that `arude/script.hpp` and the module leave the server out. Asio is
+  linked privately; no header of ours includes it.
+- **A held thread waits in the hook.** At a breakpoint, a step or a pause,
+  the core thread waits inside the line hook, or inside the message handler
+  for an error, and answers the requests that need Lua from there. Its
+  call's deadline is suspended while it is held. What the debugger runs for
+  the client, such as an expression, a condition or a getter, runs on a
+  thread of its own under a one-second clock, so it can neither move the
+  held thread nor hang it.
+- **The line hook is on only while it is needed:** while there are
+  breakpoints, a step, or a pause asked for.
+- **Breakpoints are matched by file on disk,** through a new
+  `vfs_backend::native_path()`, which the folder backend and the backends
+  wrapping one answer. A script from a backend with no files on disk, such
+  as Qt's resources, can be stopped in by stepping or by an error, but not
+  given a breakpoint.
+- **Scopes** are Locals, Upvalues, either Addon, an addon's environment, or
+  Globals, and Shared: what the environment reads through to, the base
+  library and the host's modules, so that a bound value such as
+  `player.volume` can be found and edited. Modules and bound objects are expanded through their
+  `__pairs` or LuaBridge3's property getters, and `setVariable` assigns as
+  a script would, so a setter runs.
+- **A hit condition** of a bare number stops from that hit on; `==`, `>`,
+  `>=`, `<`, `<=` and `%` are taken as well. A condition or hit condition
+  that fails stops, saying why on the debug console, so its author sees it
+  rather than a breakpoint that silently never fires.
+- **Break on error** is on by default and stops where an error is raised
+  that reaches the context, before error isolation reports it. An error a
+  script catches with `pcall` does not stop.
+- **Output.** `print` and every log line reach the debug console, whatever
+  the log level lets through, so a session sees the debug lines a release
+  build drops.
+- **Stepping is by line.** Returning to the caller on the same line stops
+  nowhere, since Lua sends no line event for it. Stepping over a call that
+  resumes a coroutine runs the coroutine through, until it yields or
+  returns; a step begun in a coroutine that then yields or returns stops at
+  the next line, wherever that is.
+- **VS Code attach is untried.** The protocol is tested in process and over
+  a socket, but VS Code itself has not been attached in this environment.
+  `examples/script` has the host, `debug_host_example`, and the launch
+  configuration; if `"type": "node"` with `debugServer` does not work in
+  practice, the fallback the plan names, a minimal extension registering a
+  debugger type, is next.
 
 ## 8. Risks
 

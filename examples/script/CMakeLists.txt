@@ -16,3 +16,14 @@ if(BUILD_TESTING)
            COMMAND arude_addon_host_example "${CMAKE_CURRENT_SOURCE_DIR}/addons"
                    "${CMAKE_CURRENT_BINARY_DIR}/addon_host_example_work")
 endif()
+
+# A host to attach VS Code to, through .vscode/launch.json here. It waits for
+# Enter, so it is no test; and its debug server needs Asio, which a build
+# with ARUDE_NO_NET has not fetched.
+if(NOT ARUDE_NO_NET)
+  add_executable(arude_debug_host_example debug_host_example.cpp)
+  set_target_properties(arude_debug_host_example PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                                            CXX_STANDARD_REQUIRED ON
+                                                            CXX_EXTENSIONS OFF)
+  target_link_libraries(arude_debug_host_example PRIVATE ${PROJECT_NAME})
+endif()
