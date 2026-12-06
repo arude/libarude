@@ -109,7 +109,7 @@ private:
 };
 
 template<typename Policy, typename Signature>
-using node_ptr_t = arude::sigslot::detail::node_ptr<arude::sigslot::detail::slot_node_base<Policy, Signature>>;
+using node_sptr_t = arude::sigslot::detail::node_ptr<arude::sigslot::detail::slot_node_base<Policy, Signature>>;
 
 template<typename Policy, typename Signature>
 using result_t = arude::sigslot::detail::slot_node_base<Policy, Signature>::result_t;
@@ -242,7 +242,7 @@ TEMPLATE_TEST_CASE(
 {
   auto destroyed = false;
   auto captured_during_call = false;
-  auto self = node_ptr_t<TestType, void()>{};
+  auto self = node_sptr_t<TestType, void()>{};
 
   self = arude::sigslot::detail::make_slot_node<TestType, void()>(
     [&self, &destroyed, &captured_during_call, probe = destruction_probe{destroyed}] -> void
