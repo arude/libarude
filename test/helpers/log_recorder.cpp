@@ -23,6 +23,13 @@ namespace test_helpers
 ///
 log_recorder::log_recorder()
 {
+  // What was logged while no session ran, by an earlier test, is buffered and
+  // would be replayed into this test's first session. A session whose callback
+  // drops everything takes it first.
+  arude::detail::log_callback({});
+  {
+    const auto drain = arude::log_session::start(callback_log_config(arude::log_level::debug));
+  }
   arude::detail::log_callback(
     [state = state_](const arude::log_record& record) -> void
     {

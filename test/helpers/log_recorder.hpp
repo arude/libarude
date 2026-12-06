@@ -45,7 +45,7 @@ class log_recorder final
 {
 public:
   ///
-  /// Sets the callback.
+  /// Drops what was buffered while no session ran, then sets the callback.
   ///
   log_recorder();
 
