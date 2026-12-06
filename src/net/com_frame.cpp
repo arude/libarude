@@ -310,14 +310,17 @@ auto read_magic(payload_reader& reader) -> bool
 ///
 auto encode_header(const frame_header& header) -> header_bytes_t
 {
-  static constexpr auto length_mask = std::uint16_t{0x7FFF};
-  static constexpr auto id_mask = std::uint16_t{0x03FF};
-  static constexpr auto channel_mask = std::uint16_t{0x07};
-  const auto word0 = static_cast<std::uint16_t>((header.length & length_mask) | (header.control ? 0x8000U : 0U));
+  // The fields widen to unsigned first, since a std::uint16_t or
+  // std::uint8_t would be promoted to int for each operator.
+  static constexpr auto length_mask = 0x7FFFU;
+  static constexpr auto id_mask = 0x03FFU;
+  static constexpr auto channel_mask = 0x07U;
+  const auto word0 =
+    static_cast<std::uint16_t>((unsigned{header.length} & length_mask) | (header.control ? 0x8000U : 0U));
   const auto word1 = static_cast<std::uint16_t>(
-    (header.id & id_mask) |
+    (unsigned{header.id} & id_mask) |
     (header.last ? 0x0400U : 0U) |
-    ((header.channel & channel_mask) << 11U) |
+    ((unsigned{header.channel} & channel_mask) << 11U) |
     (header.compressed ? 0x4000U : 0U) |
     (header.ttl ? 0x8000U : 0U));
   auto bytes = header_bytes_t{
@@ -353,7 +356,7 @@ auto decode_header(const std::span<const std::byte, header_size> bytes) -> std::
     .control = (word0 & 0x8000U) != 0,
     .id = static_cast<std::uint16_t>(word1 & 0x03FFU),
     .last = (word1 & 0x0400U) != 0,
-    .channel = static_cast<std::uint8_t>((word1 >> 11U) & 0x07U),
+    .channel = static_cast<std::uint8_t>((unsigned{word1} >> 11U) & 0x07U),
     .compressed = (word1 & 0x4000U) != 0,
     .ttl = (word1 & 0x8000U) != 0,
     .seq = word(4)};
