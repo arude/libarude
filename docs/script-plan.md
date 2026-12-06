@@ -421,6 +421,59 @@ arude::script::module(engine.core(), "player")
 LuaBridge3 binds a C++ field read-only unless a setter is given, which is the
 safer default and the one the builder keeps.
 
+**Where LuaBridge3 is used, and where not.** LuaBridge3 converts arguments
+and results, and serves bound C++ classes as userdata. A module, though, is a
+table of our own, not a LuaBridge3 namespace. A namespace keeps its
+metamethods as fields of the table itself, so `pairs(player)` and
+`arude.inspect(player)` would list `__index` and `__newindex` and miss every
+property, and a plain `player.seek = nil` would overwrite a bound function.
+Our module table is empty, read-only and opaque:
+
+- `__index` finds functions, values and submodules, then calls a property's
+  getter.
+- `__newindex` calls a property's setter, and refuses everything else.
+- `__pairs` lists members and properties, with their current values, so
+  `arude.inspect` and the debugger show a module without knowing about
+  bindings.
+- The table is in the prelude's set of frozen tables, so `rawset` refuses it
+  too, and the freeze leaves it alone.
+
+The state's own setup (allocator, hooks, loading, protected calls) and
+`arude.inspect` stay on Lua's C API, which is what it is for.
+
+**What else the builder settles:**
+
+- **Objects.** `module(core, "player", player)` binds member functions and
+  getters to that object. Free functions and lambdas need no object. The host
+  keeps the object alive as long as the context.
+- **Threads.** The builder runs on the core thread, so a host binds inside
+  `engine.call()` or `engine.post()`. Each registration runs in a protected
+  call, so running out of memory throws instead of ending the process.
+- **Lifetime of results.** A bound function may return values, and
+  `std::shared_ptr` to a bound type, but not a raw pointer or a reference to
+  one: a script could keep it past the object's life. That is a
+  `static_assert`.
+- **Enums** cross as integers. A value from Lua is checked against the
+  enumerators, so a script cannot make an enum value C++ never defined.
+- **Aggregates** cross as tables, copied both ways, with fields from
+  reflect-cpp. Whether a type crosses as a table or as userdata is decided at
+  compile time, so an aggregate opts in with a trait.
+- **A type Lua cannot hold** as a parameter or result is refused at binding
+  time, with an exception naming the type.
+- **`.async_function()` moves to phase 3,** which brings the tasks it
+  depends on.
+- **Deprecation before addons.** Until phase 4 there is no addon to name, so
+  the first use of each deprecated element logs one warning on the channel
+  `lua`, and `registry::deprecated_uses()` lists what was used.
+- **`.path_param()` before addons** checks that the argument keeps the path
+  rules, names a mount, and, for `access::write`, a mount that can be written.
+  Permissions join the check in phase 4.
+- **The base library moves onto the builder.** `arude.info`, `arude.time`,
+  `arude.enum`, `arude.log`, `arude.inspect` and `arude.traceback` are
+  registered through it, so they get descriptors and stubs like any host
+  module. Functions that take any number of arguments stay `lua_CFunction`s
+  and declare their signature for the stubs by hand.
+
 #### Deprecation: an example
 
 The **API level** is one integer the host raises whenever its scripting API
@@ -1116,8 +1169,8 @@ or above 95% and lands with its README section.
 | --- | --- | --- | --- |
 | 0 | **Build** (done) | CPM for Lua 5.5.1 as C++ and LuaBridge3; `ARUDE_NO_SCRIPT`; a smoke test | Green on every row of `build.yml`, and on tidy and coverage. An Android compile check is optional. |
 | 1 | **Core state** (done) | Engine, core thread and mailbox, posting from any thread, GUI-dispatcher interface, sandbox, budgets, error routing, base library with embedded `prelude.lua`, `print`, VFS with the folder backend and the read-only `addon:` mount for `require` | Hostile-script suite (bytecode, `string.rep` bomb, endless loop, `io` access) fails safely. Posting from pool threads is clean under a thread sanitiser. |
-| 2 | **Bindings and registry** | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.async_function()`, `.path_param()`, LuaLS stub writer | Generated stubs pass LuaLS without diagnostics. |
-| 3 | **Signals and callbacks** | Signal binding with waiting by return type, `wait`, `coalesce` and timeouts, queries, script signals, hooks, tasks and timers, `await` on senders, error isolation | Tearing the engine down mid-emission is clean; a waiting signal times out while a script is stuck; a waiting emission on the GUI thread returns at once. |
+| 2 | **Bindings and registry** | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.path_param()`, LuaLS stub writer, the base library moved onto the builder | Generated stubs pass LuaLS without diagnostics. |
+| 3 | **Signals and callbacks** | Signal binding with waiting by return type, `wait`, `coalesce` and timeouts, queries, script signals, hooks, tasks and timers, `await` on senders, `.async_function()`, error isolation | Tearing the engine down mid-emission is clean; a waiting signal times out while a script is stuck; a waiting emission on the GUI thread returns at once. |
 | 4 | **Addons** | Manifest, locations with override and trust hook, discovery, resolver, `data:` and `cache:` with quotas, environments, `init` / `tick` / `shutdown` with the tick scheduler, ledger, saved variables, permissions, load-on-demand, hot reload, commands, settings, contribution validation | The sample host loads two addons, reloads one, and nothing it registered survives. |
 | 5 | **Debugger** | DAP session and Asio transport, VS Code attach, breakpoints, stepping, variables with getter expansion, evaluate, break on error | VS Code attaches to the sample host, stops in an addon and edits a bound value. |
 | 6 | **libarudeqt** | Dispatcher, slots, model mirrors, Qt resource VFS backend, file dialog handles, restricted and trusted QML, `App.Addon` controls, generated settings, command palette, notifications, dialogs | A restricted addon cannot load outside files, reach the network, or hang the GUI. |
