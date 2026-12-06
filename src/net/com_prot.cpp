@@ -1548,7 +1548,7 @@ auto com_session::pump_tx() -> void
   {
     return;
   }
-  auto batch = std::make_shared<write_batch>();
+  const auto batch = std::make_shared<write_batch>();
   while(!control_.empty())
   {
     append_control(*batch, std::move(control_.front()));

@@ -434,7 +434,7 @@ SCENARIO("a com_bridge holds and drops a direction's bytes", "[net][com_bridge]"
   {
     fixture.pair.bridge->flow(bridge_direction::first_to_second, bridge_flow::hold);
     const auto text = sample(1000);
-    auto writer = std::jthread{[&first, &text] -> void { asio::write(first, bytes_of(text)); }};
+    const auto writer = std::jthread{[&first, &text] -> void { asio::write(first, bytes_of(text)); }};
     REQUIRE(wait_until(
       [&fixture] -> bool { return fixture.stats(bridge_direction::first_to_second).bytes_in_flight >= 100; }));
     std::this_thread::sleep_for(30ms);
@@ -559,7 +559,7 @@ SCENARIO("com_prot runs over a com_bridge", "[net][com_bridge][com_prot]")
   host.host(std::move(second));
   auto runner = std::optional<context_thread>{std::in_place, context};
   // Stops the context before the checks read what the sessions did.
-  auto stop = [&runner] -> void { runner.reset(); };
+  const auto stop = [&runner] -> void { runner.reset(); };
   REQUIRE(
     wait_until([&] -> bool { return client_events.connected().size() == 1 && host_events.connected().size() == 1; }));
 

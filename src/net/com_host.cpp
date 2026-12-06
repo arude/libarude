@@ -223,7 +223,7 @@ auto com_host_core::start_pending(std::unique_ptr<com_io> io) -> void
     io->close();
     return;
   }
-  auto link = std::make_shared<pending_link>(pending_link{.io = std::move(io), .timer = asio::steady_timer{strand_}});
+  const auto link = std::make_shared<pending_link>(pending_link{.io = std::move(io), .timer = asio::steady_timer{strand_}});
   pending_.push_back(link);
   link->timer.expires_after(config_.session.handshake_timeout);
   link->timer.async_wait(
@@ -388,8 +388,8 @@ auto com_host_core::open_session(std::unique_ptr<com_io> io, const hello_frame& 
 auto com_host_core::turn_away(std::unique_ptr<com_io> io, const close_reason reason, const std::string_view why) -> void
 {
   ARUDE_LOGI(log_channel, "com_host: turned {} away: {}", io->description(), why);
-  auto shared_io = std::shared_ptr<com_io>{std::move(io)};
-  auto frame = std::make_shared<std::vector<std::byte>>(
+  const auto shared_io = std::shared_ptr<com_io>{std::move(io)};
+  const auto frame = std::make_shared<std::vector<std::byte>>(
     encode_frame(close_frame{.reason = static_cast<std::uint8_t>(reason), .text = std::string{why}}, 0));
   asio::async_write(
     *shared_io,

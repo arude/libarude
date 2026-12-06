@@ -150,7 +150,7 @@ SCENARIO("socket_io::connect_tcp reports where it could not connect", "[net][soc
     // Bound and then closed, so the port is known to be free.
     auto port = std::string{};
     {
-      auto acceptor = asio::ip::tcp::acceptor{
+      const auto acceptor = asio::ip::tcp::acceptor{
         context, {asio::ip::address_v4::loopback(), 0}
       };
       port = std::to_string(acceptor.local_endpoint().port());
