@@ -8,7 +8,8 @@
 ///
 #pragma once
 
-#include <functional>
+#include "arude/detail/move_only_function.hpp"
+
 #include <utility>
 
 namespace arude::script
@@ -17,7 +18,7 @@ namespace arude::script
 ///
 /// A piece of work for the GUI thread.
 ///
-using gui_task_t = std::move_only_function<void()>;
+using gui_task_t = arude::detail::move_only_function_t<void()>;
 
 ///
 /// How the scripting engine reaches the host's GUI thread.

@@ -18,6 +18,7 @@
 ///
 #pragma once
 
+#include "arude/detail/move_only_function.hpp"
 #include "arude/enum.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/detail/binding.hpp"
@@ -711,7 +712,7 @@ private: // Variables
   detail::class_registration_t<T>* registration_;
   std::string path_;
   std::string last_;
-  std::move_only_function<void(bool deprecated)> register_last_;
+  arude::detail::move_only_function_t<void(bool deprecated)> register_last_;
 };
 
 ///

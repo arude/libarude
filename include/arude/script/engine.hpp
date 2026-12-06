@@ -11,6 +11,7 @@
 ///
 #pragma once
 
+#include "arude/detail/move_only_function.hpp"
 #include "arude/pimpl_owner.hpp"
 #include "arude/script/context.hpp"
 #include "arude/script/context_options.hpp"
@@ -94,7 +95,7 @@ public: // Typedefs
   ///
   /// Work for the core thread, given the core state.
   ///
-  using task_t = std::move_only_function<void(context&)>;
+  using task_t = arude::detail::move_only_function_t<void(context&)>;
 
 public: // Structors / Operators
   ///
