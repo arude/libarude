@@ -14,6 +14,7 @@
 #include "arude/script/folder_backend.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
+#include "arude/script/vfs_backend.hpp"
 #include "test/helpers/temp_directory.hpp"
 #include "test/helpers/write_text.hpp"
 
@@ -26,6 +27,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -197,6 +199,40 @@ SCENARIO("A vfs reads files through the backends mounted on it", "[script][vfs]"
   }
 }
 
+SCENARIO("A folder backend lists folders", "[script][vfs]")
+{
+  GIVEN("a folder with files and folders")
+  {
+    const auto folder = test_helpers::temp_directory{"vfs_list"};
+    put(folder.path() / "b.txt", "b");
+    put(folder.path() / "a" / "inner.txt", "inner");
+    const auto backend = arude::script::folder_backend{folder.path()};
+    using arude::script::vfs_entry;
+
+    THEN("its top and its folders list by name")
+    {
+      REQUIRE(
+        backend.list("") == std::vector<vfs_entry>{
+                              vfs_entry{    .name = "a",  .directory = true},
+                              vfs_entry{.name = "b.txt", .directory = false},
+      });
+      REQUIRE(
+        backend.list("a") == std::vector<vfs_entry>{
+                               vfs_entry{.name = "inner.txt", .directory = false}
+      });
+    }
+
+    THEN("a file, or what is not there, is no folder to list")
+    {
+      REQUIRE(backend.list("b.txt").error() == arude::script::script_error::not_found);
+      REQUIRE(backend.list("missing").error() == arude::script::script_error::not_found);
+      REQUIRE(
+        arude::script::folder_backend{folder.path() / "missing"}.list("").error() ==
+        arude::script::script_error::not_found);
+    }
+  }
+}
+
 #if !(defined _WIN32)
 
 SCENARIO("A folder backend will not follow symbolic links or read what it may not", "[script][vfs]")
@@ -209,6 +245,7 @@ SCENARIO("A folder backend will not follow symbolic links or read what it may no
     put(folder.path() / "locked.txt", "locked");
     std::filesystem::create_symlink(outside.path() / "secret.txt", folder.path() / "link.txt");
     std::filesystem::create_directory_symlink(outside.path(), folder.path() / "linked_dir");
+    put(folder.path() / "bad:name.txt", "a name no virtual path can spell");
     std::filesystem::permissions(folder.path() / "locked.txt", std::filesystem::perms::none);
     const auto backend = arude::script::folder_backend{folder.path()};
 
@@ -216,6 +253,15 @@ SCENARIO("A folder backend will not follow symbolic links or read what it may no
     {
       REQUIRE(backend.read("link.txt").error() == arude::script::script_error::not_found);
       REQUIRE(backend.read("linked_dir/secret.txt").error() == arude::script::script_error::not_found);
+    }
+
+    THEN("links, and names no path can spell, are left out of a listing; a linked folder cannot be listed")
+    {
+      REQUIRE(
+        backend.list("") == std::vector<arude::script::vfs_entry>{
+                              {.name = "locked.txt", .directory = false}
+      });
+      REQUIRE(backend.list("linked_dir").error() == arude::script::script_error::not_found);
     }
 
     THEN("a file that cannot be opened is an I/O error")

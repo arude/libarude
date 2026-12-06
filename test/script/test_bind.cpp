@@ -218,6 +218,12 @@ private:
     -> std::expected<std::string, arude::script::script_error> override;
 
   ///
+  /// \copydoc arude::script::vfs_backend::do_list
+  ///
+  [[nodiscard]] auto do_list(std::string_view relative) const
+    -> std::expected<std::vector<arude::script::vfs_entry>, arude::script::script_error> override;
+
+  ///
   /// \copydoc arude::script::vfs_backend::do_is_writable
   ///
   [[nodiscard]] auto do_is_writable() const -> bool override;
@@ -236,6 +242,14 @@ empty_backend::empty_backend(const bool writable)
 ///
 auto empty_backend::do_read([[maybe_unused]] const std::string_view relative) const
   -> std::expected<std::string, arude::script::script_error>
+{
+  return std::unexpected{arude::script::script_error::not_found};
+}
+
+///
+///
+auto empty_backend::do_list([[maybe_unused]] const std::string_view relative) const
+  -> std::expected<std::vector<arude::script::vfs_entry>, arude::script::script_error>
 {
   return std::unexpected{arude::script::script_error::not_found};
 }

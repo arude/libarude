@@ -451,6 +451,7 @@ using ::arude::script::version_comparison;
 using ::arude::script::version_constraint;
 using ::arude::script::vfs;
 using ::arude::script::vfs_backend;
+using ::arude::script::vfs_entry;
 
 } // namespace arude::script
 

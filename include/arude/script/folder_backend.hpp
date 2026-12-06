@@ -15,6 +15,8 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace arude::script
 {
@@ -48,6 +50,21 @@ private: // Virtuals
   /// \copydoc vfs_backend::do_read
   ///
   [[nodiscard]] auto do_read(std::string_view relative) const -> std::expected<std::string, script_error> override;
+
+  ///
+  /// \copydoc vfs_backend::do_list
+  ///
+  [[nodiscard]] auto do_list(std::string_view relative) const
+    -> std::expected<std::vector<vfs_entry>, script_error> override;
+
+private: // Methods
+  ///
+  /// Walks a path part by part, refusing any that is a symbolic link.
+  /// \param relative The path inside the folder; empty for the folder.
+  /// \return The path on disk and its status, or not_found.
+  ///
+  [[nodiscard]] auto resolve(std::string_view relative) const
+    -> std::expected<std::pair<std::filesystem::path, std::filesystem::file_status>, script_error>;
 
 private: // Variables
   std::filesystem::path root_;

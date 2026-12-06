@@ -13,9 +13,24 @@
 #include <expected>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace arude::script
 {
+
+///
+/// One entry of a folder, as vfs_backend::list() gives it.
+///
+struct vfs_entry final
+{
+  std::string name;       ///< Its name, a single path part.
+  bool directory = false; ///< Whether it is a folder rather than a file.
+
+  ///
+  /// Entries compare by name, then kind.
+  ///
+  auto operator==(const vfs_entry&) const -> bool = default;
+};
 
 ///
 /// Where the files behind one mount of an arude::script::vfs come from: a
@@ -66,6 +81,17 @@ public: // Methods
   [[nodiscard]] auto read(std::string_view relative) const -> std::expected<std::string, script_error>;
 
   ///
+  /// Lists a folder.
+  /// \param relative The folder's path inside the mount, already checked by
+  ///        the vfs; empty for the mount's own top.
+  /// \return Its entries, ordered by name, without any a script could not
+  ///         reach, such as symbolic links; script_error::not_found if there
+  ///         is no folder a script may list there, script_error::io_error if
+  ///         it could not be read.
+  ///
+  [[nodiscard]] auto list(std::string_view relative) const -> std::expected<std::vector<vfs_entry>, script_error>;
+
+  ///
   /// Says whether scripts may write to the mount. Bound functions that take a
   /// path to write to, declared with .path_param(), accept only paths on a
   /// mount that says yes.
@@ -89,6 +115,14 @@ private: // Virtuals
   [[nodiscard]] virtual auto do_read(std::string_view relative) const -> std::expected<std::string, script_error> = 0;
 
   ///
+  /// Lists a folder; see list().
+  /// \param relative The folder's path inside the mount.
+  /// \return The entries, or why there are none.
+  ///
+  [[nodiscard]] virtual auto do_list(std::string_view relative) const
+    -> std::expected<std::vector<vfs_entry>, script_error> = 0;
+
+  ///
   /// Says whether the mount may be written; see is_writable(). A backend is
   /// read-only unless it says otherwise.
   /// \return Whether it may be written.
@@ -101,6 +135,16 @@ private: // Virtuals
 inline auto vfs_backend::read(const std::string_view relative) const -> std::expected<std::string, script_error>
 {
   return do_read(relative);
+}
+
+///
+///
+///
+///
+inline auto vfs_backend::list(const std::string_view relative) const
+  -> std::expected<std::vector<vfs_entry>, script_error>
+{
+  return do_list(relative);
 }
 
 ///
