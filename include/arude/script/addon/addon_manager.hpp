@@ -79,6 +79,13 @@ struct addon_manager_options final
   std::filesystem::path saved_variables;
 
   ///
+  /// The folder each addon's settings are kept in, in a file named after
+  /// its id, with the extension .toml. Empty keeps them only while the
+  /// manager lives.
+  ///
+  std::filesystem::path settings;
+
+  ///
   /// The folder holding each addon's data: mount, a folder named after its
   /// id, made when first written to. Empty gives no addon a data: mount.
   ///
@@ -158,6 +165,9 @@ struct addon_manager_sigs final
 /// Its entry file runs with its id and ns, and returns its module. What the
 /// addon registers while its code runs, connections, hooks, tasks and timers,
 /// is released when it is unloaded, whether or not its shutdown() saw to it.
+///
+/// Its settings, as the user set them, are in addon.settings, and change
+/// through setting(), which emits addon.sigs.settings_changed.
 ///
 /// The globals its manifest lists as saved_variables are set before its
 /// entry file runs, and read back after shutdown() returns, as data: what
@@ -274,6 +284,18 @@ public: // Accessors
   ///
   [[nodiscard]] auto contributions() const -> std::vector<addon_contributions>;
 
+  ///
+  /// \param id An addon.
+  /// \param key One of its settings.
+  /// \param loc The caller, reported by an exception.
+  /// \return The setting's value: as last set, as stored, or its default.
+  /// \throws exception_t script_error::not_found if the manager has no such
+  ///         addon, or the addon no such setting.
+  ///
+  [[nodiscard]] auto
+  setting(std::string_view id, std::string_view key, std::source_location loc = std::source_location::current()) const
+    -> addon_setting_value_t;
+
 public: // Methods
   ///
   /// Takes addons as discover_addons() found them, puts them in load order,
@@ -339,6 +361,26 @@ public: // Methods
   ///         manager declares the command.
   ///
   auto invoke(std::string_view command, std::source_location loc = std::source_location::current()) -> bool;
+
+  ///
+  /// Changes a setting, as the user does on its page, and stores it. A loaded
+  /// addon sees the value in addon.settings at once, and its
+  /// addon.sigs.settings_changed is emitted with the key and the value; what
+  /// a callback raises is reported. An integer is taken for a number setting.
+  /// \param id An addon.
+  /// \param key One of its settings.
+  /// \param value The value.
+  /// \param loc The caller, reported by an exception.
+  /// \throws exception_t script_error::not_found if the manager has no such
+  ///         addon, or the addon no such setting; script_error::invalid_value
+  ///         if the value is not of the setting's type or lies outside its
+  ///         range.
+  ///
+  auto setting(
+    std::string_view id,
+    std::string_view key,
+    const addon_setting_value_t& value,
+    std::source_location loc = std::source_location::current()) -> void;
 
   ///
   /// Runs the tick of every addon that is due at or before now, in load order

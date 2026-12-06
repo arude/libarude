@@ -286,7 +286,10 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   commands, menus, keys, settings and panels addons declare, and
   `invoke(command)` runs a command an addon implemented with
   `arude.commands.implement()`, loading the addon first if it waits to be
-  asked for.
+  asked for. `setting(id, key, value)` changes a setting the manifest
+  declares, checked against its type and range and stored; the addon reads
+  it in `addon.settings` and hears of it through
+  `addon.sigs.settings_changed`.
 - **Threads.** An engine runs its context on one thread. `post()` queues work
   from any thread; `call()` waits for a result, for at most 1000 ms by
   default, and refuses on the GUI thread the host names through a
@@ -294,7 +297,8 @@ local helpers = require("util.helpers")             -- From the addon: mount.
 - **Errors.** Everything throws `arude::script::exception_t`, whose `data()`
   is a `script_error`: `syntax`, `runtime`, `memory`, `timeout`,
   `invalid_path`, `not_found`, `io_error`, `would_block`, `stopped`,
-  `invalid_manifest`, `in_use`, `read_only`, `over_quota` or `too_large`.
+  `invalid_manifest`, `in_use`, `read_only`, `over_quota`, `too_large` or
+  `invalid_value`.
   Runtime errors carry Lua's traceback. A failure the engine isolates, such
   as a script callback raising an error or a posted task throwing, is logged
   and announced through `engine.sigs().script_failed`.

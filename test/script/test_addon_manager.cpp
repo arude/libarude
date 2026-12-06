@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -912,6 +913,126 @@ SCENARIO("Addons implement the commands they declare, and the host runs them", "
       std::ignore = host.take_notes();
       REQUIRE(manager.invoke("delta.greet"));
       REQUIRE(host.take_notes() == std::vector<std::string>{"delta greets"});
+    }
+  }
+}
+
+namespace
+{
+
+// Notes its settings as it starts, and each change it is told of.
+inline constexpr auto zeta_main = std::string_view{R"(
+local s = addon.settings
+host.note(string.format("start %s %d %s %s", tostring(s.enabled), s.step, tostring(s.speed), s.label))
+addon.sigs.settings_changed:connect(function(key, value)
+  host.note("changed " .. key .. " " .. tostring(value) .. " " .. tostring(addon.settings[key]))
+  if key == "label" and value == "boom" then error("zeta cannot take it") end
+end)
+assert(not pcall(function() addon.settings.step = 1 end))
+assert(not pcall(function() addon.sigs.settings_changed = 1 end))
+)"};
+
+inline constexpr auto zeta_manifest = std::string_view{R"(
+[[addon.settings]]
+key = "enabled"
+type = "boolean"
+default = true
+label = "Enabled"
+
+[[addon.settings]]
+key = "step"
+type = "integer"
+default = 100
+min = 10
+max = 5000
+label = "Step"
+
+[[addon.settings]]
+key = "speed"
+type = "number"
+default = 1.5
+label = "Speed"
+
+[[addon.settings]]
+key = "label"
+type = "string"
+default = "hello"
+label = "Label"
+)"};
+
+} // namespace
+
+SCENARIO("Addons read their settings, and are told when the user changes one", "[script][addons]")
+{
+  GIVEN("zeta, with four settings, one stored with a value of its own and one with a value that does not fit")
+  {
+    auto host = addon_host{"addons_settings"};
+    const auto folder = test_helpers::temp_directory{"addons_settings_store"};
+    test_helpers::write_text(
+      folder.path() / "zeta.toml", "version = 1\n[values]\nstep = 250\nspeed = \"fast\"\nother = 1\n");
+    host.put_addon("zeta", zeta_main, zeta_manifest);
+    const auto options = arude::script::addon_manager_options{.settings = folder.path()};
+    auto manager = arude::script::addon_manager{host.lua(), options};
+    manager.start(host.discover());
+
+    THEN("it starts with what was stored, and the default where nothing fitting was")
+    {
+      REQUIRE(manager.state("zeta") == arude::script::addon_state::initialised);
+      REQUIRE(host.take_notes() == std::vector<std::string>{"start true 250 1.5 hello"});
+      REQUIRE(std::get<std::int64_t>(manager.setting("zeta", "step")) == 250);
+      REQUIRE(std::get<double>(manager.setting("zeta", "speed")) == 1.5);
+      const auto failures = host.failures();
+      REQUIRE(failures.size() == 1);
+      REQUIRE(failures.front().contains("setting 'speed' was stored with a value not of its type"));
+    }
+
+    THEN("a change reaches it at once, and is stored")
+    {
+      std::ignore = host.take_notes();
+      manager.setting("zeta", "enabled", false);
+      manager.setting("zeta", "speed", std::int64_t{3});
+      manager.setting("zeta", "label", std::string{"world"});
+      REQUIRE(
+        host.take_notes() == std::vector<std::string>{
+                               "changed enabled false false",
+                               "changed speed 3.0 3.0",
+                               "changed label world world",
+                             });
+      auto host_again = addon_host{"addons_settings_again"};
+      host_again.put_addon("zeta", zeta_main, zeta_manifest);
+      auto reopened = arude::script::addon_manager{host_again.lua(), options};
+      reopened.start(host_again.discover());
+      REQUIRE(host_again.take_notes() == std::vector<std::string>{"start false 250 3.0 world"});
+    }
+
+    THEN("a value of the wrong type, outside the range, or for no setting is refused")
+    {
+      REQUIRE_THROWS_AS(manager.setting("zeta", "step", std::string{"x"}), arude::script::exception_t);
+      REQUIRE_THROWS_AS(manager.setting("zeta", "step", std::int64_t{1}), arude::script::exception_t);
+      REQUIRE_THROWS_AS(manager.setting("zeta", "nothing", true), arude::script::exception_t);
+      REQUIRE_THROWS_AS(manager.setting("nobody", "step", true), arude::script::exception_t);
+      REQUIRE_THROWS_AS(std::ignore = manager.setting("zeta", "nothing"), arude::script::exception_t);
+      REQUIRE_THROWS_AS(std::ignore = manager.setting("nobody", "step"), arude::script::exception_t);
+      REQUIRE(std::get<std::int64_t>(manager.setting("zeta", "step")) == 250);
+    }
+
+    THEN("a callback that fails is reported, and the value is kept")
+    {
+      const auto before = host.failures().size();
+      manager.setting("zeta", "label", std::string{"boom"});
+      const auto failures = host.failures();
+      REQUIRE(failures.size() == before + 1);
+      REQUIRE(failures.back().contains("zeta cannot take it"));
+      REQUIRE(std::get<std::string>(manager.setting("zeta", "label")) == "boom");
+    }
+
+    THEN("a setting changed while the addon is not loaded is there when it loads")
+    {
+      manager.unload("zeta");
+      std::ignore = host.take_notes();
+      manager.setting("zeta", "step", std::int64_t{40});
+      REQUIRE(manager.load("zeta"));
+      REQUIRE(host.take_notes() == std::vector<std::string>{"start true 40 1.5 hello"});
     }
   }
 }

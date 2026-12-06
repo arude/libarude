@@ -100,7 +100,12 @@ enum class script_error : std::uint8_t
   ///
   /// A file is too large to be read or written at once, on the core thread.
   ///
-  too_large
+  too_large,
+
+  ///
+  /// A value does not fit what it is given to: a setting's type or range.
+  ///
+  invalid_value
 };
 
 ///

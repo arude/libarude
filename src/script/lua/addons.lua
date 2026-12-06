@@ -30,6 +30,14 @@ local loaded = {}
 
 local handle_state = setmetatable({}, { __mode = "k" })
 
+local function refuse_setting(_, key)
+  error("cannot change setting '" .. tostring(key) .. "'; settings change through the application", 2)
+end
+
+local function refuse_signal(_, key)
+  error("cannot change '" .. tostring(key) .. "' in an addon's signals", 2)
+end
+
 local handle_methods = {}
 
 local handle_meta = {
@@ -37,6 +45,10 @@ local handle_meta = {
     local state = handle_state[handle]
     if key == "id" or key == "name" or key == "version" then
       return state[key]
+    elseif key == "settings" then
+      return state.settings_view
+    elseif key == "sigs" then
+      return state.sigs
     end
     return handle_methods[key]
   end,
@@ -98,9 +110,26 @@ end
 -- and _G is the environment, so the shared arude is out of reach. The
 -- commands it declares become its own to implement. C++ adds require and
 -- load, which need its files too.
-local function create(id, name, version, vfs_functions, commands)
+local function create(id, name, version, vfs_functions, commands, settings)
   local handle = setmetatable({}, handle_meta)
-  handle_state[handle] = { id = id, name = name, version = version }
+  local settings_changed, deliver_settings = internal.create_signal("addon.sigs.settings_changed")
+  local sigs = setmetatable({}, {
+    __index = { settings_changed = settings_changed },
+    __newindex = refuse_signal,
+    __metatable = false,
+  })
+  local settings_view = setmetatable({}, { __index = settings, __newindex = refuse_setting, __metatable = false })
+  frozen[sigs] = true
+  frozen[settings_view] = true
+  handle_state[handle] = {
+    id = id,
+    name = name,
+    version = version,
+    settings = settings,
+    settings_view = settings_view,
+    sigs = sigs,
+    deliver_settings = deliver_settings,
+  }
   frozen[handle] = true
   local environment = setmetatable(
     { addon = handle, arude = arude_with(vfs_over(vfs_functions)) },
@@ -182,6 +211,16 @@ local function shutdown(id)
   return call(id, "shutdown")
 end
 
+-- Changes a setting the manager has checked, and tells the addon.
+local function set_setting(id, key, value)
+  local entry = loaded[id]
+  if entry then
+    local state = handle_state[entry.handle]
+    state.settings[key] = value
+    state.deliver_settings(nil, nil, key, value)
+  end
+end
+
 -- The addon's environment, where its saved variables are.
 local function environment(id)
   local entry = loaded[id]
@@ -214,6 +253,7 @@ return M,
     init = init,
     tick = tick,
     shutdown = shutdown,
+    set_setting = set_setting,
     environment = environment,
     remove = remove,
   }

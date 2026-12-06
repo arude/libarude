@@ -15,6 +15,7 @@
 #include "arude/script/detail/binding.hpp"
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
+#include "script/addon/addon_settings.hpp"
 
 #include <rfl/Generic.hpp>
 #include <rfl/Rename.hpp>
@@ -484,7 +485,6 @@ auto manifest_reader::read_setting(raw_setting raw) const -> addon_setting
 {
   auto setting = addon_setting{
     .key = std::move(raw.key), .type = raw.type, .min = raw.min, .max = raw.max, .label = std::move(raw.label)};
-  const auto& value = raw.default_value.value();
   const auto numeric = setting.type == addon_setting_type::integer || setting.type == addon_setting_type::number;
   if(!numeric && (setting.min || setting.max))
   {
@@ -498,51 +498,16 @@ auto manifest_reader::read_setting(raw_setting raw) const -> addon_setting
   {
     fail(std::format("setting '{}' has no label", setting.key));
   }
-  auto in_range = true;
-  const auto check_range = [&setting, &in_range](const double number) -> void
-  { in_range = (!setting.min || number >= *setting.min) && (!setting.max || number <= *setting.max); };
-  auto typed = false;
-  switch(setting.type)
-  {
-  case addon_setting_type::boolean:
-    if(const auto read = value.to_bool(); read)
-    {
-      setting.default_value = *read;
-      typed = true;
-    }
-    break;
-  case addon_setting_type::integer:
-    if(const auto read = value.to_int64(); read)
-    {
-      setting.default_value = *read;
-      check_range(static_cast<double>(*read));
-      typed = true;
-    }
-    break;
-  case addon_setting_type::number:
-    if(const auto read = value.to_double(); read)
-    {
-      setting.default_value = *read;
-      check_range(*read);
-      typed = true;
-    }
-    break;
-  case addon_setting_type::string:
-    if(auto read = value.to_string(); read)
-    {
-      setting.default_value = std::move(*read);
-      typed = true;
-    }
-    break;
-  }
+  auto typed = detail::typed_setting_value(setting.type, raw.default_value.value());
   if(!typed)
   {
     fail(std::format("setting '{}' has a default that is not of its type", setting.key));
   }
-  if(!in_range)
+  if(!detail::in_setting_range(setting, *typed))
   {
     fail(std::format("setting '{}' has a default outside its range", setting.key));
   }
+  setting.default_value = std::move(*typed);
   return setting;
 }
 

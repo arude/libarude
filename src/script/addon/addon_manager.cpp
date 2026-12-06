@@ -22,6 +22,7 @@
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
 #include "arude/script/vfs_backend.hpp"
+#include "script/addon/addon_settings.hpp"
 #include "script/addon/saved_variables.hpp"
 #include "script/detail/context_impl.hpp"
 #include "script/detail/guarded.hpp"
@@ -71,6 +72,7 @@ struct addon_record final
   std::size_t failures_in_row = 0;                     ///< Ticks failed since the last that did not.
   std::optional<rfl::Generic::Object> saved;           ///< Its saved variables, once read.
   std::optional<std::vector<std::string>> granted;     ///< Its permissions, once asked for.
+  detail::setting_values_t settings;                   ///< Its settings, by key.
 };
 
 ///
@@ -223,6 +225,18 @@ public: // Methods
   [[nodiscard]] auto contributions() const -> std::vector<addon_contributions>;
 
   ///
+  /// See addon_manager::setting().
+  ///
+  [[nodiscard]] auto setting(std::string_view id, std::string_view key, std::source_location loc) const
+    -> const addon_setting_value_t&;
+
+  ///
+  /// See addon_manager::setting().
+  ///
+  auto setting(std::string_view id, std::string_view key, const addon_setting_value_t& value, std::source_location loc)
+    -> void;
+
+  ///
   /// See addon_manager::run_due().
   ///
   auto run_due(std::chrono::steady_clock::time_point now) -> std::size_t;
@@ -283,6 +297,21 @@ private: // Methods
   /// \return The values.
   ///
   [[nodiscard]] auto read_saved(const addon_record& record) -> rfl::Generic::Object;
+
+  ///
+  /// Reads an addon's settings from its file, if there is a folder for them,
+  /// taking the default of each that has no value there, or one that does
+  /// not fit; what does not fit, or a file that cannot be read, is logged.
+  /// \param record The addon.
+  ///
+  auto read_settings(addon_record& record) -> void;
+
+  ///
+  /// Stores an addon's settings in its file, if there is a folder for them;
+  /// a failure is logged.
+  /// \param record The addon.
+  ///
+  auto store_settings(const addon_record& record) -> void;
 
   ///
   /// Reads an addon's saved variables out of its environment and keeps
@@ -470,6 +499,7 @@ auto addon_manager::impl_t::start(std::vector<discovered_addon> addons, const st
 
   for(auto& record : records_)
   {
+    read_settings(record);
     if(record.resolvable)
     {
       change(record, addon_state::resolved);
@@ -796,7 +826,8 @@ auto addon_manager::impl_t::load_one(addon_record& record) -> bool
         push_text(state, command.id);
         lua_rawseti(&state, -2, ++key);
       }
-      lua_call(&state, 5, 2);
+      detail::push_settings(state, record.settings);
+      lua_call(&state, 6, 2);
       context::impl_t::equip_environment(state, -2, -1, files);
       if(record.saved)
       {
@@ -1008,6 +1039,119 @@ auto addon_manager::impl_t::save(addon_record& record) -> void
 
 ///
 ///
+auto addon_manager::impl_t::read_settings(addon_record& record) -> void
+{
+  const auto& manifest = record.addon.manifest;
+  auto& core = context::impl_t::owner_of(lua_.state());
+  const auto where = std::format("Reading the settings of addon {}", manifest.id);
+  auto stored = rfl::Generic::Object{};
+  if(!options_.settings.empty() && !manifest.settings.empty())
+  {
+    try
+    {
+      // Kept in the same form as saved variables.
+      stored = detail::load_saved_variables(options_.settings / std::format("{}.toml", manifest.id));
+    }
+    catch(...)
+    {
+      core.report_failure(where, exception_report());
+    }
+  }
+  auto problems = std::vector<std::string>{};
+  record.settings = detail::settings_from(manifest.settings, stored, problems);
+  for(const auto& problem : problems)
+  {
+    core.report_failure(where, problem);
+  }
+}
+
+///
+///
+auto addon_manager::impl_t::store_settings(const addon_record& record) -> void
+{
+  if(options_.settings.empty())
+  {
+    return;
+  }
+  const auto& id = record.addon.manifest.id;
+  try
+  {
+    detail::store_saved_variables(
+      options_.settings / std::format("{}.toml", id), detail::settings_to_object(record.settings));
+  }
+  catch(...)
+  {
+    context::impl_t::owner_of(lua_.state())
+      .report_failure(std::format("Storing the settings of addon {}", id), exception_report());
+  }
+}
+
+///
+///
+auto addon_manager::impl_t::setting(
+  const std::string_view id, const std::string_view key, const std::source_location loc) const
+  -> const addon_setting_value_t&
+{
+  const auto* const record = find(id);
+  if(record == nullptr)
+  {
+    throw exception_t{std::format("there is no addon '{}'", id), script_error::not_found, loc};
+  }
+  const auto found = record->settings.find(key);
+  if(found == record->settings.end())
+  {
+    throw exception_t{std::format("addon '{}' has no setting '{}'", id, key), script_error::not_found, loc};
+  }
+  return found->second;
+}
+
+///
+///
+auto addon_manager::impl_t::setting(
+  const std::string_view id,
+  const std::string_view key,
+  const addon_setting_value_t& value,
+  const std::source_location loc) -> void
+{
+  auto& record = get(id, loc);
+  const auto& declared = record.addon.manifest.settings;
+  const auto found = std::ranges::find(declared, key, &addon_setting::key);
+  if(found == declared.end())
+  {
+    throw exception_t{std::format("addon '{}' has no setting '{}'", id, key), script_error::not_found, loc};
+  }
+  auto fitted = detail::fit_setting_value(*found, detail::setting_to_generic(value));
+  if(!fitted)
+  {
+    throw exception_t{
+      std::format("the value is not of the type of setting '{}' of addon '{}', or lies outside its range", key, id),
+      script_error::invalid_value,
+      loc};
+  }
+  const auto& stored = record.settings.insert_or_assign(found->key, std::move(*fitted)).first->second;
+  store_settings(record);
+  if(record.state != addon_state::initialised)
+  {
+    return;
+  }
+  const auto failure = call_lua(
+    [&record, key, &stored](lua_State& state, std::string& /*problem*/) -> void
+    {
+      push_addon_function(state, "set_setting");
+      push_text(state, record.addon.manifest.id);
+      push_text(state, key);
+      detail::push_setting_value(state, stored);
+      lua_call(&state, 3, 0);
+    });
+  if(!failure.empty())
+  {
+    context::impl_t::owner_of(lua_.state())
+      .report_failure(std::format("Changing setting {} of addon {}", key, id), failure);
+  }
+}
+
+///
+///
 auto addon_manager::impl_t::fail(addon_record& record, std::string failure) -> void
 {
   const auto& id = record.addon.manifest.id;
@@ -1163,6 +1307,14 @@ auto addon_manager::contributions() const -> std::vector<addon_contributions>
 
 ///
 ///
+auto addon_manager::setting(const std::string_view id, const std::string_view key, const std::source_location loc) const
+  -> addon_setting_value_t
+{
+  return impl().setting(id, key, loc);
+}
+
+///
+///
 auto addon_manager::start(std::vector<discovered_addon> addons, const std::source_location loc) -> void
 {
   impl().start(std::move(addons), loc);
@@ -1201,6 +1353,17 @@ auto addon_manager::stop() -> void
 auto addon_manager::invoke(const std::string_view command, const std::source_location loc) -> bool
 {
   return impl().invoke(command, loc);
+}
+
+///
+///
+auto addon_manager::setting(
+  const std::string_view id,
+  const std::string_view key,
+  const addon_setting_value_t& value,
+  const std::source_location loc) -> void
+{
+  impl().setting(id, key, value, loc);
 }
 
 ///
