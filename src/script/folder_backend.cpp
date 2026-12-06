@@ -336,12 +336,14 @@ auto folder_backend::prepare(const std::string_view relative) const
       return std::unexpected{script_error::io_error};
     }
     error.clear();
+    // Checked whether or not the part seems to be there: on a file system
+    // that ignores case, a name differing only in case seems to be.
+    if(collides(path, parts[index]))
+    {
+      return std::unexpected{script_error::invalid_path};
+    }
     if(!std::filesystem::exists(status))
     {
-      if(collides(path, parts[index]))
-      {
-        return std::unexpected{script_error::invalid_path};
-      }
       if(!last && (!std::filesystem::create_directory(next, error) || error))
       {
         return std::unexpected{script_error::io_error};
