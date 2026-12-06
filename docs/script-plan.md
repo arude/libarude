@@ -37,6 +37,7 @@ free of Qt.
 | Addon lifecycle | Optional `init`, `tick` and `shutdown` functions on the addon's module. Each addon sets its tick rate, 1 to 1000 Hz |
 | Tick driver | Later pull request: its own timer, or driven externally by the host |
 | Signals in Lua | Grouped per module as `module.sigs.<name>`, no `on_` prefix, mirroring C++'s `sigs()` bundles. libarude's conventions drop `on_` for C++ signals too |
+| Base library | `arude.log` (addon records to channel `lua_addon.<addon_id>`), `inspect`, `info`, `time`, `table`, `string`, `enum.name`, `sig:once`, `.async_function()`, `.deprecated()`. Framework services under `arude`, host modules top-level. A few parts in embedded Lua (`prelude.lua`) |
 | Waiting on Lua callbacks | Follows the signal's return type; `void` signals can be made to wait. **The GUI thread never waits**; it gets answers through queries, asynchronously. Timeout 1000 ms by default |
 | Debugging | Standard DAP from VS Code. Registered C++ variables get no special handling; they show up through normal Lua debugging |
 | Remote calls and live watching | Later pull request, over the owner's RPC. No JSON-RPC |
@@ -103,7 +104,7 @@ README says so, as it does for reflect-cpp.
   │ slots, model mirrors,    │ ◀─post── │ engine                            │
   │ restricted QML contexts, │          │  ├─ context: the one lua_State     │
   │ generated settings pages │ ──post─▶ │  ├─ registry (descriptors)         │
-  └──────────────────────────┘          │  ├─ signal bridge (4.4)            │
+  └──────────────────────────┘          │  ├─ signal bridge (4.5)            │
         ▲                               │  ├─ addon_manager + ledgers        │
         │ thread-safe client API        │  ├─ commands, settings             │
   ┌─────┴─────┐                         │  └─ tasks and timers               │
@@ -120,7 +121,7 @@ README says so, as it does for reflect-cpp.
   `stdexec::run_loop` or a one-thread `arude::exec` context, decided in
   phase 1. Reuse what libarude already has before writing a loop.
 - **Any thread can post work to the core thread.** This covers signals fired
-  elsewhere (4.4), the debugger, and later the RPC. Results come back through
+  elsewhere (4.5), the debugger, and later the RPC. Results come back through
   a callback, or a sender for `arude::exec` users.
 - **The GUI thread is reached through a dispatcher the host injects.**
   libarude defines a small interface, "post this functor to the GUI thread",
@@ -131,7 +132,7 @@ README says so, as it does for reflect-cpp.
 - **Blocking rules:**
   - **The GUI thread never blocks.** It never waits for the core thread, so
     the UI never stalls. When the GUI needs an answer from scripts, it asks
-    through a query and the answer arrives as a signal (4.4).
+    through a query and the answer arrives as a signal (4.5).
   - **The core thread never blocks waiting for the GUI thread.** UI calls from
     scripts are fire-and-forget, or awaited inside a task, which yields
     instead of blocking.
@@ -175,7 +176,147 @@ README says so, as it does for reflect-cpp.
   addon.
 - **Output:** `print` goes to `arude::log` and to the debugger's output stream.
 
-### 4.3 Bindings and the registry
+### 4.3 The base library: what every state gets
+
+When the engine creates the core state, `context::init()` registers the base
+library before any addon runs. Ctors do no fallible work, so it lives in an
+init function rather than the ctor. Each part has its own registration
+function in `src/script/lib/`, called from one place:
+
+```cpp
+namespace arude::script::detail
+{
+
+///
+/// Registers arude.log: debug, info, warn, error, critical, enabled.
+/// \param state A fresh state, before any script has run.
+///
+auto register_log(lua_State& state) -> void;
+
+///
+/// Registers the whole base library in dependency order; called by context::init().
+/// \param state A fresh state, before any script has run.
+/// \param info  Application name and version, API level, platform.
+///
+auto register_base_library(lua_State& state, const base_library_info& info) -> void;
+
+} // namespace arude::script::detail
+```
+
+These are not public: hosts get the base library by creating an engine, and
+add their own modules through `bind.hpp`.
+
+**Global names.** Framework services live under one global, `arude`, so they
+can never collide with host modules or addon names. Host modules, such as
+`player`, are top-level globals named by the host. Two globals stay
+top-level: `addon`, the per-addon handle, and `ui`, which belongs to
+libarudeqt.
+
+#### `arude.log`, matching `arude::log_level`
+
+```lua
+arude.log.info("player", "Loaded file")
+arude.log.debug("player", "Position %.2f of %.2f", pos, len) -- Formatted only if debug is on.
+if arude.log.enabled("debug") then
+  arude.log.debug("dump", arude.inspect(big_table))          -- Skip expensive work entirely.
+end
+```
+
+- **Levels:** `debug`, `info`, `warn`, `error` and `critical`, the names of
+  `arude::log_level`.
+- **Formatting is lazy.** Extra arguments mean `string.format(message, ...)`,
+  applied only after the level check passes. That is the closest Lua gets to
+  the early-out of the `ARUDE_LOG` macros, since Lua evaluates arguments
+  before the call. `arude.log.enabled(level)` covers the rest.
+- **Non-string messages** go through `tostring`.
+- **Attribution.** Every record from an addon goes to the channel
+  `lua_addon.<addon_id>`, whatever channel the script passed. An addon can
+  therefore never write to a host channel, and `log_config`'s per-channel
+  levels filter per addon under one predictable name. The channel the script
+  passed is kept at the front of the message as `[channel]`, and the source
+  `file:line` is appended:
+  `[lua_addon.subtitle_tools] [player] Loaded file (main.lua:12)`.
+- **Untrusted addons cannot flood the log.** Each addon may write 200
+  records per second; beyond that, records are dropped and one summary record
+  per second says how many. Messages are cut at 16 KiB.
+- **`print(...)`** writes `info` records to `lua_addon.<addon_id>`.
+
+#### The rest of the base library
+
+All of these are part of the base library:
+
+| Name | What | Why |
+| --- | --- | --- |
+| `arude.inspect(value, {block = true})` | Readable text for any value, tables included: cycle-safe, depth-limited, sorted keys, round-trip numbers | Logging and debugging tables. Nanosurf vendors serpent for this (`util.to_string`). Written in C++ here, so the debugger shows values the same way and no third-party Lua file has to be vendored. |
+| `arude.info` | Application name and version, API level, libarude version, Lua version, platform (`linux`, `windows`, `macos`, `android`) | Addons can adapt to their host without guessing. |
+| `arude.time.now()`, `arude.time.wall()` | Monotonic seconds as a float; wall-clock time | The sandbox trims `os`, and `os.clock` is CPU time, not elapsed time. |
+| `arude.table` | `deep_copy`, `deep_compare` (a list of differences), `merge`, `keys`, `values`, `lock` (reject new keys), `readonly` (reject all writes) | Nanosurf's most used helpers (`deep_copy`, `deep_compare`, `table_append`, `lock_table`). `readonly` is also how the host API is protected. |
+| `arude.string` | `split`, `join`, `trim`, `starts_with`, `ends_with` | Missing from Lua's standard library and rewritten by every addon otherwise. |
+| `arude.enum.name(enum_table, value)` | Reverse lookup for bound enums, which are tables of name to value | What nanosurf's `num_table_invert` and enum maps are for. |
+| `sig:once(fn)` | Connect for one emission only | Nanosurf passes the connection into the slot (`connect_extended`) so a slot can disconnect itself; `once` covers the common case more simply. |
+| `.async_function(name, trigger, completion_signal, handler)` (binding builder) | Wraps "start an operation, then wait for its completion signal" into something a task can await: `local result = arude.tasks.await(stage.move_to(10))` | Nanosurf's `register_blocking_function` blocks the script thread on a future. Our one core thread must never block, so here the task yields and the other addons keep running. |
+| `.deprecated(api_level)` (binding builder) | Marks a function, property or signal as removed at an API level. First use logs a warning naming the addon, and stubs get `---@deprecated` | Nanosurf's `register_deprecated`; it ties into the manifest's `api` level. |
+
+**Framework services move under `arude` too:** `arude.tasks`,
+`arude.timer`, `arude.hooks`, `arude.commands`, `arude.signals` and
+`arude.addons`.
+
+**Taken from nanosurf as ideas, not needed as code:**
+
+- `root.init_complete`: the addon state machine already says whether
+  loading finished.
+- `prequire`: `require` runs inside protected calls and the addon's `init`
+  error handling.
+- `make_property`: LuaBridge3 properties give C++ values property syntax.
+- Layers: permissions and `deprecated` cover trust and API stability.
+- `buffered_file_writer`, `to_snake_case`: specific to nanosurf's code
+  generation and its Python compatibility.
+
+#### C++ and Lua: where each part is written
+
+The base library is split by what each part needs:
+
+| In C++ (`src/script/lib/*.cpp`) | In Lua (`src/script/lua/*.lua`) |
+| --- | --- |
+| `arude.log`, `arude.inspect`, `arude.info`, `arude.time`, `arude.enum.name`, `sig:once`, and everything behind `.async_function()` and `.deprecated()` | `arude.table` and `arude.string` |
+| These touch C++ state (the log, clocks, the registry, signals) or must stay in step with the debugger's way of showing values | Pure table and string work, which is shorter and clearer in Lua and needs nothing from C++ |
+
+**`prelude.lua` plays the role of nanosurf's `main.lua`.** The engine runs it
+right after the C++ parts are registered. It requires the Lua parts, attaches
+them to `arude`, and makes the whole `arude` table read-only before any addon
+runs. There is no `init_complete` flag: the prelude runs inside a protected
+call, and if it fails, `context::init()` throws an `arude::exception` with the
+Lua error and traceback.
+
+**The Lua files are embedded in the library at build time,** not loaded from
+disk. A CMake script turns each file into a string in a generated `.cpp`.
+That keeps it portable, with no Python or shell needed (Windows contributors).
+The result:
+
+- Nothing to install next to the application, and no search path to get
+  wrong.
+- It works inside an Android APK, where packaged files have no ordinary file
+  system path.
+- Addons cannot replace framework code by placing a file of the same name.
+
+**Lua files follow the C++ rules where they apply:**
+
+- The licence header from `support/template_file_header.hpp`, written with
+  `---` comments. A `support/template_file_header.lua` copy is added.
+- English comments that start with a capital letter.
+- `snake_case` names.
+- Formatting by StyLua with a checked-in `.stylua.toml`, the counterpart of
+  `.clang-format`.
+
+**Tests.** They are Catch2 tests that run the Lua functions through a real
+state. gcovr's 95% line coverage counts only C++, so the Lua parts are held to
+the same standard by their tests, not by the coverage number.
+
+**Addons have a `main.lua` of their own:** the entry file named in their
+manifest (4.6). `examples/script/addons/` holds two complete ones, the second
+depending on the first.
+
+### 4.4 Bindings and the registry
 
 `arude/script/bind.hpp` wraps LuaBridge3. Every registration creates the
 binding and also records a descriptor: path, kind, C++ type name, read-only or
@@ -201,7 +342,60 @@ arude::script::module(engine.core(), "player")
 LuaBridge3 binds a C++ field read-only unless a setter is given, which is the
 safer default and the one the builder keeps.
 
-### 4.4 Lua callbacks on `arude::sigslot::sig`
+#### Deprecation: an example
+
+The **API level** is one integer the host raises whenever its scripting API
+changes. An addon's manifest says which level it was written for
+(`api = 3`). The host accepts addons from a minimum level up to its current
+one. Deprecation lets the host change its API without breaking addons
+overnight.
+
+**API level 3.** The player has `seek(seconds)`.
+
+**API level 4.** The host adds a better function and marks the old one:
+
+```cpp
+arude::script::module(engine.core(), "player")
+  .function("seek_to", &mpv_player::seek_to).doc("Seeks to a position.").params("seconds", "mode")
+  .function("seek", &mpv_player::seek).deprecated(6, "player.seek_to");  // Removed at level 6.
+```
+
+`.deprecated(removed_at, replacement)` takes the level at which the element
+will be removed, and optionally what to use instead.
+
+**An old addon keeps working.** It was written for level 3 and still calls
+the old function:
+
+```lua
+player.seek(30)  -- Works at levels 4 and 5.
+```
+
+The first call from each addon logs one warning, not one per call:
+
+```
+[lua_addon.old_addon] [deprecated] player.seek is deprecated and will be removed at API 6; use player.seek_to (main.lua:8)
+```
+
+**Addon authors see it before running anything.** The generated LuaLS stubs
+carry the mark, so VS Code strikes `seek` through and shows the hint:
+
+```lua
+---@deprecated Removed at API 6. Use player.seek_to.
+function player.seek(seconds) end
+```
+
+**The host can ask who still uses it.** `engine.deprecated_uses()` lists
+addon, element and removal level, so an addon manager can tell the user which
+addons will stop working with the next update.
+
+**API level 6.** The host deletes the binding and raises its minimum
+accepted level to 6. An addon written for level 3 is refused at load with a
+clear reason ("written for API 3; this application supports 6 to 6"). It no
+longer fails halfway through with "attempt to call a nil value".
+
+Functions, properties, signals, types and whole modules can all be marked.
+
+### 4.5 Lua callbacks on `arude::sigslot::sig`
 
 C++ components announce what happens through their signal bundles, reached
 with `sigs()` as `arude::signal_owner` provides. Binding a signal makes it
@@ -243,7 +437,7 @@ as::module(engine.core(), "player")
 **Script side:**
 
 ```lua
-local conn = player.sigs.file_loaded:connect(function(path) log.info("loaded " .. path) end)
+local conn = player.sigs.file_loaded:connect(function(path) arude.log.info("player", "loaded %s", path) end)
 conn:disconnect()                                  -- Optional; unload does it anyway.
 
 player.sigs.close_requested:connect(function(path) return not has_unsaved_notes() end)
@@ -345,11 +539,11 @@ checked first.
 **Signals from scripts:**
 
 - Scripts cannot emit host signals unless the host binds one as emittable.
-- For addon-to-addon communication, `signals.new()` creates a Lua-side signal
+- For addon-to-addon communication, `arude.signals.new()` creates a Lua-side signal
   with the same `connect`, `disconnect` and `emit` API, shared through
   `addon.exports`.
 
-### 4.5 Addon lifecycle: init, tick, shutdown
+### 4.6 Addon lifecycle: init, tick, shutdown
 
 The manifest names one entry file, `main`. Running it returns the addon's
 module table. The module **may** provide any of three functions, and an addon
@@ -424,22 +618,22 @@ it from outside. Until then, tests call `run_due` with a fake clock, which
 also makes the scheduler fully testable.
 
 **The same clock** drives tasks and timers, and the once-per-tick batching of
-UI model updates (4.7):
+UI model updates (4.8):
 
-- `tasks.spawn`, `tasks.wait(seconds)`, `timer.after` and `timer.every`.
-- `tasks.await(sender)` suspends until an `arude::exec` sender completes,
+- `arude.tasks.spawn`, `arude.tasks.wait(seconds)`, `arude.timer.after` and `arude.timer.every`.
+- `arude.tasks.await(sender)` suspends until an `arude::exec` sender completes,
   without blocking the thread.
 
-**Hooks** cover script-on-script extension: `hooks.pre`, `hooks.post` and
-`hooks.wrap(target, "name", function(super, ...) ... end)`. They are chains
+**Hooks** cover script-on-script extension: `arude.hooks.pre`, `arude.hooks.post` and
+`arude.hooks.wrap(target, "name", function(super, ...) ... end)`. They are chains
 the registry owns, so unloading removes exactly the hooks an addon added.
 
-### 4.6 Addons
+### 4.7 Addons
 
 **Layout:** `addons/<id>/addon.toml`, Lua files, `qml/`, `icons/` and locale
 files. Zip packages come later.
 
-**Manifest.** Contributions are covered in 4.7.
+**Manifest.** Contributions are covered in 4.8.
 
 ```toml
 [addon]
@@ -491,7 +685,7 @@ ledger in reverse order. Hot reload is shutdown and removal, then load and
 - its own environment, falling back to the read-only host API;
 - `ns`, private to its own files, shared with every file it requires;
 - `addon`, its handle;
-- `addons.get(id).exports`, the explicit way to share, which also implies load
+- `arude.addons.get(id).exports`, the explicit way to share, which also implies load
   order.
 
 **Saved variables** are written through `arude::config` at unload and
@@ -507,7 +701,7 @@ shutdown. Only data is persisted: scalars and tables of them.
 | `qml.trusted` | Unrestricted QML and the escape hatch to the app's QML tree. |
 | `trusted` | Host functions marked protected. |
 
-### 4.7 UI: contribution points
+### 4.8 UI: contribution points
 
 The application owns the places (slots), the layout, the window chrome and the
 styling. Addons declare in the manifest what they contribute.
@@ -519,7 +713,7 @@ styling. Addons declare in the manifest what they contribute.
 **Contribution types:**
 
 1. **Commands**, the foundation: id, title and icon, implemented in Lua with
-   `commands.implement(id, fn)`. Menus, the control bar, keybindings and the
+   `arude.commands.implement(id, fn)`. Menus, the control bar, keybindings and the
    command palette all refer to commands. The later RPC pull request can
    invoke them too.
 2. **Menu and control-bar entries:** slot, command, group, order.
@@ -602,7 +796,7 @@ QML tree. It can break whenever the app's UI changes, as WoW addons do.
   restricted contexts; provides the `App.Addon` controls; and generates the
   settings pages, command palette, notifications and dialogs.
 
-### 4.8 Debugger
+### 4.9 Debugger
 
 - **A DAP adapter inside the app** (`src/script/debug`) listens on TCP through
   Asio.
@@ -638,13 +832,13 @@ QML tree. It can break whenever the app's UI changes, as WoW addons do.
   nested command loop until it is told to continue. The GUI thread never waits
   on the core thread, so a breakpoint cannot freeze the UI.
 
-### 4.9 Tooling
+### 4.10 Tooling
 
 - **LuaLS stubs** are generated from the registry.
 - **`examples/script/`** holds a sample host with two addons and a
   `.vscode/launch.json`.
 
-### 4.10 Later pull request: remote calls and live watching
+### 4.11 Later pull request: remote calls and live watching
 
 These are carried by the owner's RPC; libarude defines only the interface:
 
@@ -682,6 +876,7 @@ include/arude/script/
   context.hpp             The lua_State: sandbox, budgets, mailbox.
   gui_dispatcher.hpp      Interface libarudeqt implements.
   bind.hpp                Module, type, enum, aggregate, signal builders (includes LuaBridge3).
+  base_library_info.hpp   Application name, version, API level for arude.info.
   signal_options.hpp      wait, coalesce, timeout, no_timeout.
   registry.hpp            Descriptors; free of LuaBridge3.
   hooks.hpp
@@ -705,8 +900,12 @@ include/arude/script/
     dap_server.hpp         Asio; absent with ARUDE_NO_NET.
   tooling/
     stub_writer.hpp
-  detail/                  Allocator, hooks, LuaBridge3 glue.
+  detail/                  Allocator, hooks, LuaBridge3 glue, base library registration.
 src/script/                Mirrors the above.
+src/script/lib/            C++ base library parts: log.cpp, inspect.cpp, info.cpp, time.cpp, enum.cpp, ...
+src/script/lua/            Embedded Lua: prelude.lua, table.lua, string.lua.
+cmake/embed_lua.cmake      Turns src/script/lua/*.lua into a generated .cpp of strings.
+support/template_file_header.lua
 test/script/               Catch2, tag [script]; Lua fixtures in test/script/fixtures/.
 examples/script/
 ```
@@ -724,8 +923,8 @@ or above 95% and lands with its README section.
 | # | Phase | Delivers | Exit criteria |
 | --- | --- | --- | --- |
 | 0 | **Build** | CPM for Lua 5.5.1 as C++ and LuaBridge3; `ARUDE_NO_SCRIPT`; a smoke test | Green on every row of `build.yml`, and on tidy and coverage. An Android compile check is optional. |
-| 1 | **Core state** | Engine, core thread and mailbox, posting from any thread, GUI-dispatcher interface, sandbox, budgets, error routing, `print`, virtual-file-system `require` | Hostile-script suite (bytecode, `string.rep` bomb, endless loop, `io` access) fails safely. Posting from pool threads is clean under a thread sanitiser. |
-| 2 | **Bindings and registry** | `bind.hpp`, descriptors, enums, aggregates, LuaLS stub writer | Generated stubs pass LuaLS without diagnostics. |
+| 1 | **Core state** | Engine, core thread and mailbox, posting from any thread, GUI-dispatcher interface, sandbox, budgets, error routing, base library with embedded `prelude.lua`, `print`, virtual-file-system `require` | Hostile-script suite (bytecode, `string.rep` bomb, endless loop, `io` access) fails safely. Posting from pool threads is clean under a thread sanitiser. |
+| 2 | **Bindings and registry** | `bind.hpp`, descriptors, enums, aggregates, `.deprecated()`, `.async_function()`, LuaLS stub writer | Generated stubs pass LuaLS without diagnostics. |
 | 3 | **Signals and callbacks** | Signal binding with waiting by return type, `wait`, `coalesce` and timeouts, queries, script signals, hooks, tasks and timers, `await` on senders, error isolation | Tearing the engine down mid-emission is clean; a waiting signal times out while a script is stuck; a waiting emission on the GUI thread returns at once. |
 | 4 | **Addons** | Manifest, discovery, resolver, environments, `init` / `tick` / `shutdown` with the tick scheduler, ledger, saved variables, permissions, load-on-demand, hot reload, commands, settings, contribution validation | The sample host loads two addons, reloads one, and nothing it registered survives. |
 | 5 | **Debugger** | DAP session and Asio transport, VS Code attach, breakpoints, stepping, variables with getter expansion, evaluate, break on error | VS Code attaches to the sample host, stops in an addon and edits a bound value. |
@@ -754,5 +953,5 @@ or above 95% and lands with its README section.
 ## 9. Open questions
 
 1. **Owner's RPC:** deferred to the later pull request.
-2. **Binding a whole signal bundle** through reflect-cpp (4.4): verify in
+2. **Binding a whole signal bundle** through reflect-cpp (4.5): verify in
    phase 3.
