@@ -147,7 +147,9 @@ end
 -- starts with, nil for the default; or false and why not.
 local function run_entry(id, source, path)
   local entry = loaded[id]
-  local chunk, problem = load(source, "@addon:/" .. path, "t", entry.environment)
+  -- Named for the addon too, so that tracebacks and the debugger tell one
+  -- addon's main.lua from another's.
+  local chunk, problem = load(source, "@" .. id .. ":addon:/" .. path, "t", entry.environment)
   if not chunk then
     return false, problem
   end

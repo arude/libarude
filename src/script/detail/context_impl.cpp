@@ -648,7 +648,7 @@ auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
   // nothing.
   self.push_environment();
   lua_pushnil(state);
-  push_require(*state, std::shared_ptr<vfs>{std::shared_ptr<vfs>{}, &self.vfs_}, -2, -1);
+  push_require(*state, std::shared_ptr<vfs>{std::shared_ptr<vfs>{}, &self.vfs_}, -2, -1, {});
   lua_setglobal(state, "require");
   lua_pop(state, 2);
 
@@ -692,10 +692,10 @@ auto context::impl_t::run_prelude(lua_State* const state) -> int
 ///
 ///
 auto context::impl_t::equip_environment(
-  lua_State& state, const int environment, const int ns, std::shared_ptr<vfs> files) -> void
+  lua_State& state, const int environment, const int ns, std::shared_ptr<vfs> files, const std::string_view id) -> void
 {
   const auto table = lua_absindex(&state, environment);
-  push_require(state, std::move(files), table, ns);
+  push_require(state, std::move(files), table, ns, std::format("{}:", id));
   lua_setfield(&state, table, "require");
 
   // Lua's own load is the first upvalue of the one scripts see.
@@ -778,7 +778,9 @@ auto context::impl_t::require_module(lua_State& state) -> int
     return lua_error(&state);
   }
 
-  const auto chunk_name = std::string{"@"}.append(*found);
+  auto prefix_size = std::size_t{0};
+  const auto* const prefix = lua_tolstring(&state, lua_upvalueindex(6), &prefix_size);
+  const auto chunk_name = std::format("@{}{}", std::string_view{prefix, prefix_size}, *found);
   if(luaL_loadbufferx(&state, source.data(), source.size(), chunk_name.c_str(), "t") != LUA_OK)
   {
     return lua_error(&state);
@@ -812,7 +814,8 @@ auto context::impl_t::require_module(lua_State& state) -> int
 ///
 ///
 auto context::impl_t::push_require(
-  lua_State& state, std::shared_ptr<vfs> files, const int environment, const int second) -> void
+  lua_State& state, std::shared_ptr<vfs> files, const int environment, const int second, const std::string_view prefix)
+  -> void
 {
   const auto environment_index = lua_absindex(&state, environment);
   const auto second_index = lua_absindex(&state, second);
@@ -821,7 +824,8 @@ auto context::impl_t::push_require(
   lua_createtable(&state, 0, 0);
   lua_pushvalue(&state, environment_index);
   lua_pushvalue(&state, second_index);
-  lua_pushcclosure(&state, &detail::guarded<&require_module>, 5);
+  lua_pushlstring(&state, prefix.data(), prefix.size());
+  lua_pushcclosure(&state, &detail::guarded<&require_module>, 6);
 }
 
 ///

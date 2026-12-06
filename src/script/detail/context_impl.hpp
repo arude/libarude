@@ -249,8 +249,12 @@ public: // Methods
   /// \param environment The environment's index on the stack.
   /// \param ns The index of the table the addon's files share.
   /// \param files The addon's files.
+  /// \param id The addon's id, which names the chunks require loads, as in
+  ///        "greeter:addon:/util.lua", so that tracebacks and the debugger
+  ///        tell one addon's files from another's.
   ///
-  static auto equip_environment(lua_State& state, int environment, int ns, std::shared_ptr<vfs> files) -> void;
+  static auto
+  equip_environment(lua_State& state, int environment, int ns, std::shared_ptr<vfs> files, std::string_view id) -> void;
 
 private: // Constants
   ///
@@ -320,8 +324,9 @@ private: // Lua callbacks
   /// once with its name and a second value, and keeps what it returns. Its
   /// upvalues are the files to load from, in a box push_require() makes; the
   /// table of loaded modules; the table of modules being loaded, which
-  /// catches a module requiring itself; the environment modules run in; and
-  /// the second value, an addon's ns or nil.
+  /// catches a module requiring itself; the environment modules run in; the
+  /// second value, an addon's ns or nil; and what the chunks' names start
+  /// with, an addon's id and ":", or nothing.
   ///
   static auto require_module(lua_State& state) -> int;
 
@@ -339,8 +344,10 @@ private: // Methods
   /// \param files The files.
   /// \param environment The index of the environment modules run in.
   /// \param second The index of the second value modules are given.
+  /// \param prefix What the chunks' names start with.
   ///
-  static auto push_require(lua_State& state, std::shared_ptr<vfs> files, int environment, int second) -> void;
+  static auto push_require(
+    lua_State& state, std::shared_ptr<vfs> files, int environment, int second, std::string_view prefix) -> void;
 
   ///
   /// Loads a chunk of text, with the scripts' environment as its _ENV, and

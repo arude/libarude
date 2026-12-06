@@ -851,7 +851,7 @@ auto addon_manager::impl_t::load_one(addon_record& record) -> bool
       }
       detail::push_settings(state, record.settings);
       lua_call(&state, 6, 2);
-      context::impl_t::equip_environment(state, -2, -1, files);
+      context::impl_t::equip_environment(state, -2, -1, files, id);
       if(record.saved)
       {
         detail::write_saved_variables(state, -2, *record.saved, manifest.saved_variables);
