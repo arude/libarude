@@ -147,7 +147,12 @@ auto describe_lua_module(registry& bindings, const std::string_view path, const 
   auto pending = pending_function{};
   for(const auto line_range : std::views::split(source, '\n'))
   {
-    const auto line = std::string_view{line_range};
+    // A checkout with Windows line endings embeds them too.
+    auto line = std::string_view{line_range};
+    if(line.ends_with('\r'))
+    {
+      line.remove_suffix(1);
+    }
     if(module.doc.empty() && line.starts_with(title) && line.size() > title.size())
     {
       // The comment continues a sentence after the path; as a description on

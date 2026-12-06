@@ -17,6 +17,7 @@
 #include "arude/script/registry.hpp"
 #include "arude/script/script_error.hpp"
 #include "src/script/detail/guarded.hpp"
+#include "src/script/lib/base_library.hpp"
 #include "test/helpers/log_recorder.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -391,6 +392,32 @@ SCENARIO("The base library is described in the registry", "[script][base]")
       REQUIRE(join->parameters[1].name == "separator");
       REQUIRE(join->parameters[1].type == "string?");
       REQUIRE(join->results == std::vector<std::string>{"string"});
+    }
+  }
+}
+
+SCENARIO("Annotations are read the same whatever the line endings", "[script][base]")
+{
+  GIVEN("a Lua file checked out with Windows line endings")
+  {
+    static constexpr auto source = std::string_view{"--- demo.lines: what it does.\r\n"
+                                                    "\r\n"
+                                                    "---Counts something.\r\n"
+                                                    "---@param text string\r\n"
+                                                    "---@return integer\r\n"
+                                                    "function M.count(text)\r\n"};
+    auto bindings = arude::script::registry{};
+    arude::script::detail::describe_lua_module(bindings, "demo.lines", source);
+
+    THEN("no carriage return reaches a descriptor")
+    {
+      REQUIRE(bindings.find("demo.lines")->doc == "What it does.");
+      const auto* const count = bindings.find("demo.lines.count");
+      REQUIRE(count != nullptr);
+      REQUIRE(count->doc == "Counts something.");
+      REQUIRE(count->parameters.size() == 1);
+      REQUIRE(count->parameters[0].type == "string");
+      REQUIRE(count->results == std::vector<std::string>{"integer"});
     }
   }
 }
