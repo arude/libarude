@@ -67,6 +67,7 @@
 #include <mutex>
 #include <optional>
 #include <source_location>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -266,6 +267,19 @@ inline constexpr bool is_std_array = false;
 ///
 template<typename T, std::size_t N>
 inline constexpr bool is_std_array<std::array<T, N>> = true;
+
+///
+/// Says whether a type only views what another object owns: a
+/// std::string_view or a std::span.
+///
+template<typename T>
+inline constexpr bool is_view = std::is_same_v<T, std::string_view>;
+
+///
+/// \see is_view
+///
+template<typename T, std::size_t N>
+inline constexpr bool is_view<std::span<T, N>> = true;
 
 ///
 /// Says whether a type is text to Lua.
@@ -889,7 +903,8 @@ public: // Methods
   ///
   /// \tparam R What the signal's slots return.
   /// \tparam A The signal's arguments. Each must be copyable, and none a raw
-  ///         pointer, which a script could keep past the object's life.
+  ///         pointer or a view such as std::string_view, which could dangle
+  ///         once copied for later.
   /// \tparam Collector The signal's collector.
   /// \tparam ThreadPolicy The signal's thread policy. A signal emitted on
   ///         other threads needs sigslot::multi_thread.
@@ -929,7 +944,7 @@ public: // Methods
   ///
   /// \tparam Collector Folds the answers into a Result: all_of by default,
   ///         or any_of, and_all, or_all, sum, or one of the host's own.
-  /// \tparam A The request's arguments, copyable and no raw pointer.
+  /// \tparam A The request's arguments, as for signal().
   /// \tparam RequestCollector The request's collector, unused.
   /// \tparam RequestPolicy The request's thread policy.
   /// \tparam Result The answer, the answer signal's first argument.
@@ -1816,8 +1831,13 @@ consteval auto check_signal_arguments() -> bool
   static_assert(
     (std::copy_constructible<std::decay_t<A>> && ...), "arude::script: a bound signal's arguments must be copyable");
   static_assert(
-    ((!std::is_pointer_v<std::decay_t<A>> || is_text<std::decay_t<A>>) && ...),
-    "arude::script: a bound signal cannot pass a raw pointer, which a script could keep past the object's life");
+    (!std::is_pointer_v<std::decay_t<A>> && ...),
+    "arude::script: a bound signal cannot pass a raw pointer, const char* included, which could dangle once "
+    "copied for later; pass std::string, a value or a std::shared_ptr");
+  static_assert(
+    (!is_view<std::decay_t<A>> && ...),
+    "arude::script: a bound signal's arguments are copied for later, so a view such as std::string_view or "
+    "std::span would dangle; pass std::string or a container");
   return true;
 }
 

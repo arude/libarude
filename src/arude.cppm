@@ -424,6 +424,7 @@ using ::arude::script::descriptor;
 using ::arude::script::element_kind;
 using ::arude::script::engine;
 using ::arude::script::engine_options;
+using ::arude::script::engine_sigs;
 using ::arude::script::exception_t;
 using ::arude::script::folder_backend;
 using ::arude::script::generate_stubs;

@@ -7,7 +7,8 @@
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
 /// arude::script::engine, which runs the core Lua state on a thread of its
-/// own, and arude::script::engine_options, how it is started.
+/// own, arude::script::engine_options, how it is started, and
+/// arude::script::engine_sigs, what it announces.
 ///
 #pragma once
 
@@ -17,6 +18,9 @@
 #include "arude/script/context_options.hpp"
 #include "arude/script/gui_dispatcher.hpp"
 #include "arude/script/script_error.hpp"
+#include "arude/sigslot/collector.hpp"
+#include "arude/sigslot/sig.hpp"
+#include "arude/sigslot/thread_policy.hpp"
 
 #include <chrono>
 #include <exception>
@@ -24,6 +28,7 @@
 #include <future>
 #include <memory>
 #include <source_location>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -58,6 +63,21 @@ struct engine_options final
 };
 
 ///
+/// What an engine announces, through engine::sigs(). Each is emitted on the
+/// core thread; connecting is safe from any thread.
+///
+struct engine_sigs final
+{
+  ///
+  /// A failure the engine isolated, after it has been logged: a script
+  /// callback or a signal's delivery that raised an error, or a task on the
+  /// core thread that threw. Called with what failed, such as "A callback of
+  /// player.sigs.file_loaded", and the error with its traceback.
+  ///
+  sigslot::sig<void(std::string, std::string), sigslot::discard, sigslot::multi_thread> script_failed;
+};
+
+///
 /// The core Lua state, on a thread of its own.
 ///
 /// Every script runs on the engine's core thread, so the Lua state is never
@@ -80,8 +100,8 @@ struct engine_options final
 ///   engine_options::call_timeout.
 ///
 /// A task that throws has its exception logged on the channel "arude.script",
-/// and the core thread carries on with the next. Should the logging itself
-/// throw, the report is dropped.
+/// and announced through sigs().script_failed, and the core thread carries on
+/// with the next. Should the logging or a slot throw, that report is dropped.
 ///
 // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions): the copy members come deleted from arude::noncopyable.
 class engine final : private pimpl_owner<engine>
@@ -149,6 +169,19 @@ public: // Accessors
   /// \return Whether it is.
   ///
   [[nodiscard]] auto is_core_thread() const -> bool;
+
+  ///
+  /// Returns what the engine announces. It stays with the engine's core
+  /// thread and state, so it moves with them.
+  /// \return The signals.
+  ///
+  [[nodiscard]] auto sigs() -> engine_sigs&;
+
+  ///
+  /// Returns what the engine announces.
+  /// \return The signals.
+  ///
+  [[nodiscard]] auto sigs() const -> const engine_sigs&;
 
 public: // Methods
   ///

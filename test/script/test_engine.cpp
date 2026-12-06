@@ -15,6 +15,7 @@
 #include "arude/script/engine.hpp"
 #include "arude/script/gui_dispatcher.hpp"
 #include "arude/script/script_error.hpp"
+#include "arude/sigslot/scoped_connection.hpp"
 #include "test/helpers/log_recorder.hpp"
 #include "test/script/helpers/fake_dispatcher.hpp"
 
@@ -23,6 +24,7 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -265,6 +267,62 @@ SCENARIO("An engine can be moved, and fails to start as a context does", "[scrip
       REQUIRE(fails_with(
         arude::script::script_error::memory,
         [&options] -> void { std::ignore = arude::script::engine::start(std::move(options)); }));
+    }
+  }
+}
+
+SCENARIO("An engine announces the failures it isolates", "[script][engine]")
+{
+  GIVEN("an engine with a slot on script_failed")
+  {
+    // The failures are logged too; the session takes them, so they reach no
+    // other test, and outlives the engine, which may still be logging.
+    const auto records = test_helpers::log_recorder{};
+    const auto session = arude::log_session::start(test_helpers::callback_log_config());
+    auto lua = arude::script::engine::start();
+    auto failures = std::vector<std::pair<std::string, std::string>>{};
+    auto mutex = std::mutex{};
+    const auto connection = arude::sigslot::scoped_connection{lua.sigs().script_failed.connect(
+      [&failures, &mutex](const std::string& where, const std::string& message) -> void
+      {
+        const auto lock = std::scoped_lock{mutex};
+        failures.emplace_back(where, message);
+      })};
+
+    WHEN("a script's callback raises an error, and a task throws")
+    {
+      lua.post(
+        [](arude::script::context& core) -> void
+        {
+          core.run(
+            "local sig = arude.signals.new('demo.changed') sig:connect(function() error('boom') end) sig:emit()",
+            "failing");
+        });
+      lua.post([](arude::script::context&) -> void { throw std::runtime_error{"plain failure"}; });
+      std::ignore = lua.call([](arude::script::context& core) -> std::string { return core.evaluate("1"); });
+
+      THEN("both are announced, on the core thread, with what failed")
+      {
+        const auto lock = std::scoped_lock{mutex};
+        REQUIRE(failures.size() == 2);
+        REQUIRE(failures.at(0).first == "A callback of demo.changed");
+        REQUIRE(failures.at(0).second.starts_with("failing:1: boom"));
+        REQUIRE(failures.at(1).first == "A task on the core thread");
+        REQUIRE(failures.at(1).second.contains("plain failure"));
+      }
+    }
+
+    WHEN("a slot of script_failed throws in turn")
+    {
+      const auto thrower = arude::sigslot::scoped_connection{lua.sigs().script_failed.connect(
+        [](const std::string&, const std::string&) -> void { throw std::runtime_error{"slot failure"}; })};
+      lua.post([](arude::script::context&) -> void { throw std::runtime_error{"task failure"}; });
+
+      THEN("the engine carries on")
+      {
+        REQUIRE(lua.call([](arude::script::context& core) -> std::string { return core.evaluate("2"); }) == "2");
+        REQUIRE(std::as_const(lua).sigs().script_failed.size() == 2);
+      }
     }
   }
 }

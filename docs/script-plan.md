@@ -1276,6 +1276,14 @@ or above 95% and lands with its README section.
   it goes is answered as if no callback had answered, so a GUI waiting on
   the answer is never left hanging. The collector is the template argument,
   `all_of` by default: `.query<arude::sigslot::sum>(...)`.
+- **Arguments are copied, so views are refused** along with raw pointers,
+  `const char*` included: a `std::string_view` or `std::span` copied for a
+  delivery on another thread would dangle.
+- **The engine's signals** live with its implementation, which does not move,
+  so `engine::sigs()` forwards there rather than the engine deriving from
+  `signal_owner`. `script_failed` carries what failed and the error, and
+  hears of a posted task that throws as well as of script failures. A slot
+  that throws is logged and goes no further.
 - **Deprecated signals** warn when a script connects to one, as a function
   warns when called.
 - **Stubs** declare a signal as `---@type arude.signal`, with the shape of its
