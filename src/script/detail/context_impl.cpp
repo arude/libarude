@@ -18,6 +18,7 @@
 #include "arude/script/script_error.hpp"
 #include "arude/script/vfs.hpp"
 #include "arude/sigslot/scoped_connection.hpp"
+#include "script/detail/files_box.hpp"
 #include "script/detail/guarded.hpp"
 #include "script/lib/base_library.hpp"
 #include "script/lib/embedded_lua.hpp"
@@ -59,45 +60,6 @@ inline constexpr auto sandbox_libraries = static_cast<int>(
   unsigned{LUA_STRLIBK} |
   unsigned{LUA_TABLIBK} |
   unsigned{LUA_UTF8LIBK});
-
-// The name of the metatable of the full userdata holding the files a
-// require() loads from.
-inline constexpr auto files_box_name = "arude.files";
-
-///
-/// Pushes a full userdata holding files, which the collector releases.
-/// \param state The state.
-/// \param files The files.
-///
-auto push_files_box(lua_State& state, std::shared_ptr<vfs> files) -> void
-{
-  // Lua aligns a userdata block for any type, and raises an error before the
-  // construction if it cannot allocate one.
-  auto* const block = lua_newuserdatauv(&state, sizeof(files), 0);
-  std::construct_at(static_cast<std::shared_ptr<vfs>*>(block), std::move(files));
-  luaL_setmetatable(&state, files_box_name);
-}
-
-///
-/// \param state The state.
-/// \param index Where the box is.
-/// \return The files in the box.
-///
-auto files_in_box(lua_State& state, const int index) -> const vfs&
-{
-  return **static_cast<const std::shared_ptr<vfs>*>(lua_touserdata(&state, index));
-}
-
-///
-/// The __gc of a box: releases the files.
-/// \param state The state, with the box as the one argument.
-/// \return 0: no results.
-///
-auto destroy_files_box(lua_State* const state) -> int
-{
-  std::destroy_at(static_cast<std::shared_ptr<vfs>*>(lua_touserdata(state, 1)));
-  return 0;
-}
 
 ///
 /// \param state The state.
@@ -649,10 +611,7 @@ auto context::impl_t::prepare_sandbox(lua_State* const state) -> int
   lua_pushcclosure(state, &set_metatable_without_finalizer, 1);
   lua_setglobal(state, "setmetatable");
 
-  luaL_newmetatable(state, files_box_name);
-  lua_pushcfunction(state, &destroy_files_box);
-  lua_setfield(state, -2, "__gc");
-  lua_pop(state, 1);
+  detail::register_files_box(*state);
 
   // The context's own files, which it outlives every closure of: a
   // shared_ptr made with the aliasing constructor from an empty one owns
@@ -693,6 +652,8 @@ auto context::impl_t::run_prelude(lua_State* const state) -> int
   detail::push_internal_table(*state);
   self.push_owner_box();
   lua_setfield(state, -2, "owner_box");
+  detail::push_vfs_functions(*state, std::shared_ptr<vfs>{std::shared_ptr<vfs>{}, &self.vfs_});
+  lua_setfield(state, -2, "vfs");
   lua_call(state, 5, 0);
   lua_pop(state, 1);
   return 0;
@@ -755,7 +716,7 @@ auto context::impl_t::require_module(lua_State& state) -> int
   }
   lua_pop(&state, 1);
 
-  const auto& files = files_in_box(state, lua_upvalueindex(1));
+  const auto& files = detail::files_in_box(state, lua_upvalueindex(1));
   if(!files.is_mounted("addon"))
   {
     lua_pushstring(&state, "require has no addon: mount to load modules from");
@@ -825,7 +786,7 @@ auto context::impl_t::push_require(
 {
   const auto environment_index = lua_absindex(&state, environment);
   const auto second_index = lua_absindex(&state, second);
-  push_files_box(state, std::move(files));
+  detail::push_files_box(state, std::move(files));
   lua_createtable(&state, 0, 0);
   lua_createtable(&state, 0, 0);
   lua_pushvalue(&state, environment_index);

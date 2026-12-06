@@ -18,14 +18,16 @@
 -- members, since arude is a module and refuses writes. The set's keys are weak,
 -- so a proxy nobody holds can still be collected. The internal table carries
 -- what C++ and this side hand each other out of scripts' reach: report, which
--- reports a failure, note_deprecated, now, the context's clock, and
--- owner_box, the ledger's record of whose code is running, come in;
--- create_signal, deprecate_signal, the scheduler of tasks and timers, the
--- ledger, and addons, which the addon manager drives, go out.
+-- reports a failure, note_deprecated, now, the context's clock, owner_box,
+-- the ledger's record of whose code is running, and vfs, the functions over
+-- the context's files, come in; create_signal, deprecate_signal, the
+-- scheduler of tasks and timers, the ledger, and addons, which the addon
+-- manager drives, go out.
 local load_module, frozen, arude_members, internal = ...
 
 local globals = _G
 local raw_set = rawset
+local error, type = error, type
 local table_library = load_module("table", frozen)
 
 -- rawset() would otherwise write straight into a proxy and shadow the table
@@ -77,6 +79,15 @@ arude_members.tasks = freeze(tasks)
 arude_members.timer = freeze(load_module("timer", frozen, internal.report, internal.now, scheduler.schedule, ledger))
 internal.scheduler = scheduler
 arude_members.hooks = freeze(load_module("hooks", frozen, internal.report, ledger))
+
+-- arude.vfs over some files. Loaded again for each addon, over its own, after
+-- scripts may have changed their environment; so it is handed error and type
+-- as they are now, and reaches for nothing else.
+local function vfs_over(functions)
+  return freeze(load_module("vfs", functions, error, type))
+end
+arude_members.vfs = vfs_over(internal.vfs)
+internal.vfs = nil
 
 -- The string library is also reachable as the __index of every string's
 -- metatable. Hiding that metatable leaves s:upper() working and the real table

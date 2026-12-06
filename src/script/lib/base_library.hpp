@@ -19,9 +19,18 @@
 
 #include <chrono>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+
+namespace arude::script
+{
+
+// Only held through a pointer here; the full type is in arude/script/vfs.hpp.
+class vfs;
+
+} // namespace arude::script
 
 namespace arude::script::detail
 {
@@ -112,6 +121,24 @@ auto register_signals(lua_State& state) -> void;
 /// \param state The state.
 ///
 auto register_tasks(lua_State& state) -> void;
+
+///
+/// How many bytes arude.vfs reads or writes in one call. It runs on the
+/// thread the scripts do, which a larger file would hold up.
+///
+inline constexpr auto vfs_call_limit = std::size_t{1} << 20U;
+
+///
+/// Pushes the functions arude.vfs calls, over one vfs: a table of read,
+/// write, append, list, info and remove, which the embedded vfs.lua wraps.
+/// Each takes a path; write and append take the bytes too. Each returns its
+/// result, or nil and an error object; or, for a path that breaks the rules
+/// or names no mount, nil and a message as a plain string, which the wrapper
+/// raises as an error in its caller.
+/// \param state The state, with the files box registered.
+/// \param files The files; never null.
+///
+auto push_vfs_functions(lua_State& state, std::shared_ptr<vfs> files) -> void;
 
 ///
 /// Reads the clock context_options::clock gives.

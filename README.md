@@ -249,15 +249,19 @@ local helpers = require("util.helpers")             -- From the addon: mount.
   script writes stays in its own environment.
 - **Base library.** The module `arude`: `log`, `inspect`, `info`, `time`,
   `traceback`, `enum`, `table`, `string`, `signals`, `tasks`, `timer`,
-  `hooks` and `addons`. `print` writes to the log on the channel `lua`. `table`,
-  `string` and the framework services are written in Lua and compiled into
-  libarude as strings by `cmake/embed_lua.cmake`, so nothing is installed
-  beside an application.
+  `hooks`, `addons` and `vfs`. `print` writes to the log on the channel
+  `lua`. `table`, `string` and the framework services are written in Lua and
+  compiled into libarude as strings by `cmake/embed_lua.cmake`, so nothing is
+  installed beside an application.
 - **Files.** Scripts reach files only through virtual paths, a mount name
   and a path inside it: `addon:/icons/play.svg`. `arude::script::vfs` checks
   them against rules that make a valid path valid on every platform, and
   `folder_backend` serves a folder without following symbolic links.
-  `require` loads modules from the `addon:` mount.
+  `require` loads modules from the `addon:` mount. `folder_access::read_write`
+  lets scripts write to a folder, and `quota_backend` caps what it may hold.
+  Scripts reach files through `arude.vfs`: `read`, `write`, `append`, `list`,
+  `info`, `exists` and `remove`, at most 1 MiB a call, with a failure
+  returned as `nil` and an error.
 - **Tasks and timers.** `arude.tasks.spawn(fn)` runs a coroutine that can
   `arude.tasks.wait(seconds)` without holding anything up, and
   `arude.timer.after()` and `every()` call a function later. They run when

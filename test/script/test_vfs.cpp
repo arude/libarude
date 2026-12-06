@@ -6,8 +6,8 @@
 /// libarude is dual licensed. See LICENSE for the AGPLv3 terms, and
 /// LICENSING.md for the alternative MIT license available by arrangement.
 ///
-/// arude::script::vfs, arude::script::folder_backend, and require(), which
-/// loads modules from a context's addon: mount.
+/// arude::script::vfs, arude::script::folder_backend, require(), which loads
+/// modules from a context's addon: mount, and arude.vfs.
 ///
 
 #include "arude/script/context.hpp"
@@ -21,6 +21,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -475,6 +476,117 @@ SCENARIO("require() loads modules from the addon: mount", "[script][vfs][require
       REQUIRE_NOTHROW(
         lua.run("local ok, err = pcall(require, 'x') assert(not ok and err:find('addon: mount'))", "unmounted"));
       REQUIRE(std::as_const(lua).file_system().is_mounted("addon") == false);
+    }
+  }
+}
+
+SCENARIO("arude.vfs reads, writes and lists files from scripts", "[script][vfs]")
+{
+  GIVEN("a context with a read-only addon: mount and a writable data: mount")
+  {
+    const auto folder = test_helpers::temp_directory{"arude_vfs"};
+    put(folder.path() / "addon" / "readme.txt", "hello");
+    auto lua = arude::script::context::create();
+    lua.file_system().mount("addon", std::make_unique<arude::script::folder_backend>(folder.path() / "addon"));
+    lua.file_system().mount(
+      "data",
+      std::make_unique<arude::script::folder_backend>(
+        folder.path() / "data", arude::script::folder_access::read_write));
+
+    THEN("files are read, written, added to, described, listed and removed")
+    {
+      REQUIRE_NOTHROW(lua.run(
+        R"(
+        local vfs = arude.vfs
+        assert(vfs.read("addon:/readme.txt") == "hello")
+        assert(vfs.write("data:/notes/today.txt", "first") == true)
+        assert(vfs.append("data:/notes/today.txt", ", second") == true)
+        assert(vfs.read("data:/notes/today.txt") == "first, second")
+        local info = vfs.info("data:/notes/today.txt")
+        assert(info.size == 13 and info.directory == false)
+        assert(math.abs(info.modified - arude.time.wall()) < 3600)
+        assert(vfs.info("data:/notes").directory and vfs.info("data:/").directory)
+        assert(vfs.exists("data:/notes/today.txt") and not vfs.exists("data:/missing"))
+        local entries = vfs.list("data:/")
+        assert(#entries == 1 and entries[1].name == "notes" and entries[1].directory)
+        assert(vfs.list("data:/notes")[1].name == "today.txt")
+        assert(vfs.remove("data:/notes/today.txt") == true)
+        assert(vfs.remove("data:/notes") == true)
+        assert(#vfs.list("data:/") == 0)
+        )",
+        "files"));
+    }
+
+    THEN("a failure returns nil and an error saying what went wrong")
+    {
+      REQUIRE_NOTHROW(lua.run(
+        R"(
+        local vfs = arude.vfs
+        local function expect(code, result, problem)
+          assert(result == nil, "a result where " .. code .. " was expected")
+          assert(problem.code == code, problem.code .. " where " .. code .. " was expected")
+          assert(tostring(problem):find(code:gsub("_", " "), 1, true), tostring(problem))
+        end
+        expect("not_found", vfs.read("addon:/missing.txt"))
+        expect("not_found", vfs.list("data:/nowhere"))
+        expect("not_found", vfs.info("addon:/missing.txt"))
+        expect("not_found", vfs.remove("data:/missing.txt"))
+        expect("read_only", vfs.write("addon:/x.txt", "x"))
+        expect("read_only", vfs.append("addon:/x.txt", "x"))
+        expect("read_only", vfs.remove("addon:/readme.txt"))
+        assert(vfs.write("data:/Name.txt", "x"))
+        expect("invalid_path", vfs.write("data:/name.txt", "x"))
+        expect("too_large", vfs.write("data:/big.txt", string.rep("x", 1024 * 1024 + 1)))
+        assert(vfs.write("data:/limit.txt", string.rep("x", 1024 * 1024)))
+        assert(#vfs.read("data:/limit.txt") == 1024 * 1024)
+        )",
+        "failures"));
+    }
+
+    THEN("a file larger than one call may move is refused")
+    {
+      put(folder.path() / "addon" / "big.txt", std::string(std::size_t{(1024 * 1024) + 1}, 'x'));
+      REQUIRE_NOTHROW(
+        lua.run("local _, problem = arude.vfs.read('addon:/big.txt') assert(problem.code == 'too_large')", "big"));
+    }
+
+    THEN("a path that breaks the rules, names no mount, or is not a string raises an error in the caller")
+    {
+      REQUIRE_NOTHROW(lua.run(
+        R"(
+        local vfs = arude.vfs
+        local function refused(pattern, fn, ...)
+          local ok, err = pcall(fn, ...)
+          assert(not ok, "no error")
+          assert(err:find(pattern, 1, true), err)
+        end
+        refused("is not a path on a mount", vfs.read, "nowhere:/x.txt")
+        refused("is not a path on a mount", vfs.write, "data:/../x.txt", "x")
+        refused("is not a path on a mount", vfs.list, "data:/a//b")
+        refused("is not a path on a mount", vfs.info, "relative.txt")
+        refused("is not a path on a mount", vfs.remove, "data:/")
+        refused("is not a path on a mount", vfs.append, "data:/con", "x")
+        refused("is not a path on a mount", vfs.exists, "nowhere:/")
+        refused("takes a path as a string, not number", vfs.read, 42)
+        refused("writes a string, not nil", vfs.write, "data:/x.txt")
+        for _, call in ipairs({
+          function() vfs.read("nowhere:/x") end,
+          function() vfs.exists("nowhere:/x") end,
+          function() vfs.write("data:/x", 42) end,
+          function() vfs.list(false) end,
+        }) do
+          local _, err = pcall(call)
+          assert(err:find("^position:%d+:"), err)
+        end
+        )",
+        "position"));
+    }
+
+    THEN("arude.vfs cannot be changed")
+    {
+      REQUIRE_NOTHROW(lua.run(
+        "assert(not pcall(function() arude.vfs.read = nil end)); assert(not pcall(function() arude.vfs = {} end))",
+        "frozen"));
     }
   }
 }
