@@ -382,10 +382,12 @@ private: // Methods
   /// Resumes the session if the HELLO offers its token, even if it is still
   /// connected over another transport, which is closed; starts a new one otherwise.
   ///
-  /// \param io Accepted transport, positioned after the HELLO.
+  /// \param io Accepted transport.
   /// \param hello The HELLO read from it.
+  /// \param rest Bytes read from it after the HELLO, which the session takes
+  ///        as though it had read them itself; copied.
   ///
-  auto adopt(std::unique_ptr<com_io> io, const detail::hello_frame& hello) -> void;
+  auto adopt(std::unique_ptr<com_io> io, const detail::hello_frame& hello, std::span<const std::byte> rest) -> void;
 
   ///
   /// Says whether this is the session a token names.

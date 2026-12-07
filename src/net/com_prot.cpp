@@ -319,7 +319,7 @@ public: // Methods
   ///
   /// \see com_prot::adopt
   ///
-  auto adopt(std::unique_ptr<com_io> io, const hello_frame& hello) -> void;
+  auto adopt(std::unique_ptr<com_io> io, const hello_frame& hello, std::span<const std::byte> rest) -> void;
 
   ///
   /// \see com_prot::holds_token
@@ -328,7 +328,7 @@ public: // Methods
 
 private: // Methods: links and states
   auto begin_link(com_role role, std::unique_ptr<com_io> io) -> void;
-  auto adopt_link(std::unique_ptr<com_io> io, const hello_frame& hello) -> void;
+  auto adopt_link(std::unique_ptr<com_io> io, const hello_frame& hello, std::span<const std::byte> rest) -> void;
   auto set_token(const session_token_t& token) -> void;
   auto drop_link() -> void;
   auto reset_session(bool discard_queues) -> void;
@@ -658,13 +658,18 @@ auto com_session::detach() noexcept -> void
 
 ///
 ///
-auto com_session::adopt(std::unique_ptr<com_io> io, const hello_frame& hello) -> void
+auto com_session::adopt(std::unique_ptr<com_io> io, const hello_frame& hello, const std::span<const std::byte> rest)
+  -> void
 {
   auto expected = com_role::none;
   role_.compare_exchange_strong(expected, com_role::host);
   asio::post(
     strand_,
-    [self = shared_from_this(), io = std::move(io), hello] mutable -> void { self->adopt_link(std::move(io), hello); });
+    [self = shared_from_this(),
+     io = std::move(io),
+     hello,
+     rest = std::vector<std::byte>{rest.begin(), rest.end()}] mutable -> void
+    { self->adopt_link(std::move(io), hello, rest); });
 }
 
 ///
@@ -717,7 +722,8 @@ auto com_session::begin_link(const com_role role, std::unique_ptr<com_io> io) ->
 
 ///
 ///
-auto com_session::adopt_link(std::unique_ptr<com_io> io, const hello_frame& hello) -> void
+auto com_session::adopt_link(
+  std::unique_ptr<com_io> io, const hello_frame& hello, const std::span<const std::byte> rest) -> void
 {
   const auto current = state_.load();
   if(current == com_state::closing)
@@ -737,8 +743,28 @@ auto com_session::adopt_link(std::unique_ptr<com_io> io, const hello_frame& hell
   io_ = std::move(io);
   ARUDE_LOGD(log_channel, "com_prot: hosting over {}", io_->description());
   set_state(com_state::handshaking);
-  start_read();
+  // What whoever read the HELLO read beyond it comes first, as though read here.
+  const auto taken = rest.first(std::min(rest.size(), rx_buffer_.size()));
+  std::ranges::copy(taken, rx_buffer_.begin());
+  rx_end_ = taken.size();
+  const auto link = link_;
   accept_hello(hello);
+  if(link != link_)
+  {
+    return;
+  }
+  process_input();
+  if(link != link_)
+  {
+    return;
+  }
+  if(rx_discard_)
+  {
+    rx_begin_ = 0;
+    rx_end_ = 0;
+  }
+  start_read();
+  pump_tx();
 }
 
 ///
@@ -2147,9 +2173,10 @@ auto com_prot::stats() const -> com_stats
 
 ///
 ///
-auto com_prot::adopt(std::unique_ptr<com_io> io, const detail::hello_frame& hello) -> void
+auto com_prot::adopt(
+  std::unique_ptr<com_io> io, const detail::hello_frame& hello, const std::span<const std::byte> rest) -> void
 {
-  session_->adopt(std::move(io), hello);
+  session_->adopt(std::move(io), hello, rest);
 }
 
 ///

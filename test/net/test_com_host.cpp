@@ -518,6 +518,40 @@ SCENARIO("a com_host reads a HELLO however it arrives", "[net][com_host]")
     }
   }
 
+  WHEN("a message and a CLOSE come right behind the HELLO, in the same write")
+  {
+    auto bodies = std::vector<std::uint32_t>{};
+    auto closes = std::vector<arude::net::close_info>{};
+    std::ignore = host.host().sigs().on_session_opened.connect(
+      [&bodies](const std::shared_ptr<arude::net::com_prot>& session) -> void
+      {
+        session->on_message(
+          arude::net::message_id_t{9},
+          [&bodies](const arude::net::received_message& message) -> void
+          { bodies.push_back(com_prot_test::number_of(message.body)); });
+      });
+    std::ignore = host.host().sigs().on_session_closed.connect(
+      [&closes](const std::shared_ptr<arude::net::com_prot>&, const arude::net::close_info& info) -> void
+      { closes.push_back(info); });
+    auto bytes = d::encode_frame(d::hello_frame{.max_frame = 64});
+    const auto body = numbered(42);
+    const auto header =
+      d::encode_header({.length = static_cast<std::uint16_t>(d::header_size + body.size()), .id = 9, .seq = 0});
+    bytes.insert(bytes.end(), header.begin(), header.end());
+    bytes.insert(bytes.end(), body.begin(), body.end());
+    const auto close = d::encode_frame(d::close_frame{.reason = 0}, 1);
+    bytes.insert(bytes.end(), close.begin(), close.end());
+    asio::write(*a, asio::buffer(bytes));
+
+    THEN("the session gets both: the message is delivered, and the client's CLOSE ends it")
+    {
+      REQUIRE(run_until(context, [&closes] -> bool { return closes.size() == 1; }));
+      CHECK(bodies == std::vector<std::uint32_t>{42});
+      CHECK(closes.front().by_peer);
+      CHECK(closes.front().reason == arude::net::close_reason::normal);
+    }
+  }
+
   WHEN("the transport ends before a HELLO")
   {
     a->close();

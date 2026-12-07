@@ -124,8 +124,8 @@ private: // Methods
   auto read_hello(const std::shared_ptr<pending_link>& link) -> void;
   auto on_hello_read(const std::shared_ptr<pending_link>& link, std::error_code ec, std::size_t bytes) -> void;
   auto drop_pending(const std::shared_ptr<pending_link>& link) -> void;
-  auto route(std::unique_ptr<com_io> io, const hello_frame& hello) -> void;
-  auto open_session(std::unique_ptr<com_io> io, const hello_frame& hello) -> void;
+  auto route(std::unique_ptr<com_io> io, const hello_frame& hello, std::span<const std::byte> rest) -> void;
+  auto open_session(std::unique_ptr<com_io> io, const hello_frame& hello, std::span<const std::byte> rest) -> void;
   auto turn_away(std::unique_ptr<com_io> io, close_reason reason, std::string_view why) -> void;
   auto on_session_closed(const std::shared_ptr<com_prot>& session, const close_info& info) -> void;
 
@@ -297,7 +297,10 @@ auto com_host_core::on_hello_read(
     }
     std::erase(pending_, link);
     link->timer.cancel();
-    route(std::move(link->io), *hello);
+    // A client may send more right behind its HELLO, and the same read may
+    // have brought it; it goes to the session with the transport.
+    const auto after = begin + header->length;
+    route(std::move(link->io), *hello, buffer.subspan(after, link->filled - after));
     return;
   }
   std::memmove(buffer.data(), std::next(buffer.data(), static_cast<std::ptrdiff_t>(begin)), link->filled - begin);
@@ -316,7 +319,8 @@ auto com_host_core::drop_pending(const std::shared_ptr<pending_link>& link) -> v
 
 ///
 ///
-auto com_host_core::route(std::unique_ptr<com_io> io, const hello_frame& hello) -> void
+auto com_host_core::route(std::unique_ptr<com_io> io, const hello_frame& hello, const std::span<const std::byte> rest)
+  -> void
 {
   if(hello.version < 1)
   {
@@ -331,7 +335,7 @@ auto com_host_core::route(std::unique_ptr<com_io> io, const hello_frame& hello) 
     if(owner != all.end())
     {
       ARUDE_LOGD(log_channel, "com_host: {} resumes a session", io->description());
-      (*owner)->adopt(std::move(io), hello);
+      (*owner)->adopt(std::move(io), hello, rest);
       return;
     }
   }
@@ -347,12 +351,13 @@ auto com_host_core::route(std::unique_ptr<com_io> io, const hello_frame& hello) 
     ARUDE_LOGI(log_channel, "com_host: a new client replaces a suspended session");
     (*suspended)->close(close_reason::going_away, close_mode::immediate);
   }
-  open_session(std::move(io), hello);
+  open_session(std::move(io), hello, rest);
 }
 
 ///
 ///
-auto com_host_core::open_session(std::unique_ptr<com_io> io, const hello_frame& hello) -> void
+auto com_host_core::open_session(
+  std::unique_ptr<com_io> io, const hello_frame& hello, const std::span<const std::byte> rest) -> void
 {
   auto session = std::make_shared<com_prot>(io_executor_, handler_executor_, config_.session);
   std::ignore = session->sigs().on_closed.connect(
@@ -374,7 +379,11 @@ auto com_host_core::open_session(std::unique_ptr<com_io> io, const hello_frame& 
   // the HELLO is only answered once the signal has run.
   asio::post(
     signal_strand_,
-    [self = shared_from_this(), session = std::move(session), io = std::move(io), hello] mutable -> void
+    [self = shared_from_this(),
+     session = std::move(session),
+     io = std::move(io),
+     hello,
+     rest = std::vector<std::byte>{rest.begin(), rest.end()}] mutable -> void
     {
       self->gate_.run([&self, &session] -> void { self->signals_->on_session_opened(session); }, "com_host");
       if(self->shut_down_)
@@ -382,7 +391,7 @@ auto com_host_core::open_session(std::unique_ptr<com_io> io, const hello_frame& 
         io->close();
         return;
       }
-      session->adopt(std::move(io), hello);
+      session->adopt(std::move(io), hello, rest);
     });
 }
 
