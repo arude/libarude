@@ -339,6 +339,7 @@ private: // Methods: links and states
   auto fail(close_reason reason, std::string_view why) -> void;
   auto close_on_strand(close_reason reason, bool flush, std::string_view why) -> void;
   auto queue_close() -> void;
+  [[nodiscard]] auto flush_complete() -> bool;
   auto check_flush_complete() -> void;
   auto finish_close(close_info info) -> void;
   auto become_connected(bool resumed) -> void;
@@ -1000,22 +1001,26 @@ auto com_session::queue_close() -> void
 
 ///
 ///
-auto com_session::check_flush_complete() -> void
+auto com_session::flush_complete() -> bool
 {
   if(!flushing_ ||
      tx_acked_ != tx_frames_ ||
      std::ranges::any_of(current_, [](const out_sptr_t& m) -> bool { return m != nullptr; }))
   {
-    return;
+    return false;
   }
+  const auto lock = std::scoped_lock{queue_mutex_};
+  return std::ranges::none_of(queued_, [](const std::deque<out_sptr_t>& q) -> bool { return !q.empty(); });
+}
+
+///
+///
+auto com_session::check_flush_complete() -> void
+{
+  if(flush_complete())
   {
-    const auto lock = std::scoped_lock{queue_mutex_};
-    if(std::ranges::any_of(queued_, [](const std::deque<out_sptr_t>& q) -> bool { return !q.empty(); }))
-    {
-      return;
-    }
+    queue_close();
   }
-  queue_close();
 }
 
 ///
@@ -1620,6 +1625,17 @@ auto com_session::pump_tx() -> void
   if(established && !close_queued_)
   {
     append_data(*batch);
+  }
+  if(batch->buffers.empty() && flush_complete())
+  {
+    // The last of what a flushing close waited for was dropped rather than
+    // sent, so no acknowledgement will come to end the flush. The CLOSE goes
+    // out here rather than through queue_close(), which would call back in.
+    flushing_ = false;
+    close_queued_ = true;
+    cancel_session_timer();
+    append_control(
+      *batch, close_frame{.reason = static_cast<std::uint8_t>(pending_close_.reason), .text = pending_close_.text});
   }
   if(established && rx_frames_ != acked_rx_ && (ack_due_ || !batch->buffers.empty()) && !batch->has_close)
   {

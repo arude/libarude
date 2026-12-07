@@ -858,6 +858,44 @@ SCENARIO("a session with the body CRC checks every message", "[net][com_prot][wi
   }
 }
 
+SCENARIO("a flushing close does not wait for a message that was dropped", "[net][com_prot][wire]")
+{
+  auto config = wire_fixture::quiet();
+  // One small frame fills the window, so the next message waits in its queue.
+  config.max_frame = 64;
+  config.window = 64;
+  config.close_timeout = 5s;
+  auto fixture = wire_fixture{config};
+  fixture.connect();
+  REQUIRE(fixture.peer().accept_client());
+  REQUIRE(wait_until([&fixture] -> bool { return fixture.prot().state() == com_state::connected; }));
+
+  WHEN("the last queued message expires while the close waits for an acknowledgement")
+  {
+    fixture.prot().send(arude::net::message_id_t{5}, numbered(1));
+    fixture.prot().send(arude::net::message_id_t{5}, numbered(2), {.ttl = 20ms});
+    fixture.prot().close(close_reason::normal, arude::net::close_mode::flush);
+    const auto first = fixture.peer().read_frame();
+    REQUIRE(first);
+    REQUIRE_FALSE(first->header.control);
+    std::this_thread::sleep_for(40ms);
+    const auto acknowledged = std::chrono::steady_clock::now();
+    fixture.peer().write(d::encode_frame(d::ack_frame{.rx_frames = 1}, 0));
+
+    THEN("the CLOSE follows the acknowledgement, not the close timeout")
+    {
+      const auto close = fixture.peer().read_control(d::control_type::close);
+      REQUIRE(close);
+      CHECK(std::chrono::steady_clock::now() - acknowledged < 2s);
+      fixture.close_peer();
+      CHECK(fixture.closed_reason() == close_reason::normal);
+      const auto dropped = fixture.events().dropped();
+      REQUIRE(dropped.size() == 1);
+      CHECK(dropped.front().reason == arude::net::drop_reason::expired);
+    }
+  }
+}
+
 SCENARIO("a flushing close gives up on a peer that never acknowledges", "[net][com_prot][wire]")
 {
   auto fixture = wire_fixture{};
