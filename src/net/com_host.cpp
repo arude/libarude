@@ -232,7 +232,10 @@ auto com_host_core::start_pending(std::unique_ptr<com_io> io) -> void
       strand_,
       [self = shared_from_this(), link](const std::error_code ec) -> void
       {
-        if(!ec)
+        // A timer that expired just as the HELLO arrived cannot be cancelled
+        // any more: its handler is already queued and runs with no error, after
+        // the transport went to its session.
+        if(!ec && std::ranges::find(self->pending_, link) != self->pending_.end())
         {
           ARUDE_LOGW(log_channel, "com_host: no HELLO from {} in time", link->io->description());
           self->drop_pending(link);

@@ -39,6 +39,7 @@
 #include <optional>
 #include <span>
 #include <system_error>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -410,6 +411,23 @@ SCENARIO("a com_host closes transports that never say HELLO", "[net][com_host]")
       REQUIRE(close);
       CHECK(close->reason == static_cast<std::uint8_t>(arude::net::close_reason::version_unsupported));
       CHECK(host.opened() == 0);
+    }
+  }
+
+  WHEN("the HELLO arrives as the handshake timeout expires")
+  {
+    // The first read and the timer are waiting; nothing runs while the HELLO
+    // is written and the timer expires, so both are ready in the same poll.
+    context.poll();
+    asio::write(*a, asio::buffer(d::encode_frame(d::hello_frame{.max_frame = 64})));
+    std::this_thread::sleep_for(60ms);
+    context.restart();
+    context.poll();
+
+    THEN("the session opens, and the expired timer leaves it alone")
+    {
+      REQUIRE(run_until(context, [&] -> bool { return host.opened() == 1; }));
+      CHECK(host.host().sessions().size() == 1);
     }
   }
 
