@@ -180,6 +180,12 @@ window, the next frame always comes from the lowest-numbered channel with
 something to send: channel 0 is the highest priority, and a busy low channel
 can starve a higher-numbered one.
 
+A sender may hand its transport several frames in one write, and then chooses
+them when it puts the write together, so a message on a higher channel waits
+for the write in progress. `arude::net::com_prot` gathers up to
+`max_write_bytes`, 256 KiB by default; over a slow line a value of one frame
+keeps that wait to a frame.
+
 A receiver that falls behind stops reading from its transport, and the
 transport's own flow control holds the sender back.
 

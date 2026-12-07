@@ -102,6 +102,15 @@ struct com_prot_config final
   std::size_t window = std::size_t{1} << 20U;
 
   ///
+  /// Most bytes of messages gathered into one write; at least one frame goes
+  /// out whatever it is set to. Channels are prioritised when a write is put
+  /// together, so a message on a higher channel waits for the write in
+  /// progress. A fast link wants this large, for few system calls; a slow
+  /// line wants it small, and at max_frame or below it is a frame at a time.
+  ///
+  std::size_t max_write_bytes = std::size_t{256} * 1024;
+
+  ///
   /// Received bytes waiting for their handlers before reading pauses, which
   /// holds the peer back through the transport.
   ///

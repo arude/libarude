@@ -94,11 +94,6 @@ inline constexpr auto rx_buffer_size = std::size_t{64} * 1024;
 inline constexpr auto max_frames_per_write = std::size_t{64};
 
 ///
-/// Most bytes gathered into one write.
-///
-inline constexpr auto max_bytes_per_write = std::size_t{256} * 1024;
-
-///
 /// Silent keepalive intervals after which a link counts as dead.
 ///
 inline constexpr auto dead_after_intervals = 3;
@@ -502,6 +497,7 @@ com_session::com_session(
   config_.max_frame = std::clamp(config_.max_frame, min_frame_size_limit, max_frame_size);
   config_.max_message = std::min(config_.max_message, std::size_t{std::numeric_limits<std::uint32_t>::max()});
   config_.window = std::max(config_.window, config_.max_frame);
+  config_.max_write_bytes = std::max(config_.max_write_bytes, std::size_t{1});
 }
 
 ///
@@ -1712,7 +1708,10 @@ auto com_session::append_control(write_batch& batch, control_t control) -> void
 ///
 auto com_session::append_data(write_batch& batch) -> void
 {
-  while(batch.frames < max_frames_per_write && batch.bytes < max_bytes_per_write)
+  // Counted apart from the control frames already in the write, so that
+  // those never keep a message from going out with them.
+  auto gathered = std::size_t{0};
+  while(batch.frames < max_frames_per_write && gathered < config_.max_write_bytes)
   {
     if(next_write_frame_ == tx_frames_ && !make_frame())
     {
@@ -1732,6 +1731,7 @@ auto com_session::append_data(write_batch& batch) -> void
         ++batch.messages_completed;
       }
     }
+    gathered += frame.wire_size;
     ++next_write_frame_;
     ++batch.frames;
   }

@@ -56,8 +56,12 @@ class wire_fixture final
 public: // Structors
   ///
   /// Starts the context and makes the com_prot, idle.
+  /// \param config The com_prot's configuration.
+  /// \param capacity Bytes each direction of the link holds before a writer waits.
   ///
-  explicit wire_fixture(const arude::net::com_prot_config& config = quiet());
+  explicit wire_fixture(
+    const arude::net::com_prot_config& config = quiet(),
+    std::size_t capacity = arude::net::memory_io::default_capacity);
 
   ///
   /// Severs the link so a blocked raw read returns, then stops the context.
@@ -124,10 +128,10 @@ private: // Variables
 
 ///
 ///
-wire_fixture::wire_fixture(const arude::net::com_prot_config& config)
+wire_fixture::wire_fixture(const arude::net::com_prot_config& config, const std::size_t capacity)
   : prot_{context_.get_executor(), config}
   , events_{prot_, {2}}
-  , ends_{arude::net::memory_io::make_pair(context_.get_executor())}
+  , ends_{arude::net::memory_io::make_pair(context_.get_executor(), capacity)}
   , peer_{*ends_.second}
   , runner_{[this] -> void { context_.run(); }}
 {
@@ -854,6 +858,41 @@ SCENARIO("a session with the body CRC checks every message", "[net][com_prot][wi
       REQUIRE(frame);
       REQUIRE(frame->payload.size() == body.size() + d::crc_trailer_size);
       CHECK(d::decode_u32(std::span{frame->payload}.last<4>()) == d::crc32c::of(body));
+    }
+  }
+}
+
+SCENARIO("a higher channel overtakes at the next write, whose size is set", "[net][com_prot][wire]")
+{
+  auto config = wire_fixture::quiet();
+  config.max_frame = 64;
+  config.max_write_bytes = 64;
+  // A link that holds two frames, so a write waits for the peer to read.
+  auto fixture = wire_fixture{config, 128};
+  fixture.connect();
+  REQUIRE(fixture.peer().accept_client());
+  REQUIRE(wait_until([&fixture] -> bool { return fixture.prot().state() == com_state::connected; }));
+
+  WHEN("a small message on channel 0 follows a large one on channel 7 that is already being written")
+  {
+    fixture.prot().send(arude::net::message_id_t{3}, std::vector<std::byte>(20000), {.channel = 7});
+    REQUIRE(fixture.peer().read_frame());
+    fixture.prot().send(arude::net::message_id_t{2}, numbered(1), {.channel = 0});
+
+    THEN("only the few frames already on their way come before it, not a write of 64 of them")
+    {
+      auto before = std::size_t{1};
+      while(true)
+      {
+        const auto frame = fixture.peer().read_frame();
+        REQUIRE(frame);
+        if(frame->header.id == 2)
+        {
+          break;
+        }
+        ++before;
+      }
+      CHECK(before < 10);
     }
   }
 }
