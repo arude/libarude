@@ -482,6 +482,31 @@ SCENARIO("a com_bridge holds and drops a direction's bytes", "[net][com_bridge]"
   }
 }
 
+SCENARIO("a com_bridge frees its line of what it drops", "[net][com_bridge]")
+{
+  // 1000 bytes take ten seconds at this rate.
+  auto fixture = bridge_fixture{{.first_to_second = {.bytes_per_second = 100}}};
+
+  WHEN("a backlog on a slow line is dropped, and the direction passes again")
+  {
+    asio::write(*fixture.pair.first, bytes_of(sample(1000)));
+    REQUIRE(wait_until(
+      [&fixture] -> bool { return fixture.stats(bridge_direction::first_to_second).bytes_in_flight == 1000; }));
+    fixture.pair.bridge->flow(bridge_direction::first_to_second, bridge_flow::drop);
+    REQUIRE(wait_until(
+      [&fixture] -> bool { return fixture.stats(bridge_direction::first_to_second).bytes_dropped == 1000; }));
+    fixture.pair.bridge->flow(bridge_direction::first_to_second, bridge_flow::pass);
+    const auto start = std::chrono::steady_clock::now();
+    asio::write(*fixture.pair.first, bytes_of("next"));
+
+    THEN("the next bytes take their own time on the line, not the backlog's")
+    {
+      CHECK(read_text(*fixture.pair.second, 4) == "next");
+      CHECK(std::chrono::steady_clock::now() - start < 2s);
+    }
+  }
+}
+
 SCENARIO("a com_bridge closes both ends", "[net][com_bridge]")
 {
   auto fixture = bridge_fixture{};

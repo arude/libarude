@@ -535,6 +535,11 @@ auto bridge_core::discard(const std::size_t index) -> void
     l.queue.pop_back();
   }
   l.queued -= dropped;
+  // What was discarded no longer takes its time on the line, so what comes
+  // next neither waits for it nor for the timer of a piece that is gone.
+  l.line_free = {};
+  l.last_due = {};
+  l.timer.cancel();
   const auto lock = std::scoped_lock{stats_mutex_};
   auto& stats = stats_.at(index);
   stats.bytes_dropped += dropped;
