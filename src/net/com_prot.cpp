@@ -441,6 +441,7 @@ private: // Variables: the link, on the strand
   std::uint64_t link_ = 0;
   bool reading_ = false;
   bool writing_ = false;
+  bool rx_discard_ = false;
   clock_t::time_point last_rx_;
   clock_t::time_point last_tx_;
   asio::steady_timer session_timer_;
@@ -761,6 +762,7 @@ auto com_session::drop_link() -> void
   ++link_;
   reading_ = false;
   writing_ = false;
+  rx_discard_ = false;
   rx_paused_ = false;
   rx_begin_ = 0;
   rx_end_ = 0;
@@ -883,6 +885,15 @@ auto com_session::fail(const close_reason reason, const std::string_view why) ->
   if(state_.load() == com_state::handshaking)
   {
     fail_handshake(why);
+    return;
+  }
+  // What follows a frame that made no sense makes none either, so it is read
+  // only to notice the peer closing, and thrown away.
+  rx_discard_ = true;
+  if(close_queued_)
+  {
+    // A CLOSE is already on its way, perhaps behind a write in progress, and
+    // carries its own reason; the session ends with that one.
     return;
   }
   pending_close_ = close_info{.reason = reason, .text = std::string{why}};
@@ -1111,6 +1122,11 @@ auto com_session::on_read(const std::uint64_t link, const std::error_code ec, co
   {
     return;
   }
+  if(rx_discard_)
+  {
+    rx_begin_ = 0;
+    rx_end_ = 0;
+  }
   {
     const auto lock = std::scoped_lock{event_mutex_};
     if(pending_delivery_bytes_ > config_.max_pending_delivery)
@@ -1138,7 +1154,7 @@ auto com_session::resume_reading() -> void
 auto com_session::process_input() -> void
 {
   const auto link = link_;
-  while(link == link_ && rx_end_ - rx_begin_ >= header_size)
+  while(link == link_ && !rx_discard_ && rx_end_ - rx_begin_ >= header_size)
   {
     const auto available = std::span{rx_buffer_}.subspan(rx_begin_, rx_end_ - rx_begin_);
     const auto header = decode_header(available.first<header_size>());

@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <optional>
 #include <span>
@@ -424,6 +425,36 @@ SCENARIO("a session refuses malformed frames", "[net][com_prot][wire]")
       const auto close = fixture.peer().read_control(d::control_type::close);
       REQUIRE(close);
       CHECK(d::parse_close(close->payload)->reason == static_cast<std::uint8_t>(close_reason::protocol_error));
+      CHECK(fixture.closed_reason() == close_reason::protocol_error);
+    }
+  }
+
+  WHEN("more bad bytes follow while the CLOSE waits behind a write in progress")
+  {
+    // More than the link holds, so the write is still going once its first frame is read.
+    fixture.prot().send(arude::net::message_id_t{2}, std::vector<std::byte>(std::size_t{200} * 1024));
+    REQUIRE(fixture.peer().read_frame());
+    const auto bad = std::vector<std::byte>(16, std::byte{0x55});
+    const auto before = fixture.prot().stats().bytes_received;
+    fixture.peer().write(bad);
+    REQUIRE(wait_until([&fixture] -> bool { return fixture.prot().state() == com_state::closing; }));
+    fixture.peer().write(bad);
+    REQUIRE(wait_until([&fixture, before] -> bool { return fixture.prot().stats().bytes_received == before + 32; }));
+
+    THEN("the CLOSE still goes out once the write is through, and the session ends")
+    {
+      // On another thread, so that a CLOSE that never comes fails the test rather than hangs it.
+      auto close = std::async(
+        std::launch::async,
+        [&fixture] -> std::optional<com_prot_test::raw_frame>
+        { return fixture.peer().read_control(d::control_type::close); });
+      if(close.wait_for(5s) != std::future_status::ready)
+      {
+        fixture.close_peer();
+      }
+      const auto frame = close.get();
+      REQUIRE(frame);
+      CHECK(d::parse_close(frame->payload)->reason == static_cast<std::uint8_t>(close_reason::protocol_error));
       CHECK(fixture.closed_reason() == close_reason::protocol_error);
     }
   }
