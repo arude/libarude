@@ -48,9 +48,9 @@ struct com_host_config final
 
   ///
   /// Most sessions at once; zero for no limit. A new client beyond it takes
-  /// the place of the session suspended longest, if there is one, and is
-  /// turned away with CLOSE going_away if not. A client resuming its own
-  /// session is never turned away.
+  /// the place of a suspended session, the one opened first if there are
+  /// several, and is turned away with CLOSE going_away if there is none. A
+  /// client resuming its own session is never turned away.
   ///
   std::size_t max_sessions = 0;
 };
