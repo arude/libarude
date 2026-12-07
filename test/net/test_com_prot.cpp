@@ -452,6 +452,25 @@ SCENARIO("a session closes on purpose", "[net][com_prot]")
   }
 }
 
+SCENARIO("a client that closes during its handshake ends with its own reason", "[net][com_prot]")
+{
+  auto pair = linked_pair{{}, {}};
+  pair.link();
+  pair.client.close(arude::net::close_reason::going_away);
+
+  THEN("the HELLO_ACK that still arrives is not taken for a protocol error")
+  {
+    REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.both(com_state::closed); }));
+    REQUIRE(run_until(
+      pair.context,
+      [&pair] -> bool { return pair.client_events.closed().size() == 1 && pair.host_events.closed().size() == 1; }));
+    CHECK(pair.client_events.closed().front().reason == arude::net::close_reason::going_away);
+    CHECK_FALSE(pair.client_events.closed().front().by_peer);
+    CHECK(pair.host_events.closed().front().reason == arude::net::close_reason::going_away);
+    CHECK(pair.host_events.closed().front().by_peer);
+  }
+}
+
 SCENARIO("a lost link ends a session that cannot resume", "[net][com_prot]")
 {
   auto config = arude::net::com_prot_config{};

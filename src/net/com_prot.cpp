@@ -444,6 +444,7 @@ private: // Variables: the link, on the strand
   std::uint64_t link_ = 0;
   bool reading_ = false;
   bool writing_ = false;
+  bool handshaken_ = false;
   bool rx_discard_ = false;
   clock_t::time_point last_rx_;
   clock_t::time_point last_tx_;
@@ -793,6 +794,7 @@ auto com_session::drop_link() -> void
   ++link_;
   reading_ = false;
   writing_ = false;
+  handshaken_ = false;
   rx_discard_ = false;
   rx_paused_ = false;
   rx_begin_ = 0;
@@ -1036,6 +1038,7 @@ auto com_session::become_connected(const bool resumed) -> void
   cancel_session_timer();
   resuming_ = false;
   established_ = true;
+  handshaken_ = true;
   set_state(com_state::connected);
   if(resumed)
   {
@@ -1222,6 +1225,19 @@ auto com_session::handle_frame(const frame_header& header, const std::span<const
   }
   if(current != com_state::connected && current != com_state::closing)
   {
+    return;
+  }
+  if(!handshaken_)
+  {
+    // Closing before the handshake completed, as a client closed while it
+    // waited for the HELLO_ACK: nothing was agreed over this link, so the
+    // answer that still arrives means nothing here. Only the peer's own
+    // CLOSE does.
+    if(header.control && static_cast<control_type>(header.id) == control_type::close)
+    {
+      const auto frame = parse_close(payload).value_or(close_frame{});
+      finish_close({.reason = static_cast<close_reason>(frame.reason), .by_peer = true, .text = frame.text});
+    }
     return;
   }
   if(header.control)
