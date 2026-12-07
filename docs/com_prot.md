@@ -144,11 +144,13 @@ header, one at a time, so leftover bytes on a serial line do not prevent a
 start. After it, anything malformed is a protocol error.
 
 `max_frame` is the largest frame the sender of the field accepts, 64 to 32767;
-each side sends frames no larger than the other's. `max_message` is the
-largest message body it accepts, and a sender drops a larger message rather
-than send it. `keepalive_ms` is the interval it would like, and the session
-uses the smaller nonzero one of the two, or none if both are 0. `grace_ms` is
-how long the host keeps a suspended session.
+each side sends frames no larger than the other's. `arude::net::com_prot` sends
+none larger than its own limit either, so a small limit also shortens how long
+a higher-priority message waits. `max_message` is the largest message body it
+accepts, and a sender drops a larger message rather than send it.
+`keepalive_ms` is the interval it would like, and the session uses the smaller
+nonzero one of the two, or none if both are 0. `grace_ms` is how long the host
+keeps a suspended session.
 
 ### Capabilities
 

@@ -22,6 +22,7 @@
 #include <asio/io_context.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -545,6 +546,31 @@ SCENARIO("a session refuses malformed frames", "[net][com_prot][wire]")
     THEN("the session closes as message_too_large")
     {
       CHECK(small.closed_reason() == close_reason::message_too_large);
+    }
+  }
+
+  WHEN("this side's frame limit is below what the peer accepts")
+  {
+    auto config = wire_fixture::quiet();
+    config.max_frame = 100;
+    auto small = wire_fixture{config};
+    small.connect();
+    REQUIRE(small.peer().accept_client());
+    small.prot().send(arude::net::message_id_t{2}, std::vector<std::byte>(1000));
+
+    THEN("it sends frames no larger than its own limit either")
+    {
+      auto received = std::size_t{0};
+      auto largest = std::size_t{0};
+      while(received < 1000)
+      {
+        const auto frame = small.peer().read_frame();
+        REQUIRE(frame);
+        REQUIRE_FALSE(frame->header.control);
+        received += frame->payload.size();
+        largest = std::max(largest, std::size_t{frame->header.length});
+      }
+      CHECK(largest == 100);
     }
   }
 

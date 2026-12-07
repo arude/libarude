@@ -430,7 +430,8 @@ private: // Variables: the session, on the strand
   bool established_ = false;
   bool resuming_ = false;
   std::uint32_t capabilities_ = 0;
-  std::size_t peer_max_frame_ = min_frame_size_limit;
+  // Largest frame sent: the smaller of what the peer accepts and this side's own limit.
+  std::size_t tx_max_frame_ = min_frame_size_limit;
   std::size_t peer_max_message_ = 0;
   std::chrono::milliseconds keepalive_{0};
   std::chrono::milliseconds grace_{0};
@@ -1056,7 +1057,7 @@ auto com_session::negotiate(
   const std::uint16_t peer_max_frame, const std::uint32_t peer_max_message, const std::uint32_t peer_keepalive_ms)
   -> void
 {
-  peer_max_frame_ = std::min(std::size_t{peer_max_frame}, max_frame_size);
+  tx_max_frame_ = std::min({std::size_t{peer_max_frame}, max_frame_size, config_.max_frame});
   peer_max_message_ = peer_max_message;
   const auto ours = config_.keepalive;
   const auto theirs = std::chrono::milliseconds{peer_keepalive_ms};
@@ -1741,7 +1742,7 @@ auto com_session::append_frame(write_batch& batch, const sent_frame& frame) -> v
 ///
 auto com_session::make_frame() -> bool
 {
-  if(unacked_bytes_ != 0 && unacked_bytes_ + peer_max_frame_ > config_.window)
+  if(unacked_bytes_ != 0 && unacked_bytes_ + tx_max_frame_ > config_.window)
   {
     return false;
   }
@@ -1759,7 +1760,7 @@ auto com_session::make_frame() -> bool
     const auto first = message->offset == 0;
     const auto ttl = first && message->deadline.has_value();
     const auto trailer_size = (capabilities_ & capability_body_crc) != 0 ? crc_trailer_size : std::size_t{0};
-    const auto capacity = peer_max_frame_ - header_size - (ttl ? ttl_field_size : 0);
+    const auto capacity = tx_max_frame_ - header_size - (ttl ? ttl_field_size : 0);
     const auto remaining = message->body.size() - message->offset;
     const auto last = remaining + trailer_size <= capacity;
     // Never an empty last frame: with no payload it would read as an abort.
