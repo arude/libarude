@@ -331,7 +331,7 @@ private: // Methods: links and states
   auto adopt_link(std::unique_ptr<com_io> io, const hello_frame& hello, std::span<const std::byte> rest) -> void;
   auto set_token(const session_token_t& token) -> void;
   auto drop_link() -> void;
-  auto reset_session(bool discard_queues) -> void;
+  auto reset_session(std::optional<drop_reason> discard) -> void;
   auto set_state(com_state next) -> void;
   auto suspend(std::string_view why) -> void;
   auto on_link_failed(std::string_view why) -> void;
@@ -589,6 +589,7 @@ auto com_session::send(const message_id_t id, std::vector<std::byte> body, const
   }
   if(overflow)
   {
+    emit_dropped(options.channel, id, drop_reason::queue_overflow);
     asio::post(
       strand_,
       [self = shared_from_this(), channel = options.channel] -> void
@@ -704,7 +705,7 @@ auto com_session::begin_link(const com_role role, std::unique_ptr<com_io> io) ->
   resuming_ = current == com_state::suspended;
   if(!resuming_)
   {
-    reset_session(false);
+    reset_session(std::nullopt);
   }
   drop_link();
   io_ = std::move(io);
@@ -745,7 +746,7 @@ auto com_session::adopt_link(
   resuming_ = established_;
   if(!established_)
   {
-    reset_session(false);
+    reset_session(std::nullopt);
   }
   drop_link();
   io_ = std::move(io);
@@ -816,7 +817,7 @@ auto com_session::drop_link() -> void
 
 ///
 ///
-auto com_session::reset_session(const bool discard_queues) -> void
+auto com_session::reset_session(const std::optional<drop_reason> discard) -> void
 {
   set_token({});
   established_ = false;
@@ -836,14 +837,25 @@ auto com_session::reset_session(const bool discard_queues) -> void
   {
     r = reassembly{};
   }
-  if(discard_queues)
+  if(!discard)
+  {
+    return;
+  }
+  // Taken out under the lock and reported after it. Only what was never
+  // started is reported: of a message already cut into frames the peer may
+  // hold some, or all.
+  auto discarded = std::array<std::deque<out_sptr_t>, channel_count>{};
   {
     const auto lock = std::scoped_lock{queue_mutex_};
-    for(auto& queue : queued_)
-    {
-      queue.clear();
-    }
+    discarded.swap(queued_);
     queued_bytes_ = {};
+  }
+  for(const auto& queue : discarded)
+  {
+    for(const auto& message : queue)
+    {
+      emit_dropped(message->channel, message->id, *discard);
+    }
   }
 }
 
@@ -1029,7 +1041,7 @@ auto com_session::finish_close(close_info info) -> void
 {
   drop_link();
   cancel_session_timer();
-  reset_session(true);
+  reset_session(drop_reason::not_connected);
   flushing_ = false;
   resuming_ = false;
   ARUDE_LOGD(log_channel, "com_prot: closed, {}{}: {}", info.reason, info.by_peer ? " by the peer" : "", info.text);
@@ -1313,7 +1325,7 @@ auto com_session::accept_hello(const hello_frame& hello) -> void
   {
     // A client that does not know this session, or a resume that cannot be
     // honoured: a new session, and the old one's queues are of no use to it.
-    reset_session(established_);
+    reset_session(established_ ? std::optional{drop_reason::session_reset} : std::nullopt);
     if((capabilities & capability_resume) != 0)
     {
       set_token(make_token());
@@ -1358,7 +1370,7 @@ auto com_session::accept_hello_ack(const hello_ack_frame& ack) -> void
   }
   else
   {
-    reset_session(established_);
+    reset_session(established_ ? std::optional{drop_reason::session_reset} : std::nullopt);
     set_token(ack.token);
   }
   capabilities_ = capabilities;

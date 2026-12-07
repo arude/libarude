@@ -587,6 +587,10 @@ SCENARIO("a suspended session expires after the grace period", "[net][com_prot]"
     {
       REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.client_events.connected().size() == 2; }));
       CHECK(pair.client_events.connected() == std::vector{false, false});
+      const auto dropped = pair.client_events.dropped();
+      REQUIRE(dropped.size() == 1);
+      CHECK(dropped.front().id == arude::net::to_message_id(msg::data));
+      CHECK(dropped.front().reason == arude::net::drop_reason::session_reset);
       pair.client.send(msg::data, numbered(3));
       REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.host_events.message_count() == 2; }));
       CHECK(pair.host_events.numbers() == std::vector<std::uint32_t>{1, 3});
@@ -799,10 +803,14 @@ SCENARIO("a reliable channel that overflows ends the session rather than lose a 
     pair.client.send(msg::data, numbered(1, 60));
     pair.client.send(msg::data, numbered(2, 60));
 
-    THEN("the session closes as queue_overflow")
+    THEN("the session closes as queue_overflow, and both messages are reported: the one too many, and the one queued")
     {
       REQUIRE(run_until(pair.context, [&pair] -> bool { return !pair.client_events.closed().empty(); }));
       CHECK(pair.client_events.closed().front().reason == arude::net::close_reason::queue_overflow);
+      const auto dropped = pair.client_events.dropped();
+      REQUIRE(dropped.size() == 2);
+      CHECK(dropped.at(0).reason == arude::net::drop_reason::queue_overflow);
+      CHECK(dropped.at(1).reason == arude::net::drop_reason::not_connected);
     }
   }
 }

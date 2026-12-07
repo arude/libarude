@@ -146,18 +146,21 @@ enum class close_mode : std::uint8_t
 ///
 enum class drop_reason : std::uint8_t
 {
-  expired,           ///< Its deadline passed before it could be sent.
-  too_large,         ///< It exceeds what the peer accepts.
-  not_connected,     ///< It was sent with the session closed.
-  session_reset,     ///< It was queued for a session the peer no longer knew.
-  no_handler,        ///< It arrived here, and no handler takes its id.
-  peer_no_handler,   ///< The peer reported that no handler takes its id.
-  peer_expired,      ///< The peer received it past its deadline.
-  expired_on_arrival ///< It arrived here past its deadline.
+  expired,            ///< Its deadline passed before it could be sent.
+  too_large,          ///< It exceeds what the peer accepts.
+  not_connected,      ///< It was sent with the session closed, or was still queued when it closed.
+  session_reset,      ///< It was queued for a session the peer no longer knew.
+  no_handler,         ///< It arrived here, and no handler takes its id.
+  peer_no_handler,    ///< The peer reported that no handler takes its id.
+  peer_expired,       ///< The peer received it past its deadline.
+  expired_on_arrival, ///< It arrived here past its deadline.
+  queue_overflow      ///< Its channel's send queue was full, which also closes the session.
 };
 
 ///
 /// A message that was not delivered, and why.
+/// A message a session had begun to send when it ended is not reported: the
+/// peer may hold it.
 ///
 struct dropped_message final
 {
