@@ -302,8 +302,9 @@ public: // Methods
 
   ///
   /// Ends the session on purpose; the peer will not try to resume it.
-  /// Messages sent after this are dropped. Closing a session that is not
-  /// established ends it at once, whatever the mode.
+  /// Messages sent after this are dropped, until connect() or host() starts
+  /// the next session. Closing a session that is not established ends it at
+  /// once, whatever the mode.
   ///
   /// \param reason Reason given to the peer.
   /// \param mode Whether to deliver what is queued first.

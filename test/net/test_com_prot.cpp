@@ -358,6 +358,21 @@ SCENARIO("a session closes on purpose", "[net][com_prot]")
     }
   }
 
+  WHEN("the client closes, and sends right behind the connect() that starts the next session")
+  {
+    pair.client.close();
+    REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.both(com_state::closed); }));
+    pair.link();
+    pair.client.send(msg::data, numbered(7));
+
+    THEN("the message is queued for the new session, as on a com_prot never used before")
+    {
+      REQUIRE(run_until(pair.context, [&pair] -> bool { return pair.host_events.message_count() == 1; }));
+      CHECK(pair.host_events.numbers() == std::vector<std::uint32_t>{7});
+      CHECK(pair.client_events.dropped().empty());
+    }
+  }
+
   WHEN("the host closes at once with a reason")
   {
     pair.host.close(arude::net::close_reason::going_away, arude::net::close_mode::immediate);

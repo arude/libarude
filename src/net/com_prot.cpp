@@ -400,6 +400,9 @@ private: // Variables: shared, each with its own guard
   std::atomic<com_role> role_{com_role::none};
   std::atomic<bool> tx_wake_posted_{false};
   std::atomic<bool> rx_paused_{false};
+  // Set between connect() or host() and the strand taking the transport, so
+  // that a message sent right behind them is queued for the session to come.
+  std::atomic<bool> starting_{false};
 
   mutable std::mutex queue_mutex_;
   std::array<std::deque<out_sptr_t>, channel_count> queued_;
@@ -517,6 +520,7 @@ auto com_session::start(const com_role role, std::unique_ptr<com_io> io, const s
   {
     throw exception<>{std::format("com_prot: cannot {} while {}", verb, current), loc};
   }
+  starting_ = true;
   asio::post(
     strand_,
     [self = shared_from_this(), role, io = std::move(io)] mutable -> void { self->begin_link(role, std::move(io)); });
@@ -537,7 +541,7 @@ auto com_session::close(const close_reason reason, const bool flush) -> void
 auto com_session::send(const message_id_t id, std::vector<std::byte> body, const send_options& options) -> void
 {
   const auto current = state_.load();
-  if(current == com_state::closing || current == com_state::closed)
+  if((current == com_state::closing || current == com_state::closed) && !starting_.load())
   {
     emit_dropped(options.channel, id, drop_reason::not_connected);
     return;
@@ -686,6 +690,7 @@ auto com_session::holds_token(const std::span<const std::byte, 16> token) const 
 ///
 auto com_session::begin_link(const com_role role, std::unique_ptr<com_io> io) -> void
 {
+  starting_ = false;
   const auto current = state_.load();
   if(current != com_state::idle && current != com_state::closed && current != com_state::suspended)
   {
