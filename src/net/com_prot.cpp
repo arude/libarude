@@ -1972,7 +1972,14 @@ auto com_session::on_keepalive(const std::uint64_t link, const std::error_code e
     on_link_failed("no keepalive from the peer");
     return;
   }
-  if(now - last_tx_ >= keepalive_ && !writing_)
+  if(writing_)
+  {
+    // A write in progress is this side transmitting, however long the
+    // transport takes over it; counted from when it began, the next probe
+    // would be overdue at once, and the timer would fire again and again.
+    last_tx_ = now;
+  }
+  if(now - last_tx_ >= keepalive_)
   {
     ping_sent_ = now;
     ping_sent_us_ = system_time_us();

@@ -14,6 +14,7 @@
 #include "arude/exception.hpp"
 #include "arude/net/com_prot.hpp"
 #include "arude/net/com_prot_types.hpp"
+#include "arude/net/detail/com_frame.hpp"
 #include "arude/net/memory_io.hpp"
 #include "arude/net/socket_io.hpp"
 #include "test/net/com_prot_harness.hpp"
@@ -29,9 +30,11 @@
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <system_error>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -677,6 +680,48 @@ SCENARIO("keepalives measure the link", "[net][com_prot]")
       CHECK(pair.both(com_state::connected));
       CHECK(pair.client.stats().bytes_sent > 0);
       CHECK(pair.client.stats().bytes_received > 0);
+    }
+  }
+}
+
+SCENARIO("a write that outlasts a keepalive interval leaves the timer at its pace", "[net][com_prot]")
+{
+  auto context = asio::io_context{};
+  auto config = arude::net::com_prot_config{};
+  config.keepalive = 20ms;
+  auto client = arude::net::com_prot{context.get_executor(), config};
+  auto [a, b] = arude::net::memory_io::make_pair(context.get_executor());
+  client.connect(std::move(a));
+  // A peer that answers the HELLO and then shows it is alive every 10 ms, but
+  // never reads again, so a large write to it stays in progress.
+  auto peer = com_prot_test::raw_peer{*b};
+  const auto alive = std::jthread{
+    [&peer](const std::stop_token& stop) -> void
+    {
+      std::ignore = peer.accept_client();
+      for(auto nonce = std::uint32_t{0}; !stop.stop_requested(); ++nonce)
+      {
+        std::this_thread::sleep_for(10ms);
+        peer.write(arude::net::detail::encode_frame(arude::net::detail::ping_frame{.nonce = nonce}, 0));
+      }
+    }};
+  REQUIRE(run_until(context, [&client] -> bool { return client.state() == com_state::connected; }));
+
+  WHEN("a message larger than the link holds is being written for many intervals")
+  {
+    client.send(msg::bulk, numbered(1, std::size_t{200} * 1024));
+    auto handlers = std::size_t{0};
+    const auto until = std::chrono::steady_clock::now() + 300ms;
+    while(std::chrono::steady_clock::now() < until)
+    {
+      handlers += context.run_one_for(5ms);
+    }
+
+    THEN("the context runs the peer's frames and a timer per interval, not one every millisecond")
+    {
+      // About 30 reads and 15 timers; the timer used to add some 280 more.
+      CHECK(handlers < 150);
+      CHECK(client.state() == com_state::connected);
     }
   }
 }
