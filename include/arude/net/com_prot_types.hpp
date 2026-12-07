@@ -119,7 +119,8 @@ enum class close_reason : std::uint8_t
   queue_overflow = 5,      ///< A channel's send queue overflowed.
   link_lost = 64,          ///< The transport failed or went silent, and the session could not be resumed.
   session_expired = 65,    ///< The link was lost and not restored within the grace period.
-  handshake_failed = 66    ///< The handshake did not complete in time, or was malformed.
+  handshake_failed = 66,   ///< The handshake did not complete in time, or was malformed.
+  unknown = 67             ///< The peer gave a reason this version has no name for; its number is in the text.
 };
 
 ///

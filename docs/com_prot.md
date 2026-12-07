@@ -213,6 +213,9 @@ closed session is not resumed.
 | 4 | `message_too_large` | A message exceeded the receiver's `max_message` |
 | 5 | `queue_overflow` | A channel's send queue overflowed, so data would have been lost |
 
+A receiver closes the session whatever the reason is, a number it has no name
+for included; `arude::net::com_prot` reports such a close as `unknown`.
+
 Every protocol error closes the session, without a resume. Over a transport
 with integrity checks of its own a protocol error is a bug, not a transient,
 and replaying into it would only repeat it.

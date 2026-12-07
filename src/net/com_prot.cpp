@@ -130,6 +130,26 @@ auto to_ms_field(const std::chrono::milliseconds value) -> std::uint32_t
 }
 
 ///
+/// What a CLOSE from the peer ends the session with. A reason this version
+/// has no name for, or one that only ever arises locally and so cannot have
+/// travelled, is reported as unknown, with its number ahead of the text.
+///
+auto peer_close(const close_frame& frame) -> close_info
+{
+  // The last of the reasons that travel; close_reason numbers the local ones from 64.
+  static constexpr auto last_wire_reason = static_cast<std::uint8_t>(close_reason::queue_overflow);
+  if(frame.reason <= last_wire_reason)
+  {
+    return {.reason = static_cast<close_reason>(frame.reason), .by_peer = true, .text = frame.text};
+  }
+  const auto number = static_cast<unsigned>(frame.reason);
+  return {
+    .reason = close_reason::unknown,
+    .by_peer = true,
+    .text = frame.text.empty() ? std::format("reason {}", number) : std::format("reason {}: {}", number, frame.text)};
+}
+
+///
 /// Makes a random, nonzero session token.
 ///
 auto make_token() -> session_token_t
@@ -1249,8 +1269,7 @@ auto com_session::handle_frame(const frame_header& header, const std::span<const
     // CLOSE does.
     if(header.control && static_cast<control_type>(header.id) == control_type::close)
     {
-      const auto frame = parse_close(payload).value_or(close_frame{});
-      finish_close({.reason = static_cast<close_reason>(frame.reason), .by_peer = true, .text = frame.text});
+      finish_close(peer_close(parse_close(payload).value_or(close_frame{})));
     }
     return;
   }
@@ -1285,8 +1304,7 @@ auto com_session::handle_handshake_frame(const frame_header& header, const std::
   }
   if(type == control_type::close)
   {
-    const auto frame = parse_close(payload).value_or(close_frame{});
-    finish_close({.reason = static_cast<close_reason>(frame.reason), .by_peer = true, .text = frame.text});
+    finish_close(peer_close(parse_close(payload).value_or(close_frame{})));
     return;
   }
   const auto ack = type == control_type::hello_ack ? parse_hello_ack(payload) : std::nullopt;
@@ -1416,7 +1434,7 @@ auto com_session::handle_control(const frame_header& header, const std::span<con
   case control_type::close:
     if(const auto frame = parse_close(payload))
     {
-      finish_close({.reason = static_cast<close_reason>(frame->reason), .by_peer = true, .text = frame->text});
+      finish_close(peer_close(*frame));
       return;
     }
     break;

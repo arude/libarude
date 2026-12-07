@@ -316,6 +316,20 @@ SCENARIO("a handshake that goes wrong ends the session", "[net][com_prot][wire]"
     }
   }
 
+  WHEN("the host closes with a reason this version has no name for")
+  {
+    fixture.connect();
+    REQUIRE(fixture.peer().read_control(d::control_type::hello));
+    fixture.peer().write(d::encode_frame(d::close_frame{.reason = 9, .text = "from later"}, 0));
+
+    THEN("the client closes as unknown, and keeps the number")
+    {
+      CHECK(fixture.closed_reason() == close_reason::unknown);
+      CHECK(fixture.events().closed().front().by_peer);
+      CHECK(fixture.events().closed().front().text == "reason 9: from later");
+    }
+  }
+
   WHEN("a HELLO_ACK announces a frame limit below the minimum")
   {
     fixture.connect();
@@ -461,6 +475,19 @@ SCENARIO("a session refuses malformed frames", "[net][com_prot][wire]")
       REQUIRE(frame);
       CHECK(d::parse_close(frame->payload)->reason == static_cast<std::uint8_t>(close_reason::protocol_error));
       CHECK(fixture.closed_reason() == close_reason::protocol_error);
+    }
+  }
+
+  WHEN("the peer closes with a reason that only ever arises locally")
+  {
+    fixture.peer().write(
+      d::encode_frame(d::close_frame{.reason = static_cast<std::uint8_t>(close_reason::session_expired)}, 0));
+
+    THEN("it is not taken at its word: the close is by the peer, for a reason unknown")
+    {
+      CHECK(fixture.closed_reason() == close_reason::unknown);
+      CHECK(fixture.events().closed().front().by_peer);
+      CHECK(fixture.events().closed().front().text == "reason 65");
     }
   }
 
