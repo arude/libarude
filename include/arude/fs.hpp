@@ -13,7 +13,7 @@
 ///
 /// ```cpp
 /// auto media = arude::fs::watch<>{std::array{arude::fs::scan_root{"/srv/media", {"*.part"}}}};
-/// const auto connection = arude::sigslot::scoped_connection{media.sigs().on_changes.connect(
+/// const auto connection = arude::sigslot::scoped_connection{media.sigs().changed.connect(
 ///   [](const std::span<const arude::fs::change> changes) -> void { catalogue(changes); })};
 /// media.start(); // Lists what is there, then reports what changes.
 /// ```

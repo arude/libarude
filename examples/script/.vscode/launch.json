@@ -1,0 +1,14 @@
+{
+  // Attaches to arude_debug_host_example through its debug server. The type
+  // is any VS Code has built in: debugServer bypasses its adapter, so the
+  // session speaks to the host directly and no extension is needed.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Attach to the debug host example",
+      "type": "node",
+      "request": "attach",
+      "debugServer": 4711
+    }
+  ]
+}

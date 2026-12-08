@@ -319,12 +319,87 @@ if(NOT ARUDE_NO_NET)
   # clang-tidy's report. ASIO_NO_DEPRECATED keeps code written against it off
   # the interfaces Asio is retiring.
   #
-  # Not linked into the library: nothing in libarude uses it yet. Whatever does
-  # first decides whether a consumer has to see it.
+  # Linked into the library privately, by the debug server further down: no
+  # header of ours includes Asio, so a consumer never has to see it.
   add_library(${PROJECT_NAME}_net_asio INTERFACE)
   target_include_directories(${PROJECT_NAME}_net_asio SYSTEM INTERFACE "${asio_SOURCE_DIR}/include")
   target_compile_definitions(${PROJECT_NAME}_net_asio INTERFACE ASIO_STANDALONE ASIO_NO_DEPRECATED)
   target_link_libraries(${PROJECT_NAME}_net_asio INTERFACE Threads::Threads)
+endif()
+
+# ---- Scripting ----
+
+# Lua and LuaBridge3, for the scripting framework planned in
+# docs/script-plan.md. Fetched by default, so the option declines it, with the
+# polarity of ARUDE_NO_CONFIG and ARUDE_NO_NET: on means nothing is downloaded
+# and no target is created.
+option(ARUDE_NO_SCRIPT "Build without Lua scripting" OFF)
+
+# Addon manifests, saved variables and settings are read and written through
+# the configuration support, so scripting cannot be built without it. Refused
+# here, by name, rather than left to fail later in a header.
+if(NOT ARUDE_NO_SCRIPT AND ARUDE_NO_CONFIG)
+  message(FATAL_ERROR "libarude: scripting needs the configuration support, which ARUDE_NO_CONFIG has "
+                      "switched off. Set ARUDE_NO_SCRIPT=ON as well.")
+endif()
+
+if(NOT ARUDE_NO_SCRIPT)
+  # Lua has no CMake of its own, so CPM only downloads the release tarball, and
+  # the hash pins exactly what was reviewed. lua.org publishes it as the source
+  # of record; the GitHub repository is a mirror of the development tree.
+  CPMAddPackage(
+    NAME lua
+    VERSION 5.5.1
+    URL https://www.lua.org/ftp/lua-5.5.1.tar.gz
+    URL_HASH SHA256=1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce
+    DOWNLOAD_ONLY YES)
+
+  # Every .c file is compiled as C++. Lua then raises errors with C++
+  # exceptions instead of longjmp, so an error crossing a C++ frame runs that
+  # frame's destructors rather than skipping them, which longjmp would do and
+  # which is undefined behaviour. The price is that Lua's symbols are mangled as
+  # C++: a C Lua elsewhere in the process cannot clash with them, and equally no
+  # C Lua module can be linked against them. lua.c and luac.c are the
+  # stand-alone interpreter and compiler, each with a main() of its own.
+  #
+  # LUA_USE_POSIX lets the library use mkstemp and popen instead of the ISO C
+  # fallbacks on every POSIX system, Android included. Native module loading
+  # (LUA_USE_DLOPEN) stays off: the sandbox never offers package.loadlib, and it
+  # would make every consumer link libdl.
+  file(GLOB lua_sources CONFIGURE_DEPENDS "${lua_SOURCE_DIR}/src/*.c")
+  list(FILTER lua_sources EXCLUDE REGEX "/(lua|luac)\\.c$")
+  set_source_files_properties(${lua_sources} PROPERTIES LANGUAGE CXX)
+
+  add_library(${PROJECT_NAME}_script_lua STATIC ${lua_sources})
+  set_target_properties(${PROJECT_NAME}_script_lua PROPERTIES CXX_STANDARD ${ARUDE_CXX_STANDARD}
+                                                              CXX_STANDARD_REQUIRED ON
+                                                              CXX_EXTENSIONS OFF
+                                                              POSITION_INDEPENDENT_CODE ON)
+  # SYSTEM, so Lua's headers raise no warnings in our builds or in clang-tidy's
+  # report. Include lua.h, lauxlib.h and lualib.h, never lua.hpp: that wraps
+  # them in extern "C", which is wrong for a Lua compiled as C++.
+  target_include_directories(${PROJECT_NAME}_script_lua SYSTEM PUBLIC "${lua_SOURCE_DIR}/src")
+  if(UNIX)
+    target_compile_definitions(${PROJECT_NAME}_script_lua PRIVATE LUA_USE_POSIX)
+  endif()
+
+  # LuaBridge3 is header-only. The release tarball rather than a git clone,
+  # because the repository has luau, ravi and googletest as submodules that a
+  # clone would fetch for nothing. It has been in release candidates since
+  # 2022, so treat an upgrade as a change of its own.
+  CPMAddPackage(
+    NAME LuaBridge3
+    VERSION 3.0-rc16
+    URL https://github.com/kunitoki/LuaBridge3/archive/refs/tags/3.0-rc16.tar.gz
+    URL_HASH SHA256=d8707b071263c056bb5f913e576176b3a69e4fd5920e8a058a5152fe404b6068
+    DOWNLOAD_ONLY YES)
+
+  # SYSTEM for the same reason as Lua's headers; it also hides LuaBridge3's
+  # deprecated std::is_trivial at C++26. Linked into the library privately,
+  # below, where the library's link dependencies are.
+  add_library(${PROJECT_NAME}_script_luabridge INTERFACE)
+  target_include_directories(${PROJECT_NAME}_script_luabridge SYSTEM INTERFACE "${LuaBridge3_SOURCE_DIR}/Source")
+  target_link_libraries(${PROJECT_NAME}_script_luabridge INTERFACE ${PROJECT_NAME}_script_lua)
 endif()
 
 # ---- SQLite ----
@@ -386,6 +461,18 @@ file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c
 # compile, and nothing would call it.
 if(ARUDE_NO_CONFIG)
   list(FILTER sources EXCLUDE REGEX "/src/config/")
+endif()
+
+# src/script includes Lua's headers, which are not fetched when scripting was
+# declined.
+if(ARUDE_NO_SCRIPT)
+  list(FILTER sources EXCLUDE REGEX "/src/script/")
+endif()
+
+# The debug server carries the debugger over TCP through Asio, which is not
+# fetched when networking was declined. The session it carries still builds.
+if(ARUDE_NO_NET)
+  list(FILTER sources EXCLUDE REGEX "/src/script/debug/dap_server\\.cpp$")
 endif()
 
 # src/sqlite likewise includes SQLiteCpp, which is only fetched on request.
@@ -505,6 +592,51 @@ endif()
 # utf8/cpp17.h, rather than utf8.h: that only includes the others, and
 # misc-include-cleaner rejects it as unused.
 target_link_libraries(${PROJECT_NAME} PUBLIC utf8cpp::utf8cpp)
+
+# The Lua half of the scripting base library, compiled in as strings by
+# cmake/embed_lua.cmake. Generated at build time, so editing a .lua file
+# regenerates it, and into the build tree, so it is never committed.
+if(NOT ARUDE_NO_SCRIPT)
+  file(GLOB script_lua_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/script/lua/*.lua")
+  set(script_lua_names "")
+  foreach(script_lua_file IN LISTS script_lua_files)
+    get_filename_component(script_lua_name "${script_lua_file}" NAME_WE)
+    list(APPEND script_lua_names "${script_lua_name}")
+  endforeach()
+  list(JOIN script_lua_names "," script_lua_names)
+  set(script_embedded_lua "${PROJECT_BINARY_DIR}/generated/script/embedded_lua.cpp")
+  add_custom_command(
+    OUTPUT "${script_embedded_lua}"
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}/src/script/lua" "-DROOT_DIR=${PROJECT_SOURCE_DIR}"
+            "-DNAMES=${script_lua_names}" "-DOUTPUT=${script_embedded_lua}" -P "${PROJECT_SOURCE_DIR}/cmake/embed_lua.cmake"
+    DEPENDS ${script_lua_files} "${PROJECT_SOURCE_DIR}/cmake/embed_lua.cmake"
+    COMMENT "Embedding the Lua half of the scripting base library"
+    VERBATIM)
+  target_sources(${PROJECT_NAME} PRIVATE "${script_embedded_lua}")
+endif()
+
+# PUBLIC: Lua is compiled into libarude, and arude/script/bind.hpp, the
+# binding builders a host instantiates, includes Lua's headers and LuaBridge3.
+# Both include directories are SYSTEM, so their warnings stay out of a
+# consumer's build. A host that only runs scripts never includes bind.hpp.
+#
+# The definition goes the same way round as the option, as ARUDE_NO_CONFIG's
+# does: defined only when scripting was declined.
+if(ARUDE_NO_SCRIPT)
+  target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_NO_SCRIPT)
+else()
+  target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_script_luabridge)
+endif()
+
+# PRIVATE: Asio is behind src/script/debug/dap_server.cpp, and no header of
+# ours includes it. The definition is PUBLIC and goes the same way round as
+# the option, as ARUDE_NO_SCRIPT's does, so arude/script.hpp and the module
+# leave arude::script::dap_server out when there is none.
+if(ARUDE_NO_NET)
+  target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_NO_NET)
+elseif(NOT ARUDE_NO_SCRIPT)
+  target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_net_asio)
+endif()
 
 # PRIVATE: SQLiteCpp, and the SQLite it brings, are behind src/sqlite, and no
 # header of arude/sqlite/ includes either. CMake still links them into a
@@ -649,11 +781,18 @@ if(BUILD_TESTING)
   # was declined.
   if(ARUDE_NO_NET)
     list(FILTER test_sources EXCLUDE REGEX "/test/net/")
+    list(FILTER test_sources EXCLUDE REGEX "/test/script/test_dap_server\\.cpp$")
   endif()
 
   # test/sqlite covers the SQLite wrapper, which is only built on request.
   if(NOT ARUDE_ENABLE_SQLITE)
     list(FILTER test_sources EXCLUDE REGEX "/test/sqlite/")
+  endif()
+
+  # test/script covers the scripting, whose Lua and LuaBridge3 are not fetched
+  # at all when it was declined.
+  if(ARUDE_NO_SCRIPT)
+    list(FILTER test_sources EXCLUDE REGEX "/test/script/")
   endif()
 
   add_executable(${PROJECT_NAME}_test ${test_sources})
@@ -669,6 +808,11 @@ if(BUILD_TESTING)
   target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain)
   if(NOT ARUDE_NO_NET)
     target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME}_net_asio)
+  endif()
+  # The debugger's tests read and write the protocol's JSON, with the jsoncpp
+  # the library itself uses.
+  if(NOT ARUDE_NO_SCRIPT)
+    target_link_libraries(${PROJECT_NAME}_test PRIVATE jsoncpp_static)
   endif()
 
   # catch_discover_tests registers each test case with CTest individually.
@@ -816,6 +960,18 @@ endif()
 
 if(ARUDE_BUILD_CONFIG_EXAMPLES)
   add_subdirectory(examples/config)
+endif()
+
+# ---- Scripting example ----
+
+# A host loading two addons, reloading one, and checking that nothing it
+# registered survives; see examples/script/README.md. It needs nothing but the
+# library and runs as a test, so it is on wherever libarude is the top-level
+# project and scripting is built.
+option(ARUDE_BUILD_SCRIPT_EXAMPLES "Build the scripting example" ${PROJECT_IS_TOP_LEVEL})
+
+if(ARUDE_BUILD_SCRIPT_EXAMPLES AND NOT ARUDE_NO_SCRIPT)
+  add_subdirectory(examples/script)
 endif()
 
 # ---- Benchmarks ----

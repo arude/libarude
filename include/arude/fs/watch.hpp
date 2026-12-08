@@ -112,20 +112,20 @@ struct watch_sigs final
   /// found nothing, except that first one, so an empty tree is announced too.
   /// The span is valid during the emission only.
   ///
-  sigslot::sig<void(std::span<const change>), sigslot::default_collector_policy_t, sigslot::multi_thread> on_changes;
+  sigslot::sig<void(std::span<const change>), sigslot::default_collector_policy_t, sigslot::multi_thread> changed;
 
   ///
   /// A directory a scan could not read. What was beneath it is kept as the
   /// previous scan found it, rather than reported removed. Emitted before
-  /// on_changes.
+  /// the changed signal.
   ///
-  sigslot::sig<void(const scan_error&), sigslot::default_collector_policy_t, sigslot::multi_thread> on_scan_error;
+  sigslot::sig<void(const scan_error&), sigslot::default_collector_policy_t, sigslot::multi_thread> scan_failed;
 
   ///
   /// A scan has finished and its changes have been announced. Emitted after
   /// every scan, full or partial, whether or not it found anything.
   ///
-  sigslot::sig<void(), sigslot::default_collector_policy_t, sigslot::multi_thread> on_scanned;
+  sigslot::sig<void(), sigslot::default_collector_policy_t, sigslot::multi_thread> scanned;
 };
 
 } // namespace arude::fs
@@ -212,7 +212,7 @@ namespace arude::fs
 /// auto media = arude::fs::watch<arude::exec::source_ref<arude::exec::context>>{
 ///   roots, {}, arude::exec::source_ref{ctx}};
 ///
-/// const auto connection = arude::sigslot::scoped_connection{media.sigs().on_changes.connect(
+/// const auto connection = arude::sigslot::scoped_connection{media.sigs().changed.connect(
 ///   [](const std::span<const arude::fs::change> changes) -> void
 ///   {
 ///     for(const auto& change : changes)
@@ -973,13 +973,13 @@ auto watch<TSource>::announce_pass() noexcept -> void
 
     for(const auto& error : result.errors)
     {
-      sigs().on_scan_error(error);
+      sigs().scan_failed(error);
     }
     if(first || !changes.empty())
     {
-      sigs().on_changes(changes);
+      sigs().changed(changes);
     }
-    sigs().on_scanned();
+    sigs().scanned();
   }
   catch(...)
   {

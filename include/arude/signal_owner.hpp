@@ -120,7 +120,7 @@ protected: // Operators
 /// \code{.cpp}
 /// struct widget_sigs final // The bundle, of whatever signal type the consumer uses.
 /// {
-///   my::signal<void(int)> on_value_changed;
+///   my::signal<void(int)> value_changed;
 /// };
 ///
 /// class widget final : public arude::signal_owner<widget_sigs>
@@ -135,7 +135,7 @@ protected: // Operators
 /// auto widget::value(const int value) -> void
 /// {
 ///   value_ = value;
-///   sigs().on_value_changed(value); // Announced through the bundle the base keeps.
+///   sigs().value_changed(value); // Announced through the bundle the base keeps.
 /// }
 /// \endcode
 ///
@@ -254,7 +254,7 @@ private: // Variables
 ///
 /// auto widget_task::run() -> void
 /// {
-///   sigs().on_value_changed(42); // The widget's subscribers hear it.
+///   sigs().value_changed(42); // The widget's subscribers hear it.
 /// }
 /// \endcode
 ///

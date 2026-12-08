@@ -28,6 +28,10 @@
 /// other way round because the wrapper is opt-in: ARUDE_ENABLE_SQLITE is
 /// defined only by a build that asked for it.
 ///
+/// Scripting is carried under ARUDE_NO_SCRIPT, as the configuration support
+/// is under its guard. Lua itself is compiled into libarude and appears in no
+/// header, so nothing of it reaches the fragment.
+///
 /// The execution support in arude/exec.hpp, and arude::fs::watch, which is
 /// built on it, are carried too. They were left out while including stdexec
 /// in this fragment crashed clang while it generated code for the module, in
@@ -78,6 +82,11 @@ module;
 #if (defined ARUDE_ENABLE_SQLITE)
   #include "arude/sqlite.hpp"
 #endif // #if (defined ARUDE_ENABLE_SQLITE)
+
+// Conditional for the same reason, and guarded as arude/arude.hpp guards it.
+#if !(defined ARUDE_NO_SCRIPT)
+  #include "arude/script.hpp"
+#endif // #if !(defined ARUDE_NO_SCRIPT)
 
 // Named directly by the bitwise operator re-exports below, rather than reached
 // through arude/enum.hpp.
@@ -135,6 +144,19 @@ using sqlite_errors_formatter_t = std::formatter<arude::sqlite::sqlite_error>;
 } // namespace arude::sqlite::detail
 
 #endif // #if (defined ARUDE_ENABLE_SQLITE)
+
+#if !(defined ARUDE_NO_SCRIPT)
+
+namespace arude::script::detail
+{
+
+// Reachability anchor for the scripting errors, for the reason the
+// configuration support's has one.
+using script_errors_formatter_t = std::formatter<arude::script::script_error>;
+
+} // namespace arude::script::detail
+
+#endif // #if !(defined ARUDE_NO_SCRIPT)
 
 ///
 /// The public interface, re-exported.
@@ -381,3 +403,96 @@ using ::arude::sqlite::detail::sqlite_errors_formatter_t;
 } // namespace arude::sqlite::detail
 
 #endif // #if (defined ARUDE_ENABLE_SQLITE)
+
+#if !(defined ARUDE_NO_SCRIPT)
+
+///
+/// The scripting, re-exported.
+/// Everything arude/script.hpp offers, under the same guard: a build that
+/// declined scripting has none of these names to export.
+///
+export namespace arude::script
+{
+
+using ::arude::script::access;
+using ::arude::script::addon_command;
+using ::arude::script::addon_contributions;
+using ::arude::script::addon_discovery;
+using ::arude::script::addon_failure;
+using ::arude::script::addon_grant_t;
+using ::arude::script::addon_keybinding;
+using ::arude::script::addon_location;
+using ::arude::script::addon_manager;
+using ::arude::script::addon_manager_options;
+using ::arude::script::addon_manager_sigs;
+using ::arude::script::addon_manifest;
+using ::arude::script::addon_menu_entry;
+using ::arude::script::addon_origin;
+using ::arude::script::addon_panel;
+using ::arude::script::addon_problem;
+using ::arude::script::addon_requirement;
+using ::arude::script::addon_resolution;
+using ::arude::script::addon_setting;
+using ::arude::script::addon_setting_type;
+using ::arude::script::addon_setting_value_t;
+using ::arude::script::addon_state;
+using ::arude::script::addon_trust_t;
+using ::arude::script::addon_version;
+using ::arude::script::application_info;
+using ::arude::script::context;
+using ::arude::script::context_options;
+using ::arude::script::debug_session;
+using ::arude::script::deprecated_use;
+using ::arude::script::deprecation;
+using ::arude::script::descriptor;
+using ::arude::script::discover_addons;
+using ::arude::script::discovered_addon;
+using ::arude::script::element_kind;
+using ::arude::script::engine;
+using ::arude::script::engine_options;
+using ::arude::script::engine_sigs;
+using ::arude::script::exception_t;
+using ::arude::script::folder_access;
+using ::arude::script::folder_backend;
+using ::arude::script::generate_stubs;
+using ::arude::script::gui_dispatcher;
+using ::arude::script::gui_task_t;
+using ::arude::script::parameter;
+using ::arude::script::parse_addon_manifest;
+using ::arude::script::parse_addon_requirement;
+using ::arude::script::parse_addon_version;
+using ::arude::script::quota_backend;
+using ::arude::script::registry;
+using ::arude::script::resolve_addons;
+using ::arude::script::script_error;
+using ::arude::script::to_string;
+using ::arude::script::version_comparison;
+using ::arude::script::version_constraint;
+using ::arude::script::vfs;
+using ::arude::script::vfs_backend;
+using ::arude::script::vfs_entry;
+using ::arude::script::vfs_info;
+using ::arude::script::write_mode;
+
+} // namespace arude::script
+
+  #if !(defined ARUDE_NO_NET)
+
+// Built on Asio, which a build with ARUDE_NO_NET has not fetched.
+export namespace arude::script
+{
+
+using ::arude::script::dap_server;
+
+} // namespace arude::script
+
+  #endif // #if !(defined ARUDE_NO_NET)
+
+export namespace arude::script::detail
+{
+
+using ::arude::script::detail::script_errors_formatter_t;
+
+} // namespace arude::script::detail
+
+#endif // #if !(defined ARUDE_NO_SCRIPT)

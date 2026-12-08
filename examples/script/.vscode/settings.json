@@ -1,0 +1,5 @@
+{
+  // VS Code only lets breakpoints be set in a language whose debugger it
+  // knows; this lets them be set in the addons' .lua files too.
+  "debug.allowBreakpointsEverywhere": true
+}
