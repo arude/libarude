@@ -319,8 +319,8 @@ if(NOT ARUDE_NO_NET)
   # clang-tidy's report. ASIO_NO_DEPRECATED keeps code written against it off
   # the interfaces Asio is retiring.
   #
-  # Linked into the library privately, by the debug server further down: no
-  # header of ours includes Asio, so a consumer never has to see it.
+  # Linked into the library below, PUBLIC: arude/net/ is built on it and its
+  # headers include it. The script debugger's server uses it as well.
   add_library(${PROJECT_NAME}_net_asio INTERFACE)
   target_include_directories(${PROJECT_NAME}_net_asio SYSTEM INTERFACE "${asio_SOURCE_DIR}/include")
   target_compile_definitions(${PROJECT_NAME}_net_asio INTERFACE ASIO_STANDALONE ASIO_NO_DEPRECATED)
@@ -480,6 +480,12 @@ if(NOT ARUDE_ENABLE_SQLITE)
   list(FILTER sources EXCLUDE REGEX "/src/sqlite/")
 endif()
 
+# src/net holds the definitions behind arude/net/, which include Asio. With the
+# networking declined Asio was not fetched, so the same applies.
+if(ARUDE_NO_NET)
+  list(FILTER sources EXCLUDE REGEX "/src/net/")
+endif()
+
 # ---- Create library ----
 
 # Note: for header-only libraries change all PUBLIC flags to INTERFACE and create an interface
@@ -628,16 +634,6 @@ else()
   target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_script_luabridge)
 endif()
 
-# PRIVATE: Asio is behind src/script/debug/dap_server.cpp, and no header of
-# ours includes it. The definition is PUBLIC and goes the same way round as
-# the option, as ARUDE_NO_SCRIPT's does, so arude/script.hpp and the module
-# leave arude::script::dap_server out when there is none.
-if(ARUDE_NO_NET)
-  target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_NO_NET)
-elseif(NOT ARUDE_NO_SCRIPT)
-  target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_net_asio)
-endif()
-
 # PRIVATE: SQLiteCpp, and the SQLite it brings, are behind src/sqlite, and no
 # header of arude/sqlite/ includes either. CMake still links them into a
 # consumer of the static library, as link-only dependencies, so a consumer
@@ -648,6 +644,17 @@ endif()
 if(ARUDE_ENABLE_SQLITE)
   target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_ENABLE_SQLITE)
   target_link_libraries(${PROJECT_NAME} PRIVATE SQLiteCpp)
+endif()
+
+# PUBLIC: the headers in arude/net/ include Asio, and com_io's asynchronous
+# operations are templates a consumer instantiates. src/script/debug's
+# dap_server.cpp uses it too. The definition goes the way ARUDE_NO_CONFIG's
+# does, defined only when the networking was declined, so arude/net.hpp,
+# arude/script.hpp and the module leave out what is built on Asio.
+if(ARUDE_NO_NET)
+  target_compile_definitions(${PROJECT_NAME} PUBLIC ARUDE_NO_NET)
+else()
+  target_link_libraries(${PROJECT_NAME} PUBLIC ${PROJECT_NAME}_net_asio)
 endif()
 
 # PUBLIC, so the library and its consumers are built with the same exception
@@ -778,7 +785,7 @@ if(BUILD_TESTING)
   endif()
 
   # test/net covers the networking, whose Asio is not fetched at all when it
-  # was declined.
+  # was declined; the debug server's test needs Asio as well.
   if(ARUDE_NO_NET)
     list(FILTER test_sources EXCLUDE REGEX "/test/net/")
     list(FILTER test_sources EXCLUDE REGEX "/test/script/test_dap_server\\.cpp$")
@@ -806,9 +813,6 @@ if(BUILD_TESTING)
   # the glob above and need no listing.
   target_include_directories(${PROJECT_NAME}_test PRIVATE ${PROJECT_SOURCE_DIR})
   target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME} Catch2::Catch2WithMain)
-  if(NOT ARUDE_NO_NET)
-    target_link_libraries(${PROJECT_NAME}_test PRIVATE ${PROJECT_NAME}_net_asio)
-  endif()
   # The debugger's tests read and write the protocol's JSON, with the jsoncpp
   # the library itself uses.
   if(NOT ARUDE_NO_SCRIPT)
