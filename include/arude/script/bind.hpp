@@ -2046,7 +2046,7 @@ auto lua_literal(const T& value) -> std::string
   }
   else if constexpr(std::is_convertible_v<const T&, std::string_view>)
   {
-    return std::format("{:?}", std::string_view{value});
+    return lua_string_literal(std::string_view{value});
   }
   else
   {

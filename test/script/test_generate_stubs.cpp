@@ -12,16 +12,21 @@
 
 #include "arude/script/bind.hpp"
 #include "arude/script/context.hpp"
+#include "arude/script/detail/binding.hpp"
 #include "arude/script/generate_stubs.hpp"
 
-// Lua's header comes first, in a block of its own, as bind.hpp has it.
+// Lua's headers come first, in a block of their own, as bind.hpp has it.
+#include <lauxlib.h>
 #include <lua.h>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string>
+#include <string_view>
 
 namespace
 {
@@ -121,6 +126,7 @@ SCENARIO("generate_stubs() writes Lua Language Server stubs for what is bound", 
       .property("peak", [] -> double { return 1.0; })
       .deprecated(9)
       .value("greeting", std::string{"hello"})
+      .value("banner", std::string{"say \"hi\"\n\0019"})
       .value("limit", std::numeric_limits<double>::infinity());
     const auto stubs = arude::script::generate_stubs(lua.bindings());
 
@@ -162,6 +168,7 @@ SCENARIO("generate_stubs() writes Lua Language Server stubs for what is bound", 
     {
       REQUIRE(stubs.contains("---@type string\ndemo.greeting = \"hello\"\n"));
       REQUIRE(stubs.contains("---@type number\ndemo.limit = math.huge\n"));
+      REQUIRE(stubs.contains("---@type string\ndemo.banner = \"say \\\"hi\\\"\\n\\0019\"\n"));
     }
 
     THEN("an enumeration is an enum, quoting a name Lua reserves")
@@ -181,6 +188,30 @@ SCENARIO("generate_stubs() writes Lua Language Server stubs for what is bound", 
     THEN("the parts of arude written in Lua come from their annotations")
     {
       REQUIRE(stubs.contains("---@param separator string?\n---@return string\nfunction arude.string.join("));
+    }
+  }
+}
+
+SCENARIO("A string written as a Lua literal reads back as the same bytes", "[script][stubs]")
+{
+  GIVEN("a string with quotes, a backslash, control characters with digits after them, UTF-8, and a byte that is not")
+  {
+    const auto text = std::string{"say \"hi\" \\ to\nall\r\t"} + '\0' + "1\0019\x7f\xc3\xa9\xff";
+
+    WHEN("Lua runs a chunk returning its literal")
+    {
+      const auto state =
+        std::unique_ptr<lua_State, decltype([](lua_State* const state) -> void { lua_close(state); })>{luaL_newstate()};
+      const auto source = "return " + arude::script::detail::lua_string_literal(text);
+      const auto status = luaL_dostring(state.get(), source.c_str());
+
+      THEN("it gets the string back, byte for byte")
+      {
+        REQUIRE(status == LUA_OK);
+        auto length = std::size_t{0};
+        const auto* const result = lua_tolstring(state.get(), -1, &length);
+        REQUIRE(std::string_view{result, length} == text);
+      }
     }
   }
 }

@@ -283,7 +283,7 @@ auto write_signal(std::string& out, const descriptor& element) -> void
 ///
 auto table_key(const std::string_view name) -> std::string
 {
-  return detail::is_valid_name(name) ? std::string{name} : std::format("[{:?}]", name);
+  return detail::is_valid_name(name) ? std::string{name} : std::format("[{}]", detail::lua_string_literal(name));
 }
 
 ///
