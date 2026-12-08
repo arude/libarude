@@ -32,6 +32,7 @@
 #include <exception>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -498,6 +499,39 @@ auto is_valid_name(const std::string_view name) -> bool
          letter(name.front()) &&
          std::ranges::all_of(name, [&](const char c) -> bool { return letter(c) || digit(c); }) &&
          !std::ranges::contains(reserved_words, name);
+}
+
+///
+///
+auto lua_string_literal(const std::string_view text) -> std::string
+{
+  auto result = std::string{};
+  result.reserve(text.size() + 2);
+  result += '"';
+  for(const auto c : text)
+  {
+    switch(c)
+    {
+    case '"': result += "\\\""; break;
+    case '\\': result += "\\\\"; break;
+    case '\n': result += "\\n"; break;
+    case '\r': result += "\\r"; break;
+    case '\t': result += "\\t"; break;
+    default:
+      // Three digits always, so that a digit after the escape is not read as
+      // part of it.
+      if(const auto byte = static_cast<unsigned char>(c); byte < 0x20 || byte == 0x7f)
+      {
+        std::format_to(std::back_inserter(result), "\\{:03}", byte);
+      }
+      else
+      {
+        result += c;
+      }
+    }
+  }
+  result += '"';
+  return result;
 }
 
 ///

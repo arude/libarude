@@ -90,6 +90,15 @@ auto protect(lua_State& state, auto&& body, std::source_location loc) -> void;
 [[nodiscard]] auto is_valid_name(std::string_view name) -> bool;
 
 ///
+/// Writes a string as a Lua string literal, in double quotes, which Lua reads
+/// back as the same bytes. Quotes, backslashes and control characters are
+/// escaped; every other byte, UTF-8 included, is written as it is.
+/// \param text The string.
+/// \return The literal.
+///
+[[nodiscard]] auto lua_string_literal(std::string_view text) -> std::string;
+
+///
 /// Pushes the set of read-only tables: a table whose keys are every table
 /// rawset() must refuse, created the first time. The context hands it to the
 /// prelude, which adds what it freezes; every module is in it from its start.
